@@ -18,6 +18,7 @@ import { formatEuros } from '../euros';
   template: `
     @if (spend(); as s) {
       <span class="pots" role="status" [title]="title()">
+        <span class="pots__scope">{{ scope() }}</span>
         @for (gauge of s.gauges; track gauge.provider) {
           <span class="pots__pot" [class.pots__pot--active]="gauge.provider === s.channel.current">
             @if (gauge.provider === s.channel.current) {
@@ -45,6 +46,11 @@ import { formatEuros } from '../euros';
       font-size: 12px;
       color: var(--cg-text-secondary);
       white-space: nowrap;
+    }
+
+    /* Ce que couvrent les montants : le mois et toute la plateforme, pas le budget du poste (SF-279-03). */
+    .pots__scope {
+      color: var(--cg-text-secondary);
     }
 
     .pots__pot {
@@ -114,6 +120,9 @@ export class ProviderGaugesComponent {
 
   readonly spend = this.pots.spend;
 
+  /** « novembre, toute la plateforme » : ce que couvrent les montants (SF-279-03). */
+  readonly scope = computed(() => scopeOf(this.spend()?.month));
+
   /** La part d'Anthropic dans le total du mois, pour la barre bicolore (0 si rien n'est dépensé). */
   readonly anthropicShare = computed(() => {
     const s = this.spend();
@@ -143,7 +152,8 @@ export class ProviderGaugesComponent {
     const relay = s.channel.relay
       ? s.channel.creditExhausted ? ' — crédit Anthropic épuisé' : ' — relais d’Anthropic'
       : '';
-    return `Ce mois, hors TVA — ${lines.join(' · ')} · En service : ${current}${relay}`;
+    const scope = this.scope();
+    return `${scope.charAt(0).toUpperCase()}${scope.slice(1)}, hors TVA — ${lines.join(' · ')} · En service : ${current}${relay}`;
   });
 
   shortName(gauge: ProviderGauge): string {
@@ -153,6 +163,18 @@ export class ProviderGaugesComponent {
   euros(amount: number): string {
     return formatEuros(amount);
   }
+}
+
+const MONTHS = [
+  'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+  'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+];
+
+/** Le mois en toutes lettres, sans dépendre de la locale du navigateur ; « ce mois » si le champ est illisible. */
+export function scopeOf(month: string | undefined): string {
+  const m = /^\d{4}-(\d{2})$/.exec(month ?? '');
+  const name = m ? MONTHS[Number(m[1]) - 1] : undefined;
+  return `${name ?? 'ce mois'}, toute la plateforme`;
 }
 
 function billingOf(gauge: ProviderGauge): string {
