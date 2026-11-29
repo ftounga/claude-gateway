@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { TestBed } from '@angular/core/testing';
 import { formatEuros } from '../euros';
 
-import { ProviderGaugesComponent } from './provider-gauges.component';
+import { ProviderGaugesComponent, scopeOf } from './provider-gauges.component';
 import { PROVIDER_SPEND_FRESH_MS, ProviderSpendService } from '../../core/services/provider-spend.service';
 import { providerSpend } from './provider-spend.testing';
 
@@ -41,6 +41,9 @@ describe('ProviderGaugesComponent (F-279 / SF-279-02)', () => {
     expect(el.querySelector('.pots__dot--bedrock')).not.toBeNull();
     const title = el.querySelector('.pots')?.getAttribute('title') ?? '';
     expect(title).toContain('hors TVA');
+    expect(title.startsWith('Novembre, toute la plateforme, hors TVA')).toBeTrue();
+    // SF-279-03 : la mention devant les montants, pour ne plus les lire comme le budget du poste.
+    expect(el.querySelector('.pots__scope')?.textContent?.trim()).toBe('novembre, toute la plateforme');
     expect(title).toContain('recalé sur la facture jusqu’au 25/11');
     expect(title).toContain('En service : AWS Bedrock — crédit Anthropic épuisé');
     // La barre bicolore : la part d'Anthropic dans le total (1 060,12 / 1 126,52 ≈ 94 %).
@@ -71,5 +74,13 @@ describe('ProviderGaugesComponent (F-279 / SF-279-02)', () => {
     service.load(1_000 + PROVIDER_SPEND_FRESH_MS);
     http.expectOne('/api/admin/cost/providers').flush('panne', { status: 500, statusText: 'Error' });
     expect(render().querySelector('.pots')).toBeNull();
+  });
+
+  it('nomme le mois en toutes lettres, et se replie sur « ce mois » si le champ est illisible (SF-279-03)', () => {
+    expect(scopeOf('2026-12')).toBe('décembre, toute la plateforme');
+    expect(scopeOf('2027-01')).toBe('janvier, toute la plateforme');
+    expect(scopeOf('2026-13')).toBe('ce mois, toute la plateforme');
+    expect(scopeOf('novembre')).toBe('ce mois, toute la plateforme');
+    expect(scopeOf(undefined)).toBe('ce mois, toute la plateforme');
   });
 });
