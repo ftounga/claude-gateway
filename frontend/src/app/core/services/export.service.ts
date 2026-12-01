@@ -2,6 +2,7 @@ import { HttpClient, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+import { filenameFromDisposition } from '../../shared/content-disposition';
 import { AnswerExportRequest, ExportFormat } from '../models/export.models';
 
 /**
@@ -42,7 +43,7 @@ export class ExportService {
     if (!blob) {
       return;
     }
-    const filename = this.filenameFromDisposition(response.headers.get('Content-Disposition')) ?? fallbackName;
+    const filename = filenameFromDisposition(response.headers.get('Content-Disposition')) ?? fallbackName;
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -51,14 +52,5 @@ export class ExportService {
     anchor.click();
     document.body.removeChild(anchor);
     URL.revokeObjectURL(url);
-  }
-
-  /** Extrait le nom de fichier d'un en-tête `Content-Disposition`, ou `null` si absent. */
-  private filenameFromDisposition(header: string | null): string | null {
-    if (!header) {
-      return null;
-    }
-    const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
-    return match ? decodeURIComponent(match[1]) : null;
   }
 }

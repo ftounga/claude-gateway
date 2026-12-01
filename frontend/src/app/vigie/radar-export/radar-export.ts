@@ -2,6 +2,7 @@ import { HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 
+import { filenameFromDisposition } from '../../shared/content-disposition';
 import { ExportService } from '../../core/services/export.service';
 import { VigieService } from '../../core/services/vigie.service';
 
@@ -28,13 +29,9 @@ export function fallbackExportName(hostName: string | null | undefined): string 
 
 /** Le nom de fichier de `Content-Disposition`, ou le repli. */
 export function exportFileName(disposition: string | null | undefined, hostName: string | null | undefined): string {
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition ?? '');
-  if (match) {
-    try {
-      return decodeURIComponent(match[1]);
-    } catch {
-      return match[1];
-    }
+  const name = filenameFromDisposition(disposition);
+  if (name) {
+    return name;
   }
   return fallbackExportName(hostName);
 }
