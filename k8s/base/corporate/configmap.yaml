@@ -252,6 +252,75 @@ data:
 
     </body>
     </html>
+  # Page de l'application OAuth personnelle « Jarvis » (accueil + confidentialité), exigée par
+  # Google pour publier le client OAuth du projet jarvis-perso. Non indexée, hors sitemap.
+  jarvis.html: |
+    <!doctype html>
+    <html lang="fr">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <meta name="robots" content="noindex">
+      <title>Jarvis — NG-CONSULTING</title>
+      <style>
+        :root{--navy:#0B1020;--orange:#E07B39;--bg:#F5F6FA;--surface:#FFFFFF;--text:#1C2B3A;--muted:#6B7A8D;--divider:#E0E4EA;
+          --font-h:"Space Grotesk","Segoe UI",system-ui,sans-serif;--font-b:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+        *{box-sizing:border-box}
+        body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font-b);line-height:1.6}
+        header{background:var(--navy);color:#fff;padding:32px 16px}
+        header .wrap,main{max-width:760px;margin:0 auto}
+        header a{color:#fff;text-decoration:none;font-family:var(--font-h);font-weight:600;opacity:.8}
+        h1{font-family:var(--font-h);margin:12px 0 4px;font-size:2rem}
+        header p{margin:0;opacity:.85}
+        main{padding:24px 16px 48px}
+        section{background:var(--surface);border:1px solid var(--divider);border-radius:12px;padding:20px 24px;margin:0 0 16px}
+        h2{font-family:var(--font-h);font-size:1.2rem;margin:0 0 8px;color:var(--navy)}
+        h2 span{color:var(--orange)}
+        ul{padding-left:20px;margin:8px 0}
+        a{color:var(--orange)}
+        footer{color:var(--muted);font-size:.85rem;text-align:center;padding:0 16px 32px}
+      </style>
+    </head>
+    <body>
+      <header><div class="wrap">
+        <a href="/">NG-CONSULTING</a>
+        <h1>Jarvis</h1>
+        <p>Assistant personnel d'organisation des documents et informations de la vie courante.</p>
+      </div></header>
+      <main>
+        <section>
+          <h2><span>·</span> Ce qu'est Jarvis</h2>
+          <p>Jarvis est un outil <strong>à usage strictement personnel et privé</strong>, exploité par son seul
+          utilisateur. Il n'est ni commercialisé ni ouvert au public. Il aide son utilisateur à retrouver,
+          classer et archiver ses propres documents (contrats, factures, attestations, photos) depuis sa
+          messagerie vers son propre espace de stockage.</p>
+        </section>
+
+        <section id="confidentialite">
+          <h2><span>·</span> Politique de confidentialité</h2>
+          <p><strong>Données Google consultées.</strong> Avec l'autorisation explicite de l'utilisateur, Jarvis accède :</p>
+          <ul>
+            <li>à <strong>Gmail</strong> : recherche et lecture de messages, téléchargement de pièces jointes, à la demande de l'utilisateur ;</li>
+            <li>à <strong>Google Drive</strong> : création de dossiers et dépôt de fichiers dans le Drive de l'utilisateur.</li>
+          </ul>
+          <p><strong>Usage.</strong> Ces données servent uniquement à exécuter les demandes de l'utilisateur (retrouver,
+          classer, archiver ses documents). Elles ne sont <strong>ni vendues, ni partagées</strong> avec des tiers, ni
+          utilisées à des fins publicitaires, ni pour entraîner des modèles d'intelligence artificielle généralistes.</p>
+          <p><strong>Traitement.</strong> Les demandes sont exécutées sur le poste de l'utilisateur. Pour comprendre une demande
+          ou un document, le contenu concerné peut être transmis au modèle d'IA Claude (Anthropic) dans le seul
+          cadre de cette demande. Les fichiers restent dans le Google Drive de l'utilisateur ; les fiches de
+          synthèse sont conservées dans un dépôt privé lui appartenant.</p>
+          <p><strong>Conformité.</strong> L'usage des données reçues des API Google respecte la
+          <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>,
+          y compris les exigences de « Limited Use ».</p>
+          <p><strong>Révocation.</strong> L'accès peut être retiré à tout moment depuis
+          <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>.</p>
+          <p><strong>Contact.</strong> <a href="mailto:tounga.franck@ng-itconsulting.com">tounga.franck@ng-itconsulting.com</a></p>
+        </section>
+      </main>
+      <footer>NG-CONSULTING — SASU — R.C.S. Paris — SIREN 995 322 450 · Dernière mise à jour : 1<sup>er</sup> décembre 2026</footer>
+    </body>
+    </html>
   robots.txt: |
     User-agent: *
     Allow: /
