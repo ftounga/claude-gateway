@@ -35,6 +35,7 @@ import fr.claudegateway.runner.channel.RunnerCallResult;
 import fr.claudegateway.runner.channel.RunnerTarget;
 import fr.claudegateway.runner.exec.RunnerTargets;
 import fr.claudegateway.runner.exec.RunnerToolGateway;
+import fr.claudegateway.runner.host.RunnerHostNotFoundException;
 import fr.claudegateway.runner.host.RunnerHostService;
 import jakarta.annotation.PreDestroy;
 
@@ -305,14 +306,30 @@ public class HostCommandService {
         try {
             for (HostCommand waiting : repository.findByStatusOrderByCreatedAtAsc(
                     HostCommandStatus.EN_ATTENTE_APPROBATION, PageRequest.of(0, DISPATCH_BATCH))) {
-                settle(waiting);
+                isolated(waiting, () -> settle(waiting));
             }
             for (HostCommand queued : repository.findByStatusOrderByCreatedAtAsc(HostCommandStatus.EN_ATTENTE,
                     PageRequest.of(0, DISPATCH_BATCH))) {
-                dispatchOne(queued);
+                isolated(queued, () -> dispatchOne(queued));
             }
         } catch (RuntimeException ex) {
             log.warn("Répartition de la file de commandes impossible : {}", ex.getMessage());
+        }
+    }
+
+    /**
+     * Une commande en échec ne bloque pas les suivantes : la file est prise de la plus ancienne à la plus
+     * récente, une seule erreur ne doit pas l'arrêter. Un poste supprimé entre-temps clôt sa commande.
+     */
+    private void isolated(HostCommand command, Runnable step) {
+        try {
+            try {
+                step.run();
+            } catch (RunnerHostNotFoundException ex) {
+                fail(command, "host_not_found", "Le poste n'existe plus.");
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Commande du poste non répartie (commande={}) : {}", command.getId(), ex.getMessage());
         }
     }
 
