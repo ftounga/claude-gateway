@@ -1043,6 +1043,16 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     }
   }
 
+  /**
+   * **L'espace Documents du sujet** (F-281 / SF-281-02) — PDF, Word, Excel générés, avec leur version — dans un
+   * nouvel onglet, comme les vidéos : le tour vit dans le flux du terminal.
+   */
+  openDocuments(): void {
+    if (this.projectId) {
+      window.open(`/atelier/${encodeURIComponent(this.projectId)}/documents`, '_blank', 'noopener');
+    }
+  }
+
   closePage(): void {
     this.openedPageId.set(null);
   }

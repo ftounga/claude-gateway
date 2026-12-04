@@ -156,6 +156,11 @@
           <mat-icon>video_library</mat-icon>
           Vidéos
         </button>
+        <!-- F-281 / SF-281-02 : l'espace Documents du sujet (PDF, Word, Excel générés), dans un nouvel onglet. -->
+        <button mat-button type="button" class="terminal-documents" (click)="openDocuments()">
+          <mat-icon>folder_special</mat-icon>
+          Documents
+        </button>
         @if (gitProject) {
           <!-- Publication sur une branche dédiée (F-31 / SF-31-04) : sans elle, le travail
                disparaîtrait à la réinitialisation de l'environnement. -->
@@ -284,6 +289,10 @@
             <button mat-menu-item type="button" class="terminal-videos" (click)="openVideos()">
               <mat-icon>video_library</mat-icon>
               <span>Vidéos</span>
+            </button>
+            <button mat-menu-item type="button" class="terminal-documents" (click)="openDocuments()">
+              <mat-icon>folder_special</mat-icon>
+              <span>Documents</span>
             </button>
             @if (gitProject) {
               <button
