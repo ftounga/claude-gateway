@@ -1,8 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpErrorResponse, provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 
 import { AdminComponent } from './admin.component';
 import { AdminService } from './admin.service';
@@ -85,7 +85,11 @@ describe('AdminComponent', () => {
     // Et pour la section Coût réel (F-133 / SF-133-07), qui a elle aussi son propre spec.
     const costSpy = jasmine.createSpyObj<AdminCostService>('AdminCostService', [
       'summary', 'alerts', 'setDefaultBudget', 'setHostBudget', 'clearHostBudget', 'reconciliation',
+      'providers',
     ]);
+    // F-279 / SF-279-04 : les jauges Anthropic/Bedrock lisent les deux pots ; refusées ici (403),
+    // la carte reste masquée — comme dans admin-cost.component.spec.
+    costSpy.providers.and.returnValue(throwError(() => new HttpErrorResponse({ status: 403 })));
     // F-224 / SF-224-04 : la carte « Facture Anthropic » se lit avec la section du coût.
     costSpy.reconciliation.and.returnValue(of({
       configured: false, setupHint: null, lastFetchedAt: null, billedTotalUsd: 0, calculatedTotalUsd: 0, days: [],
