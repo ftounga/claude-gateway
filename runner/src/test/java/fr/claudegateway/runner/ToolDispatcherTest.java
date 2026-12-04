@@ -279,7 +279,9 @@ class ToolDispatcherTest {
                 new Console())) {
             JsonNode ready = MAPPER.readTree(withBash.readyFrame("1.2.3"));
 
-            assertEquals(6, ready.path("capabilities").size());
+            // F-284 / SF-284-01 : + shell_choice et un shell_<genre> par interpréteur présent (≥ 1).
+            assertEquals(true, ready.path("capabilities").size() >= 8, ready.path("capabilities").toString());
+            assertEquals(true, ready.path("capabilities").toString().contains("\"shell_choice\""));
             assertEquals("files", ready.path("capabilities").get(0).asText());
             assertEquals("bash", ready.path("capabilities").get(1).asText());
             // F-195 / SF-195-02 : la borne de commandes simultanées voyage avec bash.
