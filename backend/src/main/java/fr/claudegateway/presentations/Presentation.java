@@ -31,6 +31,9 @@ import lombok.Setter;
  * <p>Le fichier lui-même vit dans le <b>stockage objet</b> ({@link PresentationStore}) ; l'entité n'en
  * porte que la <b>clé</b> et la taille. {@code slideCount} reste {@code null} tant que le rendu par
  * slides (SF-129-03) n'a pas été produit.</p>
+ *
+ * <p><b>Versions (F-280).</b> Chaque publication crée une {@link PresentationVersion} immuable ; les champs
+ * {@code pptxKey}, {@code pptxBytes} et {@code slideCount} reflètent la version {@code currentVersion}.</p>
  */
 @Entity
 @Table(name = "presentations")
@@ -82,6 +85,10 @@ public class Presentation {
     /** Nombre de slides rendues en images (F-129 / SF-129-03), ou {@code null} tant qu'aucun rendu. */
     @Column(name = "slide_count")
     private Integer slideCount;
+
+    /** La version affichée par défaut : la dernière publiée (F-280 / SF-280-01). */
+    @Column(name = "current_version", nullable = false)
+    private int currentVersion;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

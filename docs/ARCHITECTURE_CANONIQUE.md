@@ -2007,6 +2007,19 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
     cluster `legalcase-shared` (à capacité) — cela **amende le cadrage D2** (worker serveur), sur
     instruction PO ; un éventuel worker serveur futur devra être **scale-to-zero, strictement borné et
     validé par le PO** pour la capacité.
+  - **Versions (F-280 / SF-280-01, migration `280-01`)** — patron des pages (F-109). Table
+    `presentation_versions` : `id (uuid)`, `presentation_id (FK presentations ON DELETE CASCADE)`,
+    `user_id (uuid NOT NULL)`, `version (int)`, `pptx_bytes`, `slide_count (null sans rendu)`, `created_at` ;
+    unique `(presentation_id, version)`, index `(user_id, presentation_id)`. `presentations.current_version`
+    (défaut 1) = la dernière publiée ; `pptx_key`/`pptx_bytes`/`slide_count` reflètent cette version.
+    `presentation_publish` avec `presentation_id` crée la **version N+1** immuable (`.pptx` + slides validés
+    puis rangés d'un seul geste — `attachSlides` supprimé) sous `presentations/{userId}/{id}/v{N}/…` ;
+    `app.presentations.max-versions` (défaut 10) versions conservées, les plus anciennes purgées (ligne +
+    objets). Reprise : chaque présentation existante = sa v1 (id de version = id de présentation), objets
+    laissés à l'ancienne adresse et relus en repli pour la v1. Lecture : `GET …/versions`,
+    `…/slides/{n}?version=N` et `…/pptx?version=N` (`Cache-Control: private, max-age=86400`, contenu
+    immuable) ; sans `version` → courante en `no-cache` (**cause du bug `bb2b1f66`** : l'adresse nue était
+    gardée une heure par le navigateur, l'ancienne version restait affichée).
 
 - **generated_images** — l'**image décorative générée par IA** (F-142 / SF-142-04, migration `124`).
   Table neuve : le suivi d'une image **décorative** (couverture de deck, ambiance de page) que la

@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-280 / SF-280-01 - LES VERSIONS DES PRESENTATIONS (modele des pages, F-109).
+
+      presentation_versions : une ligne par version publiee d'une presentation (.pptx + rendu par slides),
+        immuable une fois ecrite. user_id porte l'isolation ; (presentation_id, version) est unique.
+        Les objets vivent sous presentations/{user}/{presentation}/v{N}/.
+      presentations.current_version : la version affichee par defaut (la derniere publiee).
+
+      Reprise : chaque presentation existante devient sa version 1 ; l'id de cette version reprend l'id de
+      la presentation (unique, portable H2/PostgreSQL, sans fonction de generation d'UUID). Ses objets
+      restent a l'ancienne adresse, relue en repli pour la version 1 (aucune copie).
+
+      Rollback : la table et la colonne se retirent (les presentations gardent leur derniere version).
+    -->
+
+    <changeSet id="280-01-presentation-versions" author="claude-gateway">
+        <addColumn tableName="presentations">
+            <column name="current_version" type="int" defaultValueNumeric="1">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <createTable tableName="presentation_versions">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="presentation_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false"/>
+            </column>
+            <column name="version" type="int">
+                <constraints nullable="false"/>
+            </column>
+            <column name="pptx_bytes" type="bigint">
+                <constraints nullable="false"/>
+            </column>
+            <column name="slide_count" type="int"/>
+            <column name="created_at" type="timestamp with time zone">
+                <constraints nullable="false"/>
+            </column>
+        </createTable>
+        <addForeignKeyConstraint baseTableName="presentation_versions" baseColumnNames="presentation_id"
+                referencedTableName="presentations" referencedColumnNames="id"
+                constraintName="fk_presentation_versions_presentation" onDelete="CASCADE"/>
+        <addUniqueConstraint tableName="presentation_versions" columnNames="presentation_id, version"
+                constraintName="uq_presentation_versions_number"/>
+        <createIndex tableName="presentation_versions" indexName="idx_presentation_versions_owner">
+            <column name="user_id"/>
+            <column name="presentation_id"/>
+        </createIndex>
+        <sql>
+            INSERT INTO presentation_versions (id, presentation_id, user_id, version, pptx_bytes, slide_count, created_at)
+            SELECT id, id, user_id, 1, pptx_bytes, slide_count, updated_at FROM presentations
+        </sql>
+        <rollback>
+            <dropTable tableName="presentation_versions"/>
+            <dropColumn tableName="presentations" columnName="current_version"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
