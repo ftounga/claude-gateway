@@ -1208,6 +1208,20 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
     `result (varchar 16 : OK | ERROR | DENIED, NOT NULL)`, `duration_ms (bigint)`, `created_at (NOT
     NULL)`. Index `(user_id, created_at)`. Écrit par un **décorateur d'outils** (`McpServerConfig`) via
     `McpJournalService`, best-effort ; lu par l'utilisateur sur l'écran « IA connectées ».
+- **host_commands** — la **file de commandes du poste** (F-284 / SF-284-02, migration `284-02`) : une commande
+  déposée par l'API REST (`/api/runner-hosts/{hostId}/commands`, script `tools/poste-exec.sh`), un outil MCP
+  ou l'écran, exécutée par le runner **sans tour d'agent**. `id (uuid)`, `user_id`, `host_id`, `workspace_id`
+  (projet visé ou terminal du poste : dossier de départ et politique d'autorisation), `origin (REST | MCP |
+  ECRAN)`, `client_label`, `command (≤ 8 192)`, `shell (posix | powershell | cmd, nul = celui du poste)`,
+  `timeout_ms`, `queue_timeout_ms`, `status (EN_ATTENTE_APPROBATION | EN_ATTENTE | EN_COURS | FAITE | ECHEC |
+  EXPIREE | ANNULEE | REFUSEE)`, `notice` (pourquoi elle attend : runner à mettre à jour, poste hors ligne),
+  `exit_code`, `duration_ms`, `output` (≤ 30 000 caractères, début + fin, masquée), `output_truncated`,
+  `error_code`, `error_message`, `created_at`, `expires_at`, `decided_at`, `started_at`, `finished_at`.
+  Index `(status, created_at)` et `(user_id, host_id, created_at)`. Un répartiteur (`HostCommandService`,
+  toutes les 3 s) envoie les commandes `EN_ATTENTE` aux postes connectés dont le runner annonce
+  `shell_choice`, par la connexion existante (`RunnerCallRouter`) ; la prise est une transition
+  conditionnelle (une seule exécution, multi-pods). Approbation, refus, annulation : gestes humains depuis
+  l'application. Journal : `runner_audit` (outil `host_command`). Purge à 30 jours.
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table

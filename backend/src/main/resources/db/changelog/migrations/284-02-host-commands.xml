@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-284 / SF-284-02 - LA FILE DE COMMANDES DU POSTE.
+
+      Une ligne par commande deposee pour un poste (API REST, outil MCP, ecran), executee par le runner
+      SANS tour d'agent : decision (regle du projet ou du terminal du poste, approbation humaine), statut,
+      code de sortie, duree, sortie bornee (30 000 caracteres) et masquee, origine.
+      Persistee parce que plusieurs pods deposent, repartissent et lisent. Toute lecture filtre user_id.
+      Purge des lignes de plus de 30 jours.
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="284-02-host-commands" author="claude-gateway">
+        <createTable tableName="host_commands">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="host_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="origin" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="client_label" type="varchar(120)"/>
+            <column name="command" type="varchar(1000000)"><constraints nullable="false"/></column>
+            <column name="shell" type="varchar(16)"/>
+            <column name="timeout_ms" type="bigint"><constraints nullable="false"/></column>
+            <column name="queue_timeout_ms" type="bigint"><constraints nullable="false"/></column>
+            <column name="status" type="varchar(32)"><constraints nullable="false"/></column>
+            <column name="notice" type="varchar(300)"/>
+            <column name="exit_code" type="int"/>
+            <column name="duration_ms" type="bigint"/>
+            <column name="output" type="varchar(1000000)"/>
+            <column name="output_truncated" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="error_code" type="varchar(32)"/>
+            <column name="error_message" type="varchar(500)"/>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="expires_at" type="timestamp with time zone"/>
+            <column name="decided_at" type="timestamp with time zone"/>
+            <column name="started_at" type="timestamp with time zone"/>
+            <column name="finished_at" type="timestamp with time zone"/>
+        </createTable>
+        <createIndex tableName="host_commands" indexName="idx_host_commands_status">
+            <column name="status"/>
+            <column name="created_at"/>
+        </createIndex>
+        <createIndex tableName="host_commands" indexName="idx_host_commands_user_host">
+            <column name="user_id"/>
+            <column name="host_id"/>
+            <column name="created_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="host_commands"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

@@ -22,7 +22,7 @@ récupérer **la sortie exacte** et le **code de sortie**, sans passer par un LL
   appellent l'API avec `CG` + `CG_TOKEN` (`docs/ops/besoins-en-attente.md`).
 
 ## Décisions (prises par défaut, réversibles)
-- **D1. Une file persistée** `host_commands` : id, user_id, host_id, projet (facultatif), shell, commande,
+- **D1. Une file persistée** `host_commands` : id, user_id, host_id, projet (ou terminal du poste), shell, commande,
   délai, statut, sortie bornée, code de sortie, durée, dates, **origine** (`REST`, `MCP`, `ECRAN`). Filtre
   `user_id` partout.
 - **D2. Statuts** : `EN_ATTENTE` → [`EN_ATTENTE_APPROBATION`] → `EN_COURS` → `FAITE` | `ECHEC` ; et
@@ -35,10 +35,11 @@ récupérer **la sortie exacte** et le **code de sortie**, sans passer par un LL
   conditionnel) : jamais deux exécutions. Poste éteint : la commande attend. **Runner ancien** (sans
   `shell_choice`) : la commande reste `EN_ATTENTE` avec le message « Mettez à jour le runner de ce poste ».
   Sans prise dans le délai d'attente (défaut 1 h), elle expire.
-- **D4. Même autorisation que l'Atelier.** Avec un projet : sa règle `bash` la plus spécifique, sinon son
-  `agent_ask_before_bash`. Sans projet : la politique **la plus stricte** des projets du poste (un projet qui
-  refuse ⇒ refus ; un projet qui demande ⇒ approbation) ; poste sans projet ⇒ approbation. Approuver,
-  refuser ou annuler se fait **dans l'application** ; aucun outil MCP ne tranche (une IA n'approuve jamais).
+- **D4. Même autorisation que l'Atelier.** La commande vise un **projet** du poste (facultatif) ; sans projet,
+  le **terminal du poste** (`openHostTerminal`, racine du poste, porte réglable par l'utilisateur — non armée par défaut depuis la migration 077, comme tout projet). Sa règle `bash`
+  la plus spécifique, sinon son `agent_ask_before_bash` : c'est ce qui dit si « le poste exige une
+  approbation ». Approuver, refuser ou annuler se fait **dans l'application** ; aucun outil MCP ne tranche
+  (une IA n'approuve jamais).
 - **D5. Choix du shell** (`posix` | `powershell` | `cmd`) par commande : le runner à jour annonce
   `shell_choice` + `shell_<genre>` et exécute sous celui demandé ; shell absent du poste ⇒ refus clair.
 - **D6. Sortie** bornée à 30 000 caractères, coupée proprement (20 000 du début + 10 000 de la fin, marque
