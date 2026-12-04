@@ -19,16 +19,16 @@ import com.nimbusds.jose.proc.SecurityContext;
  * le ferait le vrai serveur d'autorisation. Permet de tester le serveur de ressources (audience,
  * portées, isolation) sans dérouler tout le parcours navigateur.
  */
-final class McpAccessTokens {
+public final class McpAccessTokens {
 
     private final JwtEncoder encoder;
 
-    McpAccessTokens(JWKSource<SecurityContext> jwkSource) {
+    public McpAccessTokens(JWKSource<SecurityContext> jwkSource) {
         this.encoder = new NimbusJwtEncoder(jwkSource);
     }
 
     /** Jeton d'accès pour un utilisateur, avec l'audience et les portées données. */
-    String forUser(UUID userId, String audience, List<String> scopes) {
+    public String forUser(UUID userId, String audience, List<String> scopes) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer("https://portal.ng-itconsulting.com/api")

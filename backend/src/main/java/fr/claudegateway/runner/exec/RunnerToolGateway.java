@@ -478,6 +478,29 @@ public class RunnerToolGateway {
     }
 
     /**
+     * Exécute une commande sous un <b>interpréteur choisi</b> (F-284 / SF-284-02), pour une IA connectée
+     * (outil MCP {@code poste_executer}) : mêmes bornes que {@link #bash}, sans relais au fil de l'eau, et
+     * le champ {@code shell} posé seulement s'il est donné. L'appelant ne le donne qu'à un runner qui
+     * annonce {@code shell_choice} : un runner ancien l'ignorerait et exécuterait sous son shell élu.
+     *
+     * @param shell     {@code posix}, {@code powershell} ou {@code cmd} ; {@code null} = l'interpréteur du poste
+     * @param timeoutMs délai souhaité, clampé dans {@code [1 000 ; 600 000]} ms
+     */
+    public RunnerCallResult bashInShell(RunnerTarget target, String callId, String command, String shell,
+            long timeoutMs) {
+        ObjectNode input = objectMapper.createObjectNode();
+        RunnerCallResult prepared = prepareBashInput(input, command, null);
+        if (prepared != null) {
+            return prepared;
+        }
+        if (shell != null && !shell.isBlank()) {
+            input.put("shell", shell);
+        }
+        long effective = Math.max(MIN_BASH_TIMEOUT_MS, Math.min(MAX_BASH_TIMEOUT_MS, timeoutMs));
+        return unsupportedBash(router.call(target, callId, "bash", input, effective, null));
+    }
+
+    /**
      * <b>Session de preuve</b> (F-212 / SF-212-03) : relaie {@code proof_run} — 1 à 8 commandes exécutées à
      * la suite dans un même shell du poste. La porte et l'invite ont tranché AVANT, commande par commande
      * (comme {@code bash}) ; ici on borne et on émet. Le relevé revient en {@code content} (JSON).
