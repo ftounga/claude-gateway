@@ -414,6 +414,12 @@
       </div>
     </header>
 
+    <!-- LES COMMANDES DU POSTE (F-284 / SF-284-04) : la file déposée par l'API, poste-exec.sh ou une IA connectée.
+         Rien tant que le poste n'en a reçu aucune ; les commandes à approuver d'abord. -->
+    @if (!isHosted(host) && host.id) {
+      <app-host-commands class="poste__commands" [hostId]="host.id"></app-host-commands>
+    }
+
     <!-- LES ONGLETS (D3) : chacun porte ce qui compte SANS L'OUVRIR. Filet orange sous l'onglet actif
          (§16). L'onglet vit dans l'URL (`?onglet=`). -->
     <nav class="poste__tabs" role="tablist" [attr.aria-label]="'Sections de ' + host.name">
