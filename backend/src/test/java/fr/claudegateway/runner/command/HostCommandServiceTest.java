@@ -336,6 +336,28 @@ class HostCommandServiceTest {
         assertThat(HostCommandService.bound("court").cut()).isFalse();
     }
 
+    @Test
+    void unPosteSupprimeCloSaCommandeSansBloquerLaFile() {
+        UUID goneHost = UUID.randomUUID();
+        HostCommand orphan = queued();
+        orphan.setHostId(goneHost);
+        orphan.setCreatedAt(OffsetDateTime.now().minusMinutes(5));
+        HostCommand next = queued();
+        when(statusService.hostStatus(userId, goneHost))
+                .thenThrow(new fr.claudegateway.runner.host.RunnerHostNotFoundException("Poste introuvable : " + goneHost));
+        when(repository.findByStatusOrderByCreatedAtAsc(eq(HostCommandStatus.EN_ATTENTE_APPROBATION), any()))
+                .thenReturn(java.util.List.of());
+        when(repository.findByStatusOrderByCreatedAtAsc(eq(HostCommandStatus.EN_ATTENTE), any()))
+                .thenReturn(java.util.List.of(orphan, next));
+        stubRunner(new RunnerCallResult(true, "", false, 0, 5L, null, null, null, "ok\n", false));
+
+        service.dispatch();
+
+        assertThat(rows.get(orphan.getId()).getStatus()).isEqualTo(HostCommandStatus.ECHEC);
+        assertThat(rows.get(orphan.getId()).getErrorCode()).isEqualTo("host_not_found");
+        assertThat(await(next.getId()).getStatus()).isEqualTo(HostCommandStatus.FAITE);
+    }
+
     // ------------------------------------------------------------------ outils
 
     private HostCommand queued() {
