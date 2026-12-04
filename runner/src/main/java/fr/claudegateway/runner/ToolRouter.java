@@ -140,6 +140,12 @@ public final class ToolRouter implements ToolExecutor {
             // F-247 / SF-247-06 : ce poste sait céder la place (priorité basse, refus busy_deferred,
             // préemption). Sans cette annonce, la gateway n'envoie AUCUN relevé.
             capabilities.add(BashTool.LOW_PRIORITY_CAPABILITY);
+            // F-284 / SF-284-01 : le champ `shell` d'un appel est compris, et voici les interpréteurs
+            // présents. Sans cette annonce (runner ancien), la gateway n'envoie jamais le champ.
+            capabilities.add(BashTool.SHELL_CHOICE_CAPABILITY);
+            for (ShellElection.Kind kind : bash.availableShells()) {
+                capabilities.add(BashTool.SHELL_CAPABILITY_PREFIX + kind.declared());
+            }
         }
         // F-121 / SF-121-07 : l'arrière-plan (run_in_background + bash_output/kill_shell) n'est annoncé
         // que si l'exécution est autorisée ET qu'un registre est monté. Sans cette annonce, la gateway

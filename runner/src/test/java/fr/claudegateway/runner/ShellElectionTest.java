@@ -61,6 +61,63 @@ class ShellElectionTest {
         assertEquals(List.of("/bin/sh", "-c", "echo x"), election.commandLine("echo x"));
     }
 
+    // ------------------------------------------------- F-284 / SF-284-01 : disponibles
+
+    @Test
+    void surUnixSansPwshSeulPosixEstDisponible() {
+        ShellElection election = ShellElection.elect(OperatingSystem.LINUX, Map.of(), path -> true);
+
+        assertEquals(java.util.Set.of(ShellElection.Kind.POSIX), election.availableKinds());
+        assertEquals(null, election.forKind(ShellElection.Kind.CMD));
+        assertEquals(election, election.forKind(ShellElection.Kind.POSIX));
+    }
+
+    @Test
+    void surUnixPwshDuPathEstDisponibleSansChangerLElu() throws IOException {
+        Path bin = Files.createDirectories(disk.resolve("bin"));
+        Path pwsh = executable(bin.resolve("pwsh"));
+        ShellElection election = ShellElection.elect(OperatingSystem.LINUX,
+                Map.of("PATH", bin.toString()), path -> path.equals(pwsh) || path.toString().equals("/bin/sh"));
+
+        assertEquals(ShellElection.Kind.POSIX, election.kind());
+        assertEquals(java.util.Set.of(ShellElection.Kind.POSIX, ShellElection.Kind.POWERSHELL),
+                election.availableKinds());
+        List<String> line = election.forKind(ShellElection.Kind.POWERSHELL).commandLine("Get-Date");
+        assertEquals(pwsh.toString(), line.get(0));
+        assertEquals("-EncodedCommand", line.get(3));
+    }
+
+    @Test
+    void surWindowsAvecGitLesTroisGenresSontDisponibles() throws IOException {
+        Path programFiles = Files.createDirectories(disk.resolve("Program Files"));
+        Path gitBash = executable(
+                Files.createDirectories(programFiles.resolve("Git").resolve("bin")).resolve("bash.exe"));
+        Path system32 = Files.createDirectories(disk.resolve("System32"));
+        Path powerShell = executable(system32.resolve("powershell.exe"));
+
+        ShellElection election = ShellElection.elect(OperatingSystem.WINDOWS,
+                windows(Map.of("ProgramFiles", programFiles.toString(), "PATH", system32.toString())),
+                known(gitBash, powerShell));
+
+        assertEquals(ShellElection.Kind.POSIX, election.kind(), "L'élection est inchangée");
+        assertEquals(java.util.Set.of(ShellElection.Kind.POSIX, ShellElection.Kind.POWERSHELL,
+                ShellElection.Kind.CMD), election.availableKinds());
+        assertEquals(powerShell.toString(),
+                election.forKind(ShellElection.Kind.POWERSHELL).commandLine("Get-Date").get(0));
+        assertEquals("/c", election.forKind(ShellElection.Kind.CMD).commandLine("dir").get(1));
+    }
+
+    @Test
+    void lesAliasDeGenreSontCompris() {
+        assertEquals(ShellElection.Kind.POSIX, ShellElection.parseKind("bash"));
+        assertEquals(ShellElection.Kind.POSIX, ShellElection.parseKind(" SH "));
+        assertEquals(ShellElection.Kind.POWERSHELL, ShellElection.parseKind("pwsh"));
+        assertEquals(ShellElection.Kind.POWERSHELL, ShellElection.parseKind("PowerShell"));
+        assertEquals(ShellElection.Kind.CMD, ShellElection.parseKind("cmd"));
+        assertEquals(null, ShellElection.parseKind("zsh"));
+        assertEquals(null, ShellElection.parseKind(null));
+    }
+
     // -------------------------------------------------------------- Windows
 
     @Test

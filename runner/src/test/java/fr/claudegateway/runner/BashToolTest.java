@@ -164,6 +164,64 @@ class BashToolTest {
         assertTrue(context.chunks.isEmpty(), "Aucun processus n'a été lancé");
     }
 
+    // ------------------------------------------------------------ F-284 / SF-284-01 : choix du shell
+
+    @Test
+    void sansChampShellLaLigneEstCelleDeLElu() {
+        ObjectNode input = command("echo x");
+        assertEquals(enabled().shellCommand("echo x"), enabled().shellCommand(input, "echo x"));
+        input.put("shell", "  ");
+        assertEquals(enabled().shellCommand("echo x"), enabled().shellCommand(input, "echo x"));
+    }
+
+    @Test
+    void executeSousLeShellPosixDemande() {
+        ObjectNode input = command("echo choisi");
+        input.put("shell", "posix");
+        ToolOutcome outcome = enabled().run(input, context);
+
+        assertTrue(outcome.ok(), String.valueOf(outcome.errorMessage()));
+        assertEquals(0, outcome.exitCode());
+        assertEquals("choisi\n", context.text("stdout"));
+    }
+
+    @Test
+    void choisitPowerShellQuandLePosteLeConnait() {
+        ShellElection withPwsh = ShellElection.elect(OperatingSystem.LINUX,
+                java.util.Map.of("PATH", "/opt/pwsh"), path -> true);
+        BashTool tool = new BashTool(new PathResolver(root), true, withPwsh);
+        ObjectNode input = command("Get-Date");
+        input.put("shell", "pwsh");
+
+        List<String> line = tool.shellCommand(input, "Get-Date");
+        assertEquals(java.nio.file.Path.of("/opt/pwsh", "pwsh").toString(), line.get(0));
+        assertEquals(List.of("-NoProfile", "-NonInteractive", "-EncodedCommand"), line.subList(1, 4));
+    }
+
+    @Test
+    void refuseUnShellAbsentDuPosteSansRienLancer() {
+        ObjectNode input = command("dir");
+        input.put("shell", "cmd");
+        ToolOutcome outcome = enabled().run(input, context);
+
+        assertFalse(outcome.ok());
+        assertEquals("invalid_input", outcome.errorCode());
+        assertTrue(outcome.errorMessage().contains("cmd n'est pas disponible"), outcome.errorMessage());
+        assertTrue(context.chunks.isEmpty(), "Aucun processus n'a été lancé");
+    }
+
+    @Test
+    void refuseUnShellInconnuSansRienLancer() {
+        ObjectNode input = command("echo x");
+        input.put("shell", "zsh");
+        ToolOutcome outcome = enabled().run(input, context);
+
+        assertFalse(outcome.ok());
+        assertEquals("invalid_input", outcome.errorCode());
+        assertTrue(outcome.errorMessage().contains("Shell inconnu : zsh"), outcome.errorMessage());
+        assertTrue(context.chunks.isEmpty(), "Aucun processus n'a été lancé");
+    }
+
     @Test
     void refuseUneCommandeAbsenteVideOuTropLongue() {
         assertEquals("invalid_input", enabled().run(MAPPER.createObjectNode(), context).errorCode());

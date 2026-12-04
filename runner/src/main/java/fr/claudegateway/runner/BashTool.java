@@ -121,6 +121,10 @@ public final class BashTool {
     public static final String CONCURRENCY_ENV = "CLAUDE_RUNNER_BASH_CONCURRENCY";
     /** Préfixe de la capacité annoncée : {@code bash_parallel_<N>} (F-195 / SF-195-02). */
     public static final String PARALLEL_CAPABILITY_PREFIX = "bash_parallel_";
+    /** Capacité annoncée : un appel peut choisir son interpréteur, champ {@code shell} (F-284 / SF-284-01). */
+    public static final String SHELL_CHOICE_CAPABILITY = "shell_choice";
+    /** Préfixe des interpréteurs présents : {@code shell_posix}, {@code shell_powershell}, {@code shell_cmd}. */
+    public static final String SHELL_CAPABILITY_PREFIX = "shell_";
 
     /**
      * Réglage lu dans l'environnement : un entier ramené dans [1, {@value #MAX_CONCURRENCY}] ; absent
@@ -220,9 +224,12 @@ public final class BashTool {
         }
         String command;
         Path workingDirectory;
+        List<String> line;
         try {
             command = requireCommand(input);
             workingDirectory = resolveWorkingDirectory(input);
+            // F-284 / SF-284-01 : l'interpréteur demandé par l'appel, sinon l'élu (ligne d'avant, à l'identique).
+            line = shellCommand(input, command);
         } catch (ToolException e) {
             return ToolOutcome.error(e);
         }
@@ -236,7 +243,7 @@ public final class BashTool {
                 return ToolOutcome.error(BUSY_DEFERRED, "Le poste travaille : relevé remis à plus tard.");
             }
             try {
-                return executeLow(command, workingDirectory, context);
+                return executeLow(line, workingDirectory, context);
             } finally {
                 lowSlot.release();
             }
@@ -245,14 +252,14 @@ public final class BashTool {
         try {
             preemptLow();
             if (background != null && input != null && input.path("background").asBoolean(false)) {
-                return startInBackground(command, workingDirectory);
+                return startInBackground(command, line, workingDirectory);
             }
             if (!slot.tryAcquire()) {
                 // Pas d'exécution concurrente non bornée : N processus au plus (F-195 / SF-195-02).
                 return ToolOutcome.error("denied", BUSY_MESSAGE);
             }
             try {
-                return execute(command, workingDirectory, context);
+                return execute(line, workingDirectory, context);
             } finally {
                 slot.release();
             }
@@ -266,8 +273,8 @@ public final class BashTool {
      * {@code BelowNormal} sous Windows), 20 s au plus, tuée dès qu'une commande du PO arrive ({@link #PREEMPTED}),
      * CPU relevé et remonté. Ne prend pas de jeton du premier plan : elle ne bloque jamais le PO.
      */
-    private ToolOutcome executeLow(String command, Path workingDirectory, ToolContext context) {
-        List<String> line = lowPriorityLine(shellCommand(command));
+    private ToolOutcome executeLow(List<String> commandLine, Path workingDirectory, ToolContext context) {
+        List<String> line = lowPriorityLine(commandLine);
         ProcessBuilder builder = new ProcessBuilder(line).directory(workingDirectory.toFile());
         builder.redirectErrorStream(false);
         Process process;
@@ -415,8 +422,8 @@ public final class BashTool {
      * sortie est bufferisée dans le registre, et l'identifiant rendu ({@code bash_N}) sert ensuite à
      * {@code bash_output} et {@code kill_shell}. Rend la main immédiatement, sans attendre la fin.
      */
-    private ToolOutcome startInBackground(String command, Path workingDirectory) {
-        ProcessBuilder builder = new ProcessBuilder(shellCommand(command))
+    private ToolOutcome startInBackground(String command, List<String> commandLine, Path workingDirectory) {
+        ProcessBuilder builder = new ProcessBuilder(commandLine)
                 .directory(workingDirectory.toFile());
         builder.redirectErrorStream(false);
         Process process;
@@ -486,8 +493,8 @@ public final class BashTool {
 
     // ------------------------------------------------------------------ exécution
 
-    private ToolOutcome execute(String command, Path workingDirectory, ToolContext context) {
-        ProcessBuilder builder = new ProcessBuilder(shellCommand(command))
+    private ToolOutcome execute(List<String> commandLine, Path workingDirectory, ToolContext context) {
+        ProcessBuilder builder = new ProcessBuilder(commandLine)
                 .directory(workingDirectory.toFile());
         builder.redirectErrorStream(false); // stdout et stderr restent distinguables (contrat §2.3)
 
@@ -543,6 +550,41 @@ public final class BashTool {
      */
     List<String> shellCommand(String command) {
         return shell.commandLine(command);
+    }
+
+    /**
+     * Ligne de commande sous l'interpréteur <b>demandé</b> par l'appel (F-284 / SF-284-01), champ
+     * facultatif {@code shell} : absent ⇒ l'élu, exactement comme avant. Un genre inconnu, ou absent de la
+     * machine, est refusé ({@code invalid_input}) avant tout démarrage de processus.
+     */
+    List<String> shellCommand(JsonNode input, String command) {
+        JsonNode requested = input == null ? null : input.get("shell");
+        if (requested == null || requested.isNull()
+                || (requested.isTextual() && requested.asText().isBlank())) {
+            return shellCommand(command);
+        }
+        String raw = requested.asText("");
+        ShellElection.Kind kind = ShellElection.parseKind(raw);
+        if (kind == null) {
+            throw new ToolException("invalid_input",
+                    "Shell inconnu : " + shorten(raw) + " (posix, powershell ou cmd).");
+        }
+        ShellElection chosen = shell.forKind(kind);
+        if (chosen == null) {
+            throw new ToolException("invalid_input",
+                    "Le shell " + kind.declared() + " n'est pas disponible sur ce poste.");
+        }
+        return chosen.commandLine(command);
+    }
+
+    /** Genres d'interpréteur disponibles sur ce poste (F-284 / SF-284-01), l'élu compris. */
+    java.util.Set<ShellElection.Kind> availableShells() {
+        return shell.availableKinds();
+    }
+
+    private static String shorten(String value) {
+        String stripped = value.strip();
+        return stripped.length() <= 32 ? stripped : stripped.substring(0, 32) + "…";
     }
 
     /**

@@ -76,11 +76,21 @@ public final class ShellElection {
     private final Kind kind;
     private final String executable;
     private final List<String> options;
+    /**
+     * Interpréteurs <b>disponibles</b> sur la machine, par genre (F-284 / SF-284-01), relevés par le même
+     * sondage que l'élection. Vide hors {@link #elect} : le seul genre connu est alors l'élu.
+     */
+    private final Map<Kind, ShellElection> available;
 
     private ShellElection(Kind kind, String executable, List<String> options) {
+        this(kind, executable, options, Map.of());
+    }
+
+    private ShellElection(Kind kind, String executable, List<String> options, Map<Kind, ShellElection> available) {
         this.kind = kind;
         this.executable = executable;
         this.options = List.copyOf(options);
+        this.available = Map.copyOf(available);
     }
 
     /** Genre élu — ce que la gateway apprend. */
@@ -91,6 +101,43 @@ public final class ShellElection {
     /** Valeur déclarée dans la trame {@code ready}. */
     public String declaredName() {
         return kind.declared();
+    }
+
+    /**
+     * Genres d'interpréteur disponibles sur la machine (F-284 / SF-284-01), l'élu toujours compris, dans
+     * l'ordre de l'énumération. Annoncés à la gateway sous la forme {@code shell_<genre>}.
+     */
+    public java.util.Set<Kind> availableKinds() {
+        java.util.EnumSet<Kind> kinds = java.util.EnumSet.of(kind);
+        kinds.addAll(available.keySet());
+        return java.util.Collections.unmodifiableSet(kinds);
+    }
+
+    /**
+     * L'interpréteur de ce genre sur cette machine (F-284 / SF-284-01) : l'élu s'il est de ce genre, sinon
+     * celui relevé au sondage, sinon {@code null} — le genre n'existe pas ici.
+     */
+    public ShellElection forKind(Kind wanted) {
+        if (wanted == null || wanted == kind) {
+            return this;
+        }
+        return available.get(wanted);
+    }
+
+    /**
+     * Genre demandé par un appel (F-284 / SF-284-01) : {@code posix} (alias {@code bash}, {@code sh}),
+     * {@code powershell} (alias {@code pwsh}), {@code cmd}. Insensible à la casse ; {@code null} si inconnu.
+     */
+    public static Kind parseKind(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        return switch (raw.strip().toLowerCase(Locale.ROOT)) {
+            case "posix", "bash", "sh" -> Kind.POSIX;
+            case "powershell", "pwsh" -> Kind.POWERSHELL;
+            case "cmd" -> Kind.CMD;
+            default -> null;
+        };
     }
 
     /** Ligne d'annonce sur la console du runner : le genre <b>et</b> le binaire réellement retenu. */
@@ -134,9 +181,10 @@ public final class ShellElection {
      */
     static ShellElection elect(OperatingSystem os, Map<String, String> env, Predicate<Path> executable) {
         try {
-            return os == OperatingSystem.WINDOWS
+            ShellElection elected = os == OperatingSystem.WINDOWS
                     ? electOnWindows(env, executable)
                     : electOnPosix(env, executable);
+            return elected.withAvailable(availableOn(os, env, executable));
         } catch (RuntimeException e) {
             // Sondage impossible (droits, système de fichiers exotique) : on retombe exactement sur
             // le comportement d'avant cette subfeature. Une élection ne coûte jamais le démarrage.
@@ -157,19 +205,71 @@ public final class ShellElection {
     }
 
     private static ShellElection electOnWindows(Map<String, String> env, Predicate<Path> executable) {
-        // 1 — bash POSIX. Git pour Windows d'abord, à ses emplacements d'installation : on sait qui
-        // il est, alors qu'un `bash.exe` du PATH demande à être disqualifié (D3).
+        // 1 — bash POSIX (Git pour Windows d'abord), 2 — PowerShell, 3 — cmd.exe, le repli garanti (D7).
+        // cmd.exe ne comprend ni `ls` ni `grep`, et c'est justement pour cela que le genre est déclaré :
+        // la consigne système dira la vérité au modèle.
+        ShellElection posix = posixOnWindows(env, executable);
+        if (posix != null) {
+            return posix;
+        }
+        ShellElection powerShell = powerShellOnWindows(env, executable);
+        return powerShell != null ? powerShell : cmdOnWindows(env, executable);
+    }
+
+    /**
+     * Interpréteurs disponibles par genre, hors élu (F-284 / SF-284-01) : le même sondage que l'élection,
+     * genre par genre. Sous Unix, PowerShell n'est retenu que s'il est dans le {@code PATH} ({@code pwsh}) ;
+     * {@code cmd} n'existe que sous Windows. Ne lève jamais : un sondage en échec rend une carte vide.
+     */
+    static Map<Kind, ShellElection> availableOn(OperatingSystem os, Map<String, String> env,
+            Predicate<Path> executable) {
+        Map<Kind, ShellElection> found = new java.util.EnumMap<>(Kind.class);
+        try {
+            if (os == OperatingSystem.WINDOWS) {
+                putIfPresent(found, posixOnWindows(env, executable));
+                putIfPresent(found, powerShellOnWindows(env, executable));
+                putIfPresent(found, cmdOnWindows(env, executable));
+            } else {
+                putIfPresent(found, electOnPosix(env, executable));
+                Path pwsh = searchPath(env, executable, List.of("pwsh"), ":", false);
+                if (pwsh != null) {
+                    found.put(Kind.POWERSHELL, new ShellElection(Kind.POWERSHELL, pwsh.toString(), POWERSHELL_OPTIONS));
+                }
+            }
+        } catch (RuntimeException e) {
+            return Map.of();
+        }
+        return found;
+    }
+
+    private static void putIfPresent(Map<Kind, ShellElection> found, ShellElection shell) {
+        if (shell != null) {
+            found.put(shell.kind(), shell);
+        }
+    }
+
+    private ShellElection withAvailable(Map<Kind, ShellElection> shells) {
+        Map<Kind, ShellElection> others = new java.util.EnumMap<>(Kind.class);
+        others.putAll(shells);
+        others.remove(kind);
+        return new ShellElection(kind, executable, options, others);
+    }
+
+    /** bash POSIX sous Windows : Git pour Windows à ses emplacements, puis le PATH hors lanceur WSL (D3). */
+    private static ShellElection posixOnWindows(Map<String, String> env, Predicate<Path> executable) {
+        // Git pour Windows d'abord, à ses emplacements d'installation : on sait qui il est, alors qu'un
+        // `bash.exe` du PATH demande à être disqualifié (D3).
         for (Path candidate : gitBashCandidates(env)) {
             if (executable.test(candidate)) {
                 return new ShellElection(Kind.POSIX, candidate.toString(), List.of("-c"));
             }
         }
         Path onPath = searchPath(env, executable, List.of("bash.exe", "bash"), ";", true);
-        if (onPath != null) {
-            return new ShellElection(Kind.POSIX, onPath.toString(), List.of("-c"));
-        }
+        return onPath == null ? null : new ShellElection(Kind.POSIX, onPath.toString(), List.of("-c"));
+    }
 
-        // 2 — PowerShell. `pwsh` (PowerShell 7) avant `powershell.exe` (Windows PowerShell 5.1).
+    /** PowerShell sous Windows : `pwsh` (7) avant `powershell.exe` (5.1), puis l'emplacement système. */
+    private static ShellElection powerShellOnWindows(Map<String, String> env, Predicate<Path> executable) {
         Path powerShell =
                 searchPath(env, executable, List.of("pwsh.exe", "powershell.exe"), ";", false);
         if (powerShell == null) {
@@ -182,12 +282,12 @@ public final class ShellElection {
                 }
             }
         }
-        if (powerShell != null) {
-            return new ShellElection(Kind.POWERSHELL, powerShell.toString(), POWERSHELL_OPTIONS);
-        }
+        return powerShell == null ? null
+                : new ShellElection(Kind.POWERSHELL, powerShell.toString(), POWERSHELL_OPTIONS);
+    }
 
-        // 3 — cmd.exe, le repli garanti (D7). Il ne comprend ni `ls` ni `grep`, et c'est justement
-        // pour cela que le genre est déclaré : la consigne système dira la vérité au modèle.
+    /** cmd.exe : {@code ComSpec} s'il est exécutable, sinon {@code cmd.exe} — toujours présent. */
+    private static ShellElection cmdOnWindows(Map<String, String> env, Predicate<Path> executable) {
         Path comSpec = pathOf(env.get("ComSpec"));
         String executablePath = comSpec != null && executable.test(comSpec)
                 ? comSpec.toString()
