@@ -7,7 +7,7 @@
 `F-282` — Une capture envoyée pendant l'analyse s'ajoute à la même réponse
 
 ## Statut
-`ready`
+`in-progress`
 
 ## Date de création
 2026-12-04
@@ -18,12 +18,12 @@
 ---
 
 ## Objectif
-Pendant un tour, un envoi texte ou capture apparaît dans le fil comme **ajouté à l'analyse en cours**, avec sa capture
+Pendant un tour, un envoi — texte, mail ou message collé, capture, fichier (générique, précision PO du 04/12) — apparaît dans le fil comme **ajouté à l'analyse en cours**, avec sa capture
 visible dans la bulle, au lieu d'une « précision en attente » sans image.
 
 ## Comportement attendu
 ### Cas nominal
-1. Pendant un tour (moteur local), Entrée sur une saisie contenant `[Image #1]` : la bulle de précision porte les
+1. Pendant un tour (moteur local), Entrée sur une saisie contenant une ou plusieurs puces (`[Image #1]`, `[Fichier #1]`, `[Vidéo #1]`) ou du texte seul : la bulle de précision porte les
    pièces jointes des puces (chemin, taille, identifiant de dépôt) — rendu F-169 existant (vignette / nom + taille).
 2. Libellé de la précision :
    - en attente : « ajouté à l'analyse en cours — lu dès la fin de l'outil en cours » ;
