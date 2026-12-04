@@ -5148,6 +5148,40 @@ describe('AtelierComponent', () => {
     expect(component.draft()).toBe('');
   });
 
+  it('F-282 / SF-282-02 : une capture collée pendant un tour rejoint la précision, visible dans sa bulle', () => {
+    setup();
+    component.activeWorkspaceId.set('w1');
+    component.engine.set('LOCAL_MACHINE');
+    service.steerChat.and.returnValue(of({ steerId: 's1', turnId: 't1' }));
+    component.submitting.set(true);
+    component.depositNotices.set([
+      { id: 'a', path: '.atelier/entrees/capture.png', sizeLabel: '100 Ko', depositId: 'dep-1', size: 102_993 },
+    ]);
+    component.draft.set('entre temps [Image #1 = .atelier/entrees/capture.png]');
+
+    component.send();
+
+    expect(service.streamChat).not.toHaveBeenCalled();
+    const precisionItem = component.messages().at(-1);
+    expect(precisionItem?.steer).toEqual({ steerId: 's1', status: 'pending' });
+    expect(precisionItem?.files).toEqual([{ path: '.atelier/entrees/capture.png', size: 102_993, id: 'dep-1' }]);
+    // Les puces partent avec la précision : le composer est vidé.
+    expect(component.depositNotices()).toEqual([]);
+  });
+
+  it('F-282 / SF-282-02 : une précision sans pièce jointe ne porte pas de fichiers', () => {
+    setup();
+    component.activeWorkspaceId.set('w1');
+    component.engine.set('LOCAL_MACHINE');
+    service.steerChat.and.returnValue(of({ steerId: 's1', turnId: 't1' }));
+    component.submitting.set(true);
+    component.draft.set('et aussi le ticket');
+
+    component.send();
+
+    expect(component.messages().at(-1)?.files).toBeUndefined();
+  });
+
   describe('un message pendant un tour devient une précision (F-84 / SF-84-06)', () => {
     let handlers: AtelierStreamHandlers;
 

@@ -3620,7 +3620,10 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   steerStateLabel(steer: AtelierSteerState): string {
     switch (steer.status) {
       case 'applied':
-        return steer.step ? `prise en compte à l’étape ${steer.step}` : 'prise en compte';
+        // F-282 / SF-282-02 : l'envoi rejoint la réponse en cours — le dire, plutôt que « précision ».
+        return steer.step
+          ? `ajouté à l’analyse en cours · lu à l’étape ${steer.step}`
+          : 'ajouté à l’analyse en cours';
       case 'followup':
         return 'ouvre un tour de suite';
       case 'dropped':
@@ -3628,7 +3631,7 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       default:
         // SF-121-11 : la file est consultée entre les appels d'outils, plus seulement à la
         // frontière d'étape. Promettre « l'étape suivante » promettrait plus d'attente qu'il n'y en a.
-        return 'en attente — lue dès la fin de l’outil en cours';
+        return 'ajouté à l’analyse en cours — lu dès la fin de l’outil en cours';
     }
   }
 

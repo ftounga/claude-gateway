@@ -2359,7 +2359,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
         // F-169 / SF-169-01 : le message (précision) part → on purge les puces de pièces jointes.
         // Le dépôt reste « chemin uniquement » côté backend (l'agent lit par `read_file`) : purger
         // l'affichage ne change RIEN à la consommation des fichiers au tour suivant.
-        this.steer(id, content);
+        // F-282 / SF-282-02 : la capture collée pendant le tour s'affiche DANS la bulle de la précision ; la
+        // passerelle la rattache à la précision par son marqueur `[Image #N = chemin]` (SF-282-01).
+        this.steer(id, content, this.pendingAttachments().files);
         this.depositNotices.set([]);
         this.mediaCounters = emptyCounters();
         this.mediaCaret = null;
@@ -4944,7 +4946,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * à sa place chronologique — l'utilisateur doit voir ce qu'il vient de dire, même si l'agent ne
    * le lira qu'à l'étape suivante.
    */
-  private steer(id: string, content: string): void {
+  private steer(id: string, content: string, files: DepositedFileRef[] = []): void {
     this.draft.set('');
     this.precisionSeq += 1;
     const itemId = `local-steer-${Date.now()}-${this.precisionSeq}`;
@@ -4957,6 +4959,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
         content,
         actions: [],
         steer: { steerId: null, status: 'pending' },
+        ...(files.length > 0 ? { files } : {}),
       },
     ]);
     this.atelier.steerChat(id, content, this.chatLane()).subscribe({

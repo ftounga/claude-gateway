@@ -1198,8 +1198,8 @@ describe('AtelierTerminalComponent', () => {
       fixture.nativeElement.querySelectorAll('.terminal-steer-state') as NodeListOf<HTMLElement>,
     ).map((el) => el.textContent?.trim());
     expect(states).toEqual([
-      'en attente — lue dès la fin de l’outil en cours',
-      'prise en compte à l’étape 3',
+      'ajouté à l’analyse en cours — lu dès la fin de l’outil en cours',
+      'ajouté à l’analyse en cours · lu à l’étape 3',
       'ouvre un tour de suite',
       'non prise en compte — tour arrêté',
     ]);
