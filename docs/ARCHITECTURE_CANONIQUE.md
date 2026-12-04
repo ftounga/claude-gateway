@@ -519,6 +519,18 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   workspace_id)`. Alimente la note de tour « Messages marqués envoyés » (consigne du tour, jamais le
   système). Purge : cascade au terminal et au message.
 
+- **generated_documents** / **generated_document_versions** — **l'espace Documents du sujet** (F-281 / SF-281-01,
+  migration `281-01`) : `generated_documents` = `id`, `user_id (FK users ON DELETE CASCADE)`, `workspace_id (FK
+  workspaces ON DELETE CASCADE)`, `kind` (`PDF` / `DOCX` / `XLSX`), `title (≤ 120)`, `file_name (≤ 255)`,
+  `source_page_id` (page d'origine d'un PDF), `current_version`, `created_at`, `updated_at` ;
+  `generated_document_versions` = `id`, `document_id (FK ON DELETE CASCADE)`, `user_id`, `version` (unique par
+  document ; pour un PDF = version de la page imprimée), `storage_key`, `size_bytes`, `created_at`. Rangés par
+  `page_pdf` (octets relus dans le cache court) et `build_document` / `build_spreadsheet` (après dépôt), best-effort,
+  ≤ 30 Mo, ≤ 20 versions. Octets sous `documents-generes/{user_id}/{workspace_id}/{document_id}/v{n}.{ext}` (clé
+  reconstruite). Routes `GET /workspaces/{id}/documents`, `…/{docId}/versions`, `…/{docId}/versions/{n}/file`,
+  `DELETE …/{docId}` après `requireOwned`, sous `(id, user_id, workspace_id)`. Purge : cascade au terminal ; préfixe
+  effacé par `WorkspaceService.delete`.
+
 - **proof_captures** — **les captures de preuve** (F-212 / SF-212-03, migration `168`) : `id (uuid)`,
   `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`, `call_id` (appel
   `capturer_preuves`), `title (≤ 300)`, `step (≤ 120)`, `position` (rang de l'image dans la session),

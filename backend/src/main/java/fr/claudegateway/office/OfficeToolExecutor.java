@@ -49,6 +49,15 @@ public class OfficeToolExecutor {
         this.mapper = mapper;
     }
 
+    /** L'espace Documents du sujet (F-281 / SF-281-01) : absent, rien n'est rangé et l'outil marche comme avant. */
+    private fr.claudegateway.atelier.documents.GeneratedDocumentService documents;
+
+    /** Branche le rangement dans l'espace Documents du sujet (F-281 / SF-281-01). Mutateur : un seul constructeur. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDocuments(fr.claudegateway.atelier.documents.GeneratedDocumentService documents) {
+        this.documents = documents;
+    }
+
     /** Le résultat rendu à la boucle. */
     public record Outcome(String content, boolean error) {
 
@@ -128,10 +137,20 @@ public class OfficeToolExecutor {
             return Outcome.error(capitalized(format) + " construit (" + file.length + " octets), mais "
                     + "son dépôt dans le projet a échoué : réessaie.");
         }
+        String filed = "";
+        if (documents != null && workspace != null) {
+            java.util.OptionalInt version = documents.recordOffice(userId, workspace.getId(),
+                    format == OfficeFormat.DOCX ? fr.claudegateway.atelier.documents.GeneratedDocumentKind.DOCX
+                            : fr.claudegateway.atelier.documents.GeneratedDocumentKind.XLSX,
+                    spec.path("title").asText(""), deposited, file);
+            if (version.isPresent()) {
+                filed = " Rangé aussi dans l'espace Documents du sujet (v" + version.getAsInt() + ").";
+            }
+        }
         return new Outcome(capitalized(format) + " construit par la gateway et déposé dans le projet "
                 + "sous « " + deposited + " » (" + content.size() + " "
                 + (format == OfficeFormat.DOCX ? "blocs" : "feuilles")
-                + "). Rien n'a été installé sur la machine.", false);
+                + "). Rien n'a été installé sur la machine." + filed, false);
     }
 
     /** Titre lisible pour l'étape et le journal. */

@@ -726,6 +726,9 @@ public class WorkspaceService {
         // F-237 / SF-237-03 : les SCHÉMAS CONSERVÉS du sujet, hors du préfixe des fichiers de projet ; leurs lignes
         // suivent par cascade sur workspace_id.
         storage.deletePrefix(fr.claudegateway.diagrams.DiagramRenderService.prefixOf(userId, id));
+        // F-281 / SF-281-01 : les DOCUMENTS GÉNÉRÉS du sujet (PDF, Word, Excel), hors du préfixe des fichiers de
+        // projet ; leurs lignes suivent par cascade sur workspace_id.
+        storage.deletePrefix(fr.claudegateway.atelier.documents.GeneratedDocumentService.prefixOf(userId, id));
         // F-213 / SF-213-01 : les vidéos et séries du sujet, objets puis lignes. Un effacement incomplet lève
         // et annule la suppression (F-79), comme les fichiers du projet.
         if (videoService != null) {

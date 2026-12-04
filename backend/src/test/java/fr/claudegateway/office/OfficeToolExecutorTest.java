@@ -286,4 +286,52 @@ class OfficeToolExecutorTest {
         assertThat(OfficeToolExecutor.auditTarget(mapper.createObjectNode())).isEqualTo("document");
         assertThat(OfficeToolExecutor.auditTarget(null)).isNull();
     }
+    // ------------------------------------------------------------------ F-281 / SF-281-01
+
+    @Test
+    @DisplayName("F-281 : le fichier déposé est RANGÉ dans l'espace Documents du sujet, sous son nom déposé")
+    void theDepositedFileIsFiled() {
+        fr.claudegateway.atelier.documents.GeneratedDocumentService documents =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.documents.GeneratedDocumentService.class);
+        executor.setDocuments(documents);
+        byte[] bytes = "DOCX".getBytes(StandardCharsets.UTF_8);
+        when(builder.build(eq(OfficeFormat.DOCX), any())).thenReturn(bytes);
+        when(deposit.deposit(any(), any(), anyString(), anyString(), any(), anyString(), anyString()))
+                .thenReturn("livrables/Compte-rendu.docx");
+        when(documents.recordOffice(any(), any(), any(), anyString(), anyString(), any()))
+                .thenReturn(java.util.OptionalInt.of(2));
+
+        OfficeToolExecutor.Outcome outcome = executor.execute(userId, workspace, "call-7",
+                OfficeToolCatalog.BUILD_DOCUMENT, document());
+
+        verify(documents).recordOffice(userId, workspace.getId(),
+                fr.claudegateway.atelier.documents.GeneratedDocumentKind.DOCX, "Compte rendu",
+                "livrables/Compte-rendu.docx", bytes);
+        assertThat(outcome.error()).isFalse();
+        assertThat(outcome.content()).contains("espace Documents du sujet (v2)");
+    }
+
+    @Test
+    @DisplayName("F-281 : un rangement en échec ne touche PAS l'outil ; un dépôt en échec ne range rien")
+    void filingIsBestEffort() {
+        fr.claudegateway.atelier.documents.GeneratedDocumentService documents =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.documents.GeneratedDocumentService.class);
+        executor.setDocuments(documents);
+        when(builder.build(any(), any())).thenReturn("XLSX".getBytes(StandardCharsets.UTF_8));
+        when(deposit.deposit(any(), any(), anyString(), anyString(), any(), anyString(), anyString()))
+                .thenReturn("Couts.xlsx").thenReturn(null);
+        when(documents.recordOffice(any(), any(), any(), anyString(), anyString(), any()))
+                .thenReturn(java.util.OptionalInt.empty());
+
+        OfficeToolExecutor.Outcome filedNothing = executor.execute(userId, workspace, "call-8",
+                OfficeToolCatalog.BUILD_SPREADSHEET, spreadsheet());
+        assertThat(filedNothing.error()).isFalse();
+        assertThat(filedNothing.content()).doesNotContain("espace Documents");
+
+        OfficeToolExecutor.Outcome notDeposited = executor.execute(userId, workspace, "call-9",
+                OfficeToolCatalog.BUILD_SPREADSHEET, spreadsheet());
+        assertThat(notDeposited.error()).isTrue();
+        verify(documents, org.mockito.Mockito.times(1)).recordOffice(any(), any(), any(), anyString(), anyString(),
+                any());
+    }
 }
