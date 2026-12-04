@@ -86,6 +86,38 @@ public class DepositConsumptionService {
     }
 
     /**
+     * Consomme les dépôts <b>désignés par chemin</b> (F-282 / SF-282-01) : ceux qu'une précision envoyée pendant un
+     * tour nomme par ses marqueurs. Filtrés {@code (user_id, workspace_id)} et non consommés ; la note rendue est celle
+     * de l'<b>interjection</b> (jamais « depuis le dernier tour » : la capture rejoint la réponse en cours). Le tour
+     * suivant ne les revoit plus par la fenêtre F-115.
+     *
+     * @return l'issue ; {@link MessageDeposits#isEmpty()} vrai si aucun chemin ne désignait un dépôt libre
+     */
+    @Transactional
+    public MessageDeposits consumeForSteer(UUID userId, UUID workspaceId, Collection<String> paths) {
+        if (paths == null || paths.isEmpty()) {
+            return MessageDeposits.EMPTY;
+        }
+        List<AtelierDepositedFile> designated = repository
+                .findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(userId, workspaceId, paths);
+        if (designated.isEmpty()) {
+            return MessageDeposits.EMPTY;
+        }
+        markConsumed(designated);
+        List<UUID> ids = designated.stream().map(AtelierDepositedFile::getId).toList();
+        List<AtelierAttachedFile> files = designated.stream().map(AtelierAttachedFile::of).toList();
+        return new MessageDeposits(steerNote(designated), files, ids);
+    }
+
+    /** La ligne jointe sous l'interjection (F-282 / SF-282-01) : chemins seulement, jamais le binaire. */
+    static String steerNote(List<AtelierDepositedFile> files) {
+        String list = files.stream()
+                .map(file -> "- " + file.getPath() + (isVideo(file.getPath()) ? VIDEO_HINT : ""))
+                .collect(Collectors.joining("\n"));
+        return "Pièce(s) jointe(s) à cette interjection — lis-les avec read_file :\n" + list;
+    }
+
+    /**
      * Pose {@code message_id} sur exactement les dépôts désignés (F-169 / SF-169-02), une fois le
      * message utilisateur persisté. Isolation stricte : filtre {@code (user_id, workspace_id)} — seuls
      * les dépôts déjà résolus par {@link #consumeForMessage} sont concernés. Sans effet si la liste

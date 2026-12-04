@@ -211,4 +211,41 @@ class DepositConsumptionServiceTest {
         verify(repository, never())
                 .findByUserIdAndWorkspaceIdAndMessageIdInOrderByCreatedAtAsc(any(), any(), any());
     }
+
+    // ------------------------------- F-282 / SF-282-01 : la capture d'une précision
+
+    @Test
+    void consumeForSteerConsumesTheDepositsNamedByTheMarkersUnderTheIsolationPair() {
+        AtelierDepositedFile capture = deposit(".atelier/entrees/capture-121915.png");
+        List<String> paths = List.of(".atelier/entrees/capture-121915.png");
+        when(repository.findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(
+                userId, workspaceId, paths)).thenReturn(List.of(capture));
+
+        DepositConsumptionService.MessageDeposits result = service().consumeForSteer(userId, workspaceId, paths);
+
+        assertThat(result.depositIds()).containsExactly(capture.getId());
+        assertThat(result.note()).startsWith("Pièce(s) jointe(s) à cette interjection — lis-les avec read_file")
+                .contains("- .atelier/entrees/capture-121915.png")
+                .doesNotContain("depuis le dernier tour");
+        assertThat(capture.getConsumedAt()).isNotNull();
+        verify(repository).saveAll(List.of(capture));
+    }
+
+    @Test
+    void consumeForSteerIgnoresUnknownForeignOrConsumedPaths() {
+        // Le dépôt d'un autre (ou déjà consommé) au même chemin n'est jamais remonté par la requête filtrée.
+        List<String> paths = List.of(".atelier/entrees/autre.png");
+        when(repository.findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(
+                userId, workspaceId, paths)).thenReturn(List.of());
+
+        assertThat(service().consumeForSteer(userId, workspaceId, paths).isEmpty()).isTrue();
+        verify(repository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void consumeForSteerWithoutPathsDoesNotQuery() {
+        assertThat(service().consumeForSteer(userId, workspaceId, List.of()).isEmpty()).isTrue();
+        verify(repository, never())
+                .findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(any(), any(), any());
+    }
 }

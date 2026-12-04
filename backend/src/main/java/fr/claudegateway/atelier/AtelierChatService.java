@@ -494,6 +494,13 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "faisais ; si le nouveau sujet est indépendant, délègue-le en parallèle, sinon "
                     + "traite-le ensuite. Seule une consigne explicite (« arrête », « laisse tomber », "
                     + "« à la place ») remplace le travail en cours.\n"
+                    // F-282 / SF-282-01 : un complément de ce qui est déjà lu est une suite (littéral stable).
+                    + "- Un COMPLÉMENT de ce que tu as déjà lu — capture refaite, nouveau message de la même "
+                    + "personne, mail arrivé entre-temps, texte collé, fichier : ce qui aurait dû être dans la "
+                    + "première demande —, reçu en interjection ou juste après ta réponse, est une SUITE : repère "
+                    + "ce que tu as déjà lu, n'analyse QUE ce qui est nouveau, ne refais pas l'analyse complète. "
+                    + "Commence par « Suite du fil : » et dis ce que ça change, sans répéter ce que tu as déjà "
+                    + "dit. Ce qui porte sur un autre sujet se traite normalement.\n"
                     + "- Ta réponse finale couvre TOUTES les demandes du tour, sujet par sujet — la "
                     + "première comme celles arrivées en route. Un sujet non abouti est dit comme tel.\n\n";
     /**
@@ -3701,6 +3708,13 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Même patron que F-115 / SF-115-03 : la consigne ENVOYÉE est augmentée, le message
         // PERSISTÉ reste la parole de l'utilisateur. Best-effort : un échec ne casse pas le tour.
         // F-177 / SF-177-03 — /nom-du-skill : le skill invoqué rejoint la consigne, de façon déterministe.
+        // F-282 / SF-282-01 — UN COMPLÉMENT JUSTE APRÈS UNE RÉPONSE (capture, message, mail, texte collé, fichier —
+        // générique) : si la réponse précédente du fil est toute fraîche, la note « c'est peut-être une suite » est
+        // jointe AU MESSAGE (jamais à la consigne système : elle dépend de l'instant). Message persisté inchangé.
+        String afterReply = afterReplyComplementNote(userId, workspace);
+        if (afterReply != null) {
+            consigne = afterReply + "\n\n" + consigne;
+        }
         consigne = withInvokedSkill(userId, workspace, userText, consigne);
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
@@ -5372,10 +5386,92 @@ public class AtelierChatService implements RelayInterruptTarget {
                     joined.append("\n\n");
                 }
                 joined.append(interjection(steer.queuedAtMs(), text));
+                // F-282 / SF-282-01 : la capture collée pendant le tour REJOINT cette réponse — consommée et rattachée
+                // à la précision, elle n'est plus resservie au tour suivant par la fenêtre F-115.
+                String attachedNote = attachSteerDeposits(userId, workspaceId, text, savedSteer);
+                if (attachedNote != null) {
+                    joined.append('\n').append(attachedNote);
+                }
             }
             listener.onSteerApplied(steer, readAtStep);
         }
         return joined.length() == 0 ? null : joined.toString();
+    }
+
+    /**
+     * Fenêtre « juste après une réponse » (F-282 / SF-282-01), en secondes ; {@code 0} la ferme. Défaut 5 min : le
+     * cas mesuré du 04/12 (capture renvoyée 2 min après la réponse) y entre.
+     */
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.complement-followup-window-s:300}")
+    private long captureFollowUpWindowS = 300;
+
+    /** Réglage de la fenêtre « juste après » pour les tests (F-282 / SF-282-01). */
+    void setComplementFollowUpWindowS(long seconds) {
+        this.captureFollowUpWindowS = seconds;
+    }
+
+    /**
+     * La note « message juste après ta réponse » (F-282 / SF-282-01), ou {@code null}. Générique (capture, message,
+     * mail, texte collé, fichier) : elle n'est due que si le dernier message du fil est une réponse de l'agent plus
+     * jeune que la fenêtre, à une demande de l'utilisateur. Jamais sur le fil Jarvis (conversation vocale : chaque
+     * réplique y suit la précédente, et ses prompts sont sous banc). Lecture filtrée {@code (workspace_id, user_id)} ;
+     * best-effort.
+     */
+    private String afterReplyComplementNote(UUID userId, Workspace workspace) {
+        if (captureFollowUpWindowS <= 0 || workspace.isJarvisThread()) {
+            return null;
+        }
+        try {
+            Integer lane = workspace.getTurnChantier();
+            List<AtelierMessage> recent = messageRepository
+                    .findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(workspace.getId(), userId).stream()
+                    .filter(m -> lane == null || java.util.Objects.equals(lane, m.getChantierNumber()))
+                    .toList();
+            if (recent.size() < 2 || !"ASSISTANT".equals(recent.get(0).getRole())
+                    || recent.get(0).getCreatedAt() == null) {
+                return null;
+            }
+            long seconds = java.time.Duration.between(recent.get(0).getCreatedAt(), java.time.OffsetDateTime.now())
+                    .getSeconds();
+            if (!ComplementFollowUp.withinWindow(seconds, captureFollowUpWindowS)) {
+                return null;
+            }
+            boolean answeredARequest = recent.stream().skip(1).anyMatch(m -> "USER".equals(m.getRole()));
+            return answeredARequest ? ComplementFollowUp.afterReplyNote(seconds) : null;
+        } catch (RuntimeException ex) {
+            log.debug("Note « message juste après » ignorée (best-effort) : {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * Les pièces d'une précision (F-282 / SF-282-01) : les dépôts que ses marqueurs {@code [Image #N = chemin]}
+     * désignent — du même compte et du même projet, non consommés — sont consommés et rattachés à la précision
+     * persistée. Rend la ligne à joindre sous l'interjection, ou {@code null}. Best-effort : un échec n'empêche jamais
+     * la précision d'être lue.
+     */
+    private String attachSteerDeposits(UUID userId, UUID workspaceId, String text, AtelierMessage savedSteer) {
+        if (depositConsumptionService == null) {
+            return null;
+        }
+        java.util.Set<String> paths = ComplementFollowUp.markedPaths(text);
+        if (paths.isEmpty()) {
+            return null;
+        }
+        try {
+            fr.claudegateway.atelier.deposit.DepositConsumptionService.MessageDeposits deposits =
+                    depositConsumptionService.consumeForSteer(userId, workspaceId, paths);
+            if (deposits.isEmpty()) {
+                return null;
+            }
+            if (savedSteer != null && savedSteer.getId() != null) {
+                depositConsumptionService.linkToMessage(userId, workspaceId, deposits.depositIds(), savedSteer.getId());
+            }
+            return deposits.note();
+        } catch (RuntimeException ex) {
+            log.debug("Pièces de la précision ignorées (best-effort) : {}", ex.getMessage());
+            return null;
+        }
     }
 
     /**
