@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +55,7 @@ class PresentationToolExecutorTest {
     @BeforeEach
     void setUp() {
         executor = new PresentationToolExecutor(presentationService, runnerToolGateway, runnerAuditService,
-                workspaceService, new PresentationLimits(26_214_400L, 100, 5_242_880L));
+                workspaceService, new PresentationLimits(26_214_400L, 100, 5_242_880L, 10));
         when(workspace.getId()).thenReturn(workspaceId);
         when(workspace.getHostId()).thenReturn(hostId);
         when(workspace.isTeamsTerminal()).thenReturn(false);
@@ -75,7 +76,7 @@ class PresentationToolExecutorTest {
                 input("title", "Deck"));
         assertThat(outcome.error()).isTrue();
         assertThat(outcome.content()).contains("path");
-        verify(presentationService, never()).publish(any(), any(), any(), any(), any());
+        verify(presentationService, never()).publish(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -94,7 +95,7 @@ class PresentationToolExecutorTest {
                 input("title", "Deck", "path", "deck.pdf"));
         assertThat(outcome.error()).isTrue();
         assertThat(outcome.content()).contains(".pptx");
-        verify(presentationService, never()).publish(any(), any(), any(), any(), any());
+        verify(presentationService, never()).publish(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -103,8 +104,8 @@ class PresentationToolExecutorTest {
         when(workspace.isRunnerTarget()).thenReturn(false);
         byte[] bytes = "PKdeck".getBytes(StandardCharsets.ISO_8859_1);
         when(workspaceService.readFileBytes(userId, workspaceId, "out/deck.pptx")).thenReturn(bytes);
-        Presentation saved = Presentation.builder().id(UUID.randomUUID()).title("Deck").build();
-        when(presentationService.publish(any(), eq(null), eq("Deck"), any(), eq(bytes))).thenReturn(saved);
+        Presentation saved = Presentation.builder().id(UUID.randomUUID()).title("Deck").currentVersion(1).build();
+        when(presentationService.publish(any(), eq(null), eq("Deck"), any(), eq(bytes), any())).thenReturn(saved);
 
         PresentationToolExecutor.Outcome outcome = executor.execute(userId, workspace, "c1",
                 input("title", "Deck", "path", "out/deck.pptx"));
@@ -112,7 +113,8 @@ class PresentationToolExecutorTest {
         assertThat(outcome.error()).isFalse();
         assertThat(outcome.published()).isSameAs(saved);
         ArgumentCaptor<PresentationPlace> place = ArgumentCaptor.forClass(PresentationPlace.class);
-        verify(presentationService).publish(place.capture(), eq(null), eq("Deck"), any(), eq(bytes));
+        verify(presentationService).publish(place.capture(), eq(null), eq("Deck"), any(), eq(bytes), eq(List.of()));
+        assertThat(outcome.content()).contains("version 1");
         // Isolation : le lieu porte l'utilisateur du tour et le poste du terminal, jamais un paramètre client.
         assertThat(place.getValue().userId()).isEqualTo(userId);
         assertThat(place.getValue().hostId()).isEqualTo(hostId);
@@ -131,7 +133,7 @@ class PresentationToolExecutorTest {
 
         assertThat(outcome.error()).isTrue();
         assertThat(outcome.content()).contains("illisible");
-        verify(presentationService, never()).publish(any(), any(), any(), any(), any());
+        verify(presentationService, never()).publish(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -164,18 +166,18 @@ class PresentationToolExecutorTest {
         when(workspaceService.readFileBytes(userId, workspaceId, "slide-2.png"))
                 .thenReturn("img2".getBytes(StandardCharsets.UTF_8));
         UUID id = UUID.randomUUID();
-        Presentation saved = Presentation.builder().id(id).title("Deck").build();
-        when(presentationService.publish(any(), eq(null), eq("Deck"), any(), eq(pptx))).thenReturn(saved);
-        Presentation withSlides = Presentation.builder().id(id).title("Deck").slideCount(2).build();
-        when(presentationService.attachSlides(eq(userId), eq(id), any())).thenReturn(withSlides);
+        Presentation withSlides = Presentation.builder().id(id).title("Deck").slideCount(2).currentVersion(3).build();
+        when(presentationService.publish(any(), eq(null), eq("Deck"), any(), eq(pptx), any())).thenReturn(withSlides);
 
         PresentationToolExecutor.Outcome outcome = executor.execute(userId, workspace, "c1",
                 inputWithSlides("slide-1.png", "slide-2.png"));
 
         assertThat(outcome.error()).isFalse();
-        ArgumentCaptor<java.util.List<byte[]>> images = ArgumentCaptor.forClass(java.util.List.class);
-        verify(presentationService).attachSlides(eq(userId), eq(id), images.capture());
+        // F-280 : le .pptx et ses slides partent d'un seul geste (une version complète, jamais à moitié rangée).
+        ArgumentCaptor<List<byte[]>> images = ArgumentCaptor.forClass(List.class);
+        verify(presentationService).publish(any(), eq(null), eq("Deck"), any(), eq(pptx), images.capture());
         assertThat(images.getValue()).hasSize(2);
+        assertThat(outcome.content()).contains("version 3");
         assertThat(outcome.content()).contains("2 slides");
     }
 
@@ -190,7 +192,7 @@ class PresentationToolExecutorTest {
                 inputWithSlides(many));
         assertThat(outcome.error()).isTrue();
         assertThat(outcome.content()).contains("Trop de slides");
-        verify(presentationService, never()).publish(any(), any(), any(), any(), any());
+        verify(presentationService, never()).publish(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -203,6 +205,6 @@ class PresentationToolExecutorTest {
                 inputWithSlides("slide-1.jpg"));
         assertThat(outcome.error()).isTrue();
         assertThat(outcome.content()).contains(".png");
-        verify(presentationService, never()).attachSlides(any(), any(), any());
+        verify(presentationService, never()).publish(any(), any(), any(), any(), any(), any());
     }
 }

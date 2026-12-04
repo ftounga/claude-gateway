@@ -118,17 +118,17 @@ public class PresentationToolExecutor {
         PresentationPlace place = new PresentationPlace(userId,
                 PresentationToolCatalog.spaceOf(workspace), workspace.getHostId(), workspace.getId());
         try {
+            // F-280 : le .pptx et ses slides forment UNE version, rangée d'un seul geste.
             Presentation saved = presentationService.publish(place, presentationId, title,
-                    text(input, "description"), read.content());
-            if (!slides.isEmpty()) {
-                saved = presentationService.attachSlides(userId, saved.getId(), slides);
-            }
+                    text(input, "description"), read.content(), slides);
             String aperçu = saved.getSlideCount() != null
                     ? " Aperçu prêt : " + saved.getSlideCount() + " slides lisibles dans l'application."
                     : " L'utilisateur peut la télécharger ; pour l'aperçu in-app, joins le rendu en PNG"
                             + " (slides).";
-            return new Outcome("Présentation capturée : « " + saved.getTitle() + " ». presentation_id : "
-                    + saved.getId() + "." + aperçu + " Pour la remplacer, rappelle ce presentation_id.",
+            return new Outcome("Présentation capturée : « " + saved.getTitle() + " », version "
+                    + saved.getCurrentVersion() + ". presentation_id : " + saved.getId() + "." + aperçu
+                    + " L'application affiche cette version ; les précédentes restent consultables. Pour en "
+                    + "publier une nouvelle version, rappelle ce presentation_id.",
                     false, saved);
         } catch (PresentationNotFoundException e) {
             return Outcome.error(unknownPresentation());

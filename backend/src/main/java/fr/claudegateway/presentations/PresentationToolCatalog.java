@@ -59,8 +59,9 @@ public class PresentationToolCatalog {
             + "s'insère en add_picture. JAMAIS pour une architecture ni un diagramme technique (icônes "
             + "inventées) : garde le diagramme-as-code (Mermaid / diagrams) ci-dessus.\n"
             + "ACCORD : quand une présentation serait utile, PROPOSE-la en une phrase et attends, sauf si "
-            + "l'utilisateur l'a demandée. Pour REMPLACER une présentation déjà capturée, rappelle son "
-            + "presentation_id (nouveau fichier, même entrée).";
+            + "l'utilisateur l'a demandée. Pour MODIFIER une présentation déjà capturée, rappelle son "
+            + "presentation_id : c'est une NOUVELLE VERSION de la même entrée (la dernière s'affiche, les "
+            + "précédentes restent consultables) ; inutile de renommer les fichiers.";
 
     private final SpaceEntitlementService entitlements;
 
@@ -114,7 +115,7 @@ public class PresentationToolCatalog {
         return new AgentTool(PUBLISH,
                 "Capture une PRÉSENTATION .pptx produite sur le terminal (l'utilisateur la voit et la "
                         + "télécharge dans l'application). Donne un title court et le path du fichier .pptx "
-                        + "sur la machine. presentation_id remplace une présentation déjà capturée.",
+                        + "sur la machine. Avec presentation_id, c'est une nouvelle version d'une présentation déjà capturée.",
                 Map.of("type", "object",
                         "properties", Map.of(
                                 "title", Map.of("type", "string",
@@ -124,7 +125,7 @@ public class PresentationToolCatalog {
                                 "path", Map.of("type", "string",
                                         "description", "Chemin du fichier .pptx sur la machine."),
                                 "presentation_id", Map.of("type", "string",
-                                        "description", "Identifiant d'une présentation déjà capturée, pour la remplacer."),
+                                        "description", "Identifiant d'une présentation déjà capturée, pour en publier une nouvelle version."),
                                 "slides", Map.of("type", "array",
                                         "description", "Facultatif : chemins des images PNG du rendu, une par slide "
                                                 + "et DANS L'ORDRE (rendues dans le sandbox : LibreOffice → PDF → "

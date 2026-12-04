@@ -1,5 +1,6 @@
 package fr.claudegateway.presentations;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +12,10 @@ import org.springframework.transaction.annotation.Transactional;
  * <b>La logique des présentations</b> (F-129 / SF-129-02) : valider, ranger le {@code .pptx} dans le
  * stockage objet, tenir l'artefact, servir et supprimer — toujours sous l'isolation {@code user_id}.
  *
+ * <p><b>Versions (F-280 / SF-280-01)</b>, patron des pages (F-109) : chaque publication crée une version N+1
+ * immuable ({@code .pptx} + slides, écrits d'un seul geste) ; la présentation reflète la dernière ; les
+ * {@link PresentationLimits#maxVersions()} dernières sont conservées.</p>
+ *
  * <p>Gateway-First : le backend range et sert un fichier produit ailleurs (le terminal). Aucun moteur
  * IA, aucune analyse du contenu du {@code .pptx} ici.</p>
  */
@@ -21,29 +26,34 @@ public class PresentationService {
     private static final byte[] ZIP_MAGIC = {0x50, 0x4B, 0x03, 0x04};
 
     private final PresentationRepository presentations;
+    private final PresentationVersionRepository versions;
     private final PresentationStore store;
     private final PresentationLimits limits;
 
-    public PresentationService(PresentationRepository presentations, PresentationStore store,
-            PresentationLimits limits) {
+    public PresentationService(PresentationRepository presentations, PresentationVersionRepository versions,
+            PresentationStore store, PresentationLimits limits) {
         this.presentations = presentations;
+        this.versions = versions;
         this.store = store;
         this.limits = limits;
     }
 
     /**
-     * Publie (ou republie) une présentation.
+     * Publie une présentation, ou une <b>nouvelle version</b> d'une présentation existante du même compte.
+     * Le {@code .pptx} et ses slides sont validés <b>avant</b> toute écriture : une publication refusée ne
+     * crée aucune version et ne touche pas la courante.
      *
      * @param place            lieu de rangement (utilisateur, espace, poste, projet)
-     * @param presentationId   présentation à remplacer, ou {@code null} pour une nouvelle
+     * @param presentationId   présentation à faire évoluer, ou {@code null} pour une nouvelle
      * @param title            titre court
      * @param description      description d'une phrase, ou {@code null}
      * @param pptx             octets du fichier {@code .pptx}
-     * @return la présentation rangée
+     * @param slides           images PNG du rendu, dans l'ordre (vide : pas d'aperçu)
+     * @return la présentation rangée, sur sa nouvelle version
      */
     @Transactional
     public Presentation publish(PresentationPlace place, UUID presentationId, String title,
-            String description, byte[] pptx) {
+            String description, byte[] pptx, List<byte[]> slides) {
         String cleanTitle = title == null ? "" : title.strip();
         if (cleanTitle.isEmpty()) {
             throw new PresentationRejectedException("Le titre est obligatoire.");
@@ -67,39 +77,61 @@ public class PresentationService {
             throw new PresentationRejectedException(
                     "Ce fichier n'est pas un .pptx (format PowerPoint attendu).");
         }
+        List<byte[]> images = slides == null ? List.of() : slides;
+        validateSlides(images);
 
         Presentation presentation;
+        List<PresentationVersion> kept;
         if (presentationId != null) {
             presentation = presentations.findByIdAndUserId(presentationId, place.userId())
                     .orElseThrow(PresentationNotFoundException::new);
-            presentation.setTitle(cleanTitle);
-            presentation.setDescription(cleanDescription);
-            // Un nouveau .pptx remplace l'ancien : le rendu par slides (SF-129-03) redevient à refaire.
-            presentation.setSlideCount(null);
+            kept = new ArrayList<>(versions.findByPresentationIdAndUserIdOrderByVersionAsc(presentation.getId(),
+                    place.userId()));
         } else {
             presentation = Presentation.builder()
                     .userId(place.userId())
                     .space(place.space())
                     .hostId(place.hostId())
                     .workspaceId(place.workspaceId())
-                    .title(cleanTitle)
-                    .description(cleanDescription)
                     // Clé provisoire : la clé définitive dérive de l'id, qui n'existe qu'après le
                     // premier save. La colonne est NOT NULL — on ne peut pas la laisser à null ici.
                     .pptxKey("pending")
+                    .currentVersion(1)
                     .build();
+            kept = new ArrayList<>();
         }
-        presentation.setPptxBytes(pptx.length);
-        // On sauve d'abord pour disposer de l'id (nouvelle présentation), puis on range le fichier
-        // sous une clé dérivée de cet id.
+        presentation.setTitle(cleanTitle);
+        presentation.setDescription(cleanDescription);
+        // On sauve d'abord pour disposer de l'id (nouvelle présentation).
         Presentation saved = presentations.save(presentation);
-        saved.setPptxKey(PresentationStore.pptxKey(saved.getUserId(), saved.getId()));
-        if (presentationId != null) {
-            // Republication : on efface d'abord les anciennes slides (le rendu est à refaire).
-            store.deleteSlides(saved.getUserId(), saved.getId());
+        UUID userId = saved.getUserId();
+
+        // Une présentation existante sans ligne de version (impossible après la reprise 280-01) passe tout de
+        // même à la suivante : on n'écrase jamais la version affichée.
+        int version = !kept.isEmpty() ? kept.get(kept.size() - 1).getVersion() + 1
+                : presentationId == null ? 1 : saved.getCurrentVersion() + 1;
+        store.putPptx(userId, saved.getId(), version, pptx);
+        int index = 1;
+        for (byte[] image : images) {
+            store.putSlide(userId, saved.getId(), version, index++, image, "image/png");
         }
-        store.putPptx(saved.getUserId(), saved.getId(), pptx);
-        return presentations.save(saved);
+        Integer slideCount = images.isEmpty() ? null : images.size();
+        versions.save(PresentationVersion.builder().id(UUID.randomUUID()).presentationId(saved.getId())
+                .userId(userId).version(version).pptxBytes(pptx.length).slideCount(slideCount).build());
+
+        saved.setCurrentVersion(version);
+        saved.setPptxKey(PresentationStore.pptxKey(userId, saved.getId(), version));
+        saved.setPptxBytes(pptx.length);
+        saved.setSlideCount(slideCount);
+        Presentation result = presentations.save(saved);
+
+        // Purge au-delà du nombre conservé : les plus anciennes d'abord (la nouvelle compte pour une).
+        int overflow = Math.max(0, kept.size() + 1 - limits.maxVersions());
+        for (PresentationVersion old : kept.subList(0, Math.min(overflow, kept.size()))) {
+            versions.delete(old);
+            store.deleteVersion(userId, saved.getId(), old.getVersion());
+        }
+        return result;
     }
 
     /** Les présentations d'un lieu, la plus récente d'abord. */
@@ -115,29 +147,78 @@ public class PresentationService {
                 .orElseThrow(PresentationNotFoundException::new);
     }
 
-    /** Les octets du {@code .pptx} d'une présentation, scellés par le propriétaire. */
+    /** Les versions conservées d'une présentation du compte, la plus récente d'abord. */
     @Transactional(readOnly = true)
-    public byte[] pptx(UUID userId, UUID presentationId) {
+    public List<PresentationVersion> versions(UUID userId, UUID presentationId) {
         Presentation presentation = get(userId, presentationId);
-        return store.pptx(userId, presentation.getId()).orElseThrow(PresentationNotFoundException::new);
+        List<PresentationVersion> all = new ArrayList<>(
+                versions.findByPresentationIdAndUserIdOrderByVersionAsc(presentation.getId(), userId));
+        java.util.Collections.reverse(all);
+        return all;
     }
 
     /**
-     * Attache le <b>rendu par slides</b> (F-129 / SF-129-03) : des images PNG, une par slide, dans
-     * l'ordre. Efface d'abord un éventuel rendu précédent, puis pose {@code slide_count}. Les images
-     * sont produites <b>ailleurs</b> (sandbox/terminal) — la gateway ne fait que ranger.
+     * Une version d'une présentation du compte : la courante pour {@code null} ou ≤ 0, sinon celle demandée.
      *
-     * @param slides les images PNG, dans l'ordre des slides (peut être vide → aucun rendu)
+     * @throws PresentationNotFoundException si la présentation ou la version n'existe pas pour ce compte
      */
+    @Transactional(readOnly = true)
+    public PresentationVersion version(UUID userId, UUID presentationId, Integer version) {
+        Presentation presentation = get(userId, presentationId);
+        int wanted = version == null || version <= 0 ? presentation.getCurrentVersion() : version;
+        return versions.findByPresentationIdAndUserIdAndVersion(presentation.getId(), userId, wanted)
+                .orElseThrow(PresentationNotFoundException::new);
+    }
+
+    /** Les octets du {@code .pptx} de la version courante, scellés par le propriétaire. */
+    @Transactional(readOnly = true)
+    public byte[] pptx(UUID userId, UUID presentationId) {
+        return pptx(userId, presentationId, null);
+    }
+
+    /** Les octets du {@code .pptx} d'une version (courante pour {@code null}), scellés par le propriétaire. */
+    @Transactional(readOnly = true)
+    public byte[] pptx(UUID userId, UUID presentationId, Integer version) {
+        PresentationVersion wanted = version(userId, presentationId, version);
+        return store.pptx(userId, wanted.getPresentationId(), wanted.getVersion())
+                .orElseThrow(PresentationNotFoundException::new);
+    }
+
+    /** Une image de slide (1-based) de la version courante, scellée par le propriétaire. */
+    @Transactional(readOnly = true)
+    public byte[] slide(UUID userId, UUID presentationId, int index) {
+        return slide(userId, presentationId, null, index);
+    }
+
+    /**
+     * Une image de slide (1-based) d'une version (courante pour {@code null}), scellée par le propriétaire et
+     * bornée par le {@code slide_count} de <b>cette</b> version.
+     */
+    @Transactional(readOnly = true)
+    public byte[] slide(UUID userId, UUID presentationId, Integer version, int index) {
+        PresentationVersion wanted = version(userId, presentationId, version);
+        if (index < 1 || wanted.getSlideCount() == null || index > wanted.getSlideCount()) {
+            throw new PresentationNotFoundException();
+        }
+        return store.slide(userId, wanted.getPresentationId(), wanted.getVersion(), index)
+                .orElseThrow(PresentationNotFoundException::new);
+    }
+
+    /** Supprime une présentation, ses versions (en cascade) et tout son contenu objet. */
     @Transactional
-    public Presentation attachSlides(UUID userId, UUID presentationId, List<byte[]> slides) {
+    public void delete(UUID userId, UUID presentationId) {
         Presentation presentation = presentations.findByIdAndUserId(presentationId, userId)
                 .orElseThrow(PresentationNotFoundException::new);
+        presentations.delete(presentation);
+        store.deletePresentation(userId, presentation.getId());
+    }
+
+    /** Valide le rendu par slides AVANT d'écrire quoi que ce soit : pas de version à moitié rangée. */
+    private void validateSlides(List<byte[]> slides) {
         if (slides.size() > limits.maxSlides()) {
             throw new PresentationRejectedException("Trop de slides : " + slides.size()
                     + " (maximum " + limits.maxSlides() + ").");
         }
-        // Valider AVANT d'écrire quoi que ce soit : pas de rendu à moitié rangé.
         for (byte[] image : slides) {
             if (image == null || image.length == 0) {
                 throw new PresentationRejectedException("Une image de slide est vide.");
@@ -147,34 +228,6 @@ public class PresentationService {
                         + (limits.maxSlideBytes() / (1024 * 1024)) + " Mo.");
             }
         }
-        store.deleteSlides(userId, presentation.getId());
-        int index = 1;
-        for (byte[] image : slides) {
-            store.putSlide(userId, presentation.getId(), index++, image, "image/png");
-        }
-        presentation.setSlideCount(slides.isEmpty() ? null : slides.size());
-        return presentations.save(presentation);
-    }
-
-    /** Une image de slide (1-based), scellée par le propriétaire et bornée par {@code slide_count}. */
-    @Transactional(readOnly = true)
-    public byte[] slide(UUID userId, UUID presentationId, int index) {
-        Presentation presentation = get(userId, presentationId);
-        if (index < 1 || presentation.getSlideCount() == null
-                || index > presentation.getSlideCount()) {
-            throw new PresentationNotFoundException();
-        }
-        return store.slide(userId, presentation.getId(), index)
-                .orElseThrow(PresentationNotFoundException::new);
-    }
-
-    /** Supprime une présentation et tout son contenu objet. */
-    @Transactional
-    public void delete(UUID userId, UUID presentationId) {
-        Presentation presentation = presentations.findByIdAndUserId(presentationId, userId)
-                .orElseThrow(PresentationNotFoundException::new);
-        presentations.delete(presentation);
-        store.deletePresentation(userId, presentation.getId());
     }
 
     /** Vrai si les octets commencent par l'en-tête ZIP d'un fichier OpenXML. */
