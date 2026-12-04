@@ -17,6 +17,8 @@ public final class McpScopes {
     public static final String POSTES_LIRE = "postes:lire";
     public static final String POSTES_AGIR = "postes:agir";
     public static final String TERMINAUX_ECRIRE = "terminaux:ecrire";
+    /** Déposer une commande dans la file d'un poste (F-284 / SF-284-03), selon les règles d'autorisation. */
+    public static final String POSTES_EXECUTER = "postes:executer";
     public static final String RADAR_LIRE = "radar:lire";
     public static final String RADAR_ECRIRE = "radar:ecrire";
     public static final String PAGES = "pages";
@@ -30,6 +32,7 @@ public final class McpScopes {
     static {
         LABELS.put(POSTES_LIRE, "Voir vos postes, leur statut, leurs projets et la gouvernance");
         LABELS.put(POSTES_AGIR, "Vérifier un poste, mettre à jour le runner, activer un espace");
+        LABELS.put(POSTES_EXECUTER, "Exécuter une commande sur un poste, selon vos règles d'autorisation");
         LABELS.put(TERMINAUX_ECRIRE, "Écrire dans un terminal, préciser, interrompre, lire les tours");
         LABELS.put(RADAR_LIRE, "Lire la Vigie et le Radar");
         LABELS.put(RADAR_ECRIRE, "Synchroniser, donner une nouvelle, clore et lier un sujet du Radar");

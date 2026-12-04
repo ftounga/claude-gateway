@@ -69,13 +69,20 @@ public class GuideResource implements McpResourceProvider {
                 ## Ce que l'IA peut faire
                 - Postes et Forge : lister/détailler, vérifier, mettre à jour le runner.
                 - Terminaux : écrire (lancer un tour), suivre, préciser, interrompre.
+                - Commandes d'un poste, **sans tour d'agent** (périmètre `postes:executer`) :
+                  `poste_executer` dépose une commande (`shell` : posix, powershell ou cmd ;
+                  `project_id` facultatif, sinon le terminal du poste) et rend la sortie exacte et le
+                  code de sortie ; `poste_execution_suivre` relit une commande pas encore finie. Mêmes
+                  règles d'autorisation que l'Atelier ; un runner ancien laisse la commande en file
+                  avec « mettez à jour le runner ». Hors IA : `tools/poste-exec.sh` fait de même.
                 - Vigie et Radar : synchroniser, lire, donner une nouvelle, clore, lier.
                 - Pages, courriel, compte, administration (selon vos droits et périmètres accordés).
 
                 ## Ce que l'IA ne peut **jamais** faire
                 - **S'autoriser elle-même** : les commandes sur votre machine et les écritures
                   Microsoft 365 restent à valider par **vous**, dans l'application. L'outil
-                  `autorisations_en_attente` les liste, sans jamais les accorder.
+                  `autorisations_en_attente` les liste, sans jamais les accorder. Une commande de
+                  `poste_executer` qui exige votre approbation attend dans la carte du poste (/postes).
                 """.formatted(url, url);
     }
 }
