@@ -35,13 +35,17 @@ arrivent ; il refait une capture et obtient une deuxième analyse complète du m
 - **D1 — Rattacher par le marqueur, pas par un nouveau champ.** La précision porte déjà `[Image #N = chemin]` ; le tour
   qui la lit consomme et rattache les dépôts **désignés par ces chemins** (filtre `user_id` + `workspace_id`, non
   consommés). Aucun changement de protocole entre pods (le tour peut tourner sur un pair, F-84) ni de schéma.
+- **D0 — Générique (précision du PO, 04/12)** : le complément n'est pas forcément une capture Teams — nouveau message de
+  la même personne, mail arrivé entre-temps, texte collé, fichier : tout ce qui « aurait dû être dans la première
+  demande ». Rien de ce qui suit n'est propre à Teams ni aux images.
 - **D2 — Doctrine stable** ajoutée à `MULTI_SUBJECT_DOCTRINE` (préfixe système, littéral fixe, cache F-134 préservé) :
-  une capture qui prolonge un fil déjà lu est une **suite** — n'analyser que les messages nouveaux, ouvrir par
-  « Suite du fil : ».
-- **D3 — Marqueur « juste après »** : quand un message avec capture arrive moins de **5 minutes** après une réponse dont
-  la demande portait déjà une capture (même fil de chantier), une note courte est jointe **au message** (jamais à la
-  consigne système) : « capture envoyée N s après ta réponse précédente… si c'est le même fil, c'est une suite ».
-  Fenêtre réglable `app.atelier.capture-followup-window-s` (300 ; `0` = désactivé).
+  un **complément** de ce qui est déjà lu (capture, message, mail, texte collé, fichier), en interjection ou juste après
+  la réponse, est une **suite** — n'analyser que ce qui est nouveau, ouvrir par « Suite du fil : ».
+- **D3 — Note « juste après »** : tout message envoyé moins de **5 minutes** après une réponse de l'agent (même fil de
+  chantier) reçoit une note courte **dans le message** (jamais à la consigne système, jamais persistée), conditionnelle :
+  « Message envoyé N s après ta réponse précédente. S'il la complète (…), c'est une suite ; sinon, demande nouvelle. »
+  L'agent juge. Jamais sur le fil Jarvis (conversation vocale, prompts sous banc). Fenêtre réglable
+  `app.atelier.complement-followup-window-s` (300 ; `0` = désactivé).
 - **D4 — Écran** : la précision montre ses pièces jointes dans sa bulle et dit « ajoutée à l'analyse en cours ».
 - **Écarté** : fenêtre d'attente systématique après Entrée (retarderait chaque message) ; un bouton « suite » (geste de
   plus, la doctrine + le marqueur suffisent).

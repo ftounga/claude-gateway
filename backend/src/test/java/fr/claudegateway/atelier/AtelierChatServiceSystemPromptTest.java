@@ -1741,15 +1741,16 @@ class AtelierChatServiceSystemPromptTest {
     }
 
     @Test
-    @DisplayName("SF-282-01 : une capture qui prolonge un fil déjà lu est une suite — seuls les messages nouveaux")
+    @DisplayName("SF-282-01 : un complément (capture, message, mail, texte, fichier) est une suite — seul le nouveau")
     void theMultiSubjectDoctrineTreatsAFollowUpCaptureAsASuite() {
         String system = systemPromptOfRunnerProjectDeclaring("posix");
 
         assertThat(system).contains(AtelierChatService.MULTI_SUBJECT_DOCTRINE);
         assertThat(AtelierChatService.MULTI_SUBJECT_DOCTRINE)
-                .contains("PROLONGE un fil que tu as déjà lu")
+                .contains("COMPLÉMENT de ce que tu as déjà lu")
+                .contains("mail arrivé entre-temps, texte collé, fichier")
                 .contains("en interjection ou juste après ta réponse")
-                .contains("n'analyse QUE les messages nouveaux")
+                .contains("n'analyse QUE ce qui est nouveau")
                 .contains("« Suite du fil : »");
     }
 

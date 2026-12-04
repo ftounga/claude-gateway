@@ -33,15 +33,15 @@ suivant), et l'agent sait qu'une capture qui prolonge un fil déjà lu ne s'anal
    « Pièce(s) jointe(s) à cette interjection — lis-les avec read_file : - chemin » (+ indice vidéo F-190 s'il y a lieu).
 2. Le tour **suivant** ne revoit plus ces dépôts (fenêtre F-115) ; le fil rechargé (`GET /chat`) rend la pièce dans les
    `files` de la précision (F-169, inchangé).
-3. **Doctrine** (préfixe système stable, `MULTI_SUBJECT_DOCTRINE`) : une capture qui prolonge un fil déjà lu — en
-   interjection ou juste après la réponse — est une **suite** : repérer le dernier message déjà lu, n'analyser que les
-   nouveaux, commencer par « Suite du fil : », ne pas répéter ; un autre fil se traite normalement.
-4. **Marqueur « juste après »** : nouveau tour dont la demande (texte ou dépôts joints) porte une image, alors que le
-   dernier message du fil de chantier est une réponse de l'agent datant de moins de `capture-followup-window-s`
-   (défaut 300 s) et que la demande précédente portait une image (marqueur, chemin image, ou pièce rattachée) : une note
-   est jointe **au message envoyé** (jamais persistée, jamais au système) :
-   « [Capture envoyée N s après ta réponse précédente, qui portait déjà sur une capture : si elle prolonge le même fil,
-   c'est une suite — n'analyse que les messages nouveaux.] »
+3. **Doctrine** (préfixe système stable, `MULTI_SUBJECT_DOCTRINE`) — **générique** (précision PO du 04/12) : un
+   complément de ce qui est déjà lu — capture refaite, nouveau message de la même personne, mail arrivé entre-temps,
+   texte collé, fichier — en interjection ou juste après la réponse, est une **suite** : n'analyser que ce qui est
+   nouveau, commencer par « Suite du fil : », ne pas répéter ; un autre sujet se traite normalement.
+4. **Note « juste après »** : tout nouveau tour alors que le dernier message du fil de chantier est une réponse de
+   l'agent (à une demande) datant de moins de `complement-followup-window-s` (défaut 300 s) reçoit, **dans le message
+   envoyé** (jamais persistée, jamais au système), une note conditionnelle : « [Message envoyé N s après ta réponse
+   précédente. S'il complète la demande… c'est une SUITE : n'analyse que ce qui est nouveau… Sinon, traite-le comme
+   une demande nouvelle.] ». Jamais sur le fil Jarvis.
 
 ### Cas d'erreur
 
@@ -51,7 +51,7 @@ suivant), et l'agent sait qu'une capture qui prolonge un fil déjà lu ne s'anal
 | Dépôt déjà consommé (ex. tour de suite qui l'a pris) | ignoré, jamais rattaché deux fois | — |
 | Échec base pendant la consommation | best-effort : journal debug, interjection envoyée sans la ligne | — |
 | Précision au texte blanc | inchangé (ni persistée ni envoyée) | — |
-| Fenêtre `capture-followup-window-s = 0` | aucun marqueur « juste après » | — |
+| Fenêtre `complement-followup-window-s = 0` | aucun marqueur « juste après » | — |
 | Réponse précédente > 5 min, ou demande précédente sans image | aucun marqueur | — |
 
 ---
@@ -65,7 +65,7 @@ suivant), et l'agent sait qu'une capture qui prolonge un fil déjà lu ne s'anal
 - [ ] Marqueur « juste après » présent seulement dans les conditions décrites ; le message persisté reste la parole de l'utilisateur.
 
 ## Plan de test minimal
-- **Unitaires** : `CaptureFollowUpTest` (extraction des chemins des marqueurs, détection d'image, note, conditions de
+- **Unitaires** : `ComplementFollowUpTest` (extraction des chemins des marqueurs, note générique, conditions de
   la fenêtre) ; `DepositConsumptionServiceTest` (consommation par chemins, isolation `user_id`/`workspace_id`, déjà
   consommé ignoré).
 - **Service** : `AtelierChatServiceSteerTest` / test dédié — une précision avec marqueur rattache le dépôt et ajoute la
@@ -77,7 +77,7 @@ suivant), et l'agent sait qu'une capture qui prolonge un fil déjà lu ne s'anal
 | Champ | Obligatoire | Longueur max | Format | Unicité | Normalisation |
 |---|---|---|---|---|---|
 | chemin de marqueur | Non | 1024 (colonne `path`) | `[(Image|Vidéo|Fichier) #N = chemin]` | — | trim |
-| `app.atelier.capture-followup-window-s` | Non | — | entier ≥ 0 (0 = coupé) | — | — |
+| `app.atelier.complement-followup-window-s` | Non | — | entier ≥ 0 (0 = coupé) | — | — |
 
 ## Technique
 ### Endpoint(s)

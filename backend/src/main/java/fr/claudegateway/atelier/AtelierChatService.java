@@ -494,12 +494,13 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "faisais ; si le nouveau sujet est indépendant, délègue-le en parallèle, sinon "
                     + "traite-le ensuite. Seule une consigne explicite (« arrête », « laisse tomber », "
                     + "« à la place ») remplace le travail en cours.\n"
-                    // F-282 / SF-282-01 : une capture qui prolonge un fil déjà lu est une suite (littéral stable).
-                    + "- Une capture d'écran (Teams, mail, ticket) qui PROLONGE un fil que tu as déjà lu — reçue "
-                    + "en interjection ou juste après ta réponse — est une SUITE : repère le dernier message "
-                    + "déjà lu, n'analyse QUE les messages nouveaux, ne refais pas l'analyse complète du fil. "
-                    + "Commence par « Suite du fil : » et dis ce qui change, sans répéter ce que tu as déjà dit. "
-                    + "Une capture d'un autre fil se traite normalement.\n"
+                    // F-282 / SF-282-01 : un complément de ce qui est déjà lu est une suite (littéral stable).
+                    + "- Un COMPLÉMENT de ce que tu as déjà lu — capture refaite, nouveau message de la même "
+                    + "personne, mail arrivé entre-temps, texte collé, fichier : ce qui aurait dû être dans la "
+                    + "première demande —, reçu en interjection ou juste après ta réponse, est une SUITE : repère "
+                    + "ce que tu as déjà lu, n'analyse QUE ce qui est nouveau, ne refais pas l'analyse complète. "
+                    + "Commence par « Suite du fil : » et dis ce que ça change, sans répéter ce que tu as déjà "
+                    + "dit. Ce qui porte sur un autre sujet se traite normalement.\n"
                     + "- Ta réponse finale couvre TOUTES les demandes du tour, sujet par sujet — la "
                     + "première comme celles arrivées en route. Un sujet non abouti est dit comme tel.\n\n";
     /**
@@ -3707,14 +3708,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Même patron que F-115 / SF-115-03 : la consigne ENVOYÉE est augmentée, le message
         // PERSISTÉ reste la parole de l'utilisateur. Best-effort : un échec ne casse pas le tour.
         // F-177 / SF-177-03 — /nom-du-skill : le skill invoqué rejoint la consigne, de façon déterministe.
-        // F-282 / SF-282-01 — UNE CAPTURE JUSTE APRÈS UNE RÉPONSE : si la demande porte une image et que la réponse
-        // précédente du fil, toute fraîche, répondait déjà à une capture, la note « c'est peut-être une suite » est
+        // F-282 / SF-282-01 — UN COMPLÉMENT JUSTE APRÈS UNE RÉPONSE (capture, message, mail, texte collé, fichier —
+        // générique) : si la réponse précédente du fil est toute fraîche, la note « c'est peut-être une suite » est
         // jointe AU MESSAGE (jamais à la consigne système : elle dépend de l'instant). Message persisté inchangé.
-        if (CaptureFollowUp.mentionsImage(consigne)) {
-            String afterReply = afterReplyCaptureNote(userId, workspace);
-            if (afterReply != null) {
-                consigne = afterReply + "\n\n" + consigne;
-            }
+        String afterReply = afterReplyComplementNote(userId, workspace);
+        if (afterReply != null) {
+            consigne = afterReply + "\n\n" + consigne;
         }
         consigne = withInvokedSkill(userId, workspace, userText, consigne);
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
@@ -5403,22 +5402,23 @@ public class AtelierChatService implements RelayInterruptTarget {
      * Fenêtre « juste après une réponse » (F-282 / SF-282-01), en secondes ; {@code 0} la ferme. Défaut 5 min : le
      * cas mesuré du 04/12 (capture renvoyée 2 min après la réponse) y entre.
      */
-    @org.springframework.beans.factory.annotation.Value("${app.atelier.capture-followup-window-s:300}")
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.complement-followup-window-s:300}")
     private long captureFollowUpWindowS = 300;
 
     /** Réglage de la fenêtre « juste après » pour les tests (F-282 / SF-282-01). */
-    void setCaptureFollowUpWindowS(long seconds) {
+    void setComplementFollowUpWindowS(long seconds) {
         this.captureFollowUpWindowS = seconds;
     }
 
     /**
-     * La note « capture juste après ta réponse » (F-282 / SF-282-01), ou {@code null}. Elle n'est due que si le dernier
-     * message du fil est une réponse de l'agent plus jeune que la fenêtre, et que la demande à laquelle elle répondait
-     * portait déjà une image (marqueur, chemin, ou pièce rattachée). Lecture filtrée {@code (workspace_id, user_id)} ;
+     * La note « message juste après ta réponse » (F-282 / SF-282-01), ou {@code null}. Générique (capture, message,
+     * mail, texte collé, fichier) : elle n'est due que si le dernier message du fil est une réponse de l'agent plus
+     * jeune que la fenêtre, à une demande de l'utilisateur. Jamais sur le fil Jarvis (conversation vocale : chaque
+     * réplique y suit la précédente, et ses prompts sont sous banc). Lecture filtrée {@code (workspace_id, user_id)} ;
      * best-effort.
      */
-    private String afterReplyCaptureNote(UUID userId, Workspace workspace) {
-        if (captureFollowUpWindowS <= 0) {
+    private String afterReplyComplementNote(UUID userId, Workspace workspace) {
+        if (captureFollowUpWindowS <= 0 || workspace.isJarvisThread()) {
             return null;
         }
         try {
@@ -5433,24 +5433,13 @@ public class AtelierChatService implements RelayInterruptTarget {
             }
             long seconds = java.time.Duration.between(recent.get(0).getCreatedAt(), java.time.OffsetDateTime.now())
                     .getSeconds();
-            if (!CaptureFollowUp.withinWindow(seconds, captureFollowUpWindowS)) {
+            if (!ComplementFollowUp.withinWindow(seconds, captureFollowUpWindowS)) {
                 return null;
             }
-            AtelierMessage asked = recent.stream().skip(1).filter(m -> "USER".equals(m.getRole())).findFirst()
-                    .orElse(null);
-            if (asked == null) {
-                return null;
-            }
-            boolean askedWithImage = CaptureFollowUp.mentionsImage(asked.getContent());
-            if (!askedWithImage && depositConsumptionService != null && asked.getId() != null) {
-                askedWithImage = depositConsumptionService
-                        .attachedFilesByMessage(userId, workspace.getId(), List.of(asked.getId()))
-                        .getOrDefault(asked.getId(), List.of()).stream()
-                        .anyMatch(file -> CaptureFollowUp.isImagePath(file.path()));
-            }
-            return askedWithImage ? CaptureFollowUp.afterReplyNote(seconds) : null;
+            boolean answeredARequest = recent.stream().skip(1).anyMatch(m -> "USER".equals(m.getRole()));
+            return answeredARequest ? ComplementFollowUp.afterReplyNote(seconds) : null;
         } catch (RuntimeException ex) {
-            log.debug("Note « capture juste après » ignorée (best-effort) : {}", ex.getMessage());
+            log.debug("Note « message juste après » ignorée (best-effort) : {}", ex.getMessage());
             return null;
         }
     }
@@ -5465,7 +5454,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (depositConsumptionService == null) {
             return null;
         }
-        java.util.Set<String> paths = CaptureFollowUp.markedPaths(text);
+        java.util.Set<String> paths = ComplementFollowUp.markedPaths(text);
         if (paths.isEmpty()) {
             return null;
         }

@@ -1606,7 +1606,7 @@ class AtelierChatServiceTest {
     }
 
     @Test
-    void aCaptureSentJustAfterAReplyToACaptureIsFlaggedAsAPossibleFollowUpInTheMessageOnly() {
+    void aCaptureSentJustAfterAReplyIsFlaggedAsAPossibleFollowUpInTheMessageOnly() {
         stubHappyPath();
         recentExchange(120, "[Image #1 = .atelier/entrees/capture-20261204-121601.png] le lien");
         agentProvider.enqueueFinal("Suite du fil : un message nouveau.");
@@ -1614,36 +1614,41 @@ class AtelierChatServiceTest {
         service.chat(userId, workspaceId, "entre temps [Image #2 = .atelier/entrees/capture-20261204-121915.png]");
 
         assertThat(agentProvider.messageSnapshots.get(0))
-                .contains("[Capture envoyée 2 min 0 s après ta réponse précédente")
-                .contains("n'analyse que les messages nouveaux");
+                .contains("[Message envoyé 2 min 0 s après ta réponse précédente")
+                .contains("n'analyse que ce qui est nouveau");
         ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
         verify(messageRepository, atLeastOnce()).save(saved.capture());
         assertThat(saved.getAllValues()).noneSatisfy(m ->
-                assertThat(m.getContent()).contains("Capture envoyée"));
+                assertThat(m.getContent()).contains("Message envoyé"));
     }
 
     @Test
-    void noFollowUpNoteWhenTheReplyIsOldOrDidNotAnswerACapture() {
+    void aPastedMailOrTextJustAfterAReplyIsFlaggedToo() {
+        stubHappyPath();
+        recentExchange(40, "que répondre à David ?");
+        agentProvider.enqueueFinal("Suite du fil : il ajoute un délai.");
+
+        service.chat(userId, workspaceId, "il vient d'envoyer ce mail : « Bonjour, je préciserais le délai… »");
+
+        assertThat(agentProvider.messageSnapshots.get(0)).contains("[Message envoyé 40 s après ta réponse précédente");
+    }
+
+    @Test
+    void noFollowUpNoteWhenTheReplyIsOld() {
         stubHappyPath();
         recentExchange(900, "[Image #1 = .atelier/entrees/a.png]");
         agentProvider.enqueueFinal("Vu.");
         service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
-        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Capture envoyée");
-
-        recentExchange(30, "quel est le statut ?");
-        agentProvider.enqueueFinal("Vu.");
-        service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/c.png]");
-        assertThat(agentProvider.messageSnapshots.get(agentProvider.messageSnapshots.size() - 1))
-                .doesNotContain("Capture envoyée");
+        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Message envoyé");
     }
 
     @Test
     void noFollowUpNoteWhenTheWindowIsClosed() {
         stubHappyPath();
-        service.setCaptureFollowUpWindowS(0);
+        service.setComplementFollowUpWindowS(0);
         agentProvider.enqueueFinal("Vu.");
         service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
-        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Capture envoyée");
+        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Message envoyé");
         verify(messageRepository, never()).findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(any(), any());
     }
 }
