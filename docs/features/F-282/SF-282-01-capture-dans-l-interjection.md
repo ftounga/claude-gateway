@@ -7,7 +7,7 @@
 `F-282` — Une capture envoyée pendant l'analyse s'ajoute à la même réponse (cadrage `CADRAGE-F-282-capture-ajoutee-a-la-reponse.md`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-04
