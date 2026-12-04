@@ -16,7 +16,8 @@ import { DeckViewerComponent } from './deck-viewer.component';
 /**
  * **Les présentations d'un lieu** (F-129 / SF-129-02) : l'onglet Présentations du poste (Forge) et du
  * client (Vigie). Une carte par présentation — titre, description, taille, date — et les gestes
- * *Télécharger* (le vrai .pptx) et *Supprimer*. La visionneuse (aperçu par slides) vient en SF-129-03.
+ * *Télécharger* (le vrai .pptx) et *Supprimer*. La visionneuse (aperçu par slides) vient en SF-129-03 ; le numéro
+ * de version et la dernière version par défaut, en F-280.
  */
 @Component({
   selector: 'app-presentations-panel',
@@ -41,7 +42,8 @@ import { DeckViewerComponent } from './deck-viewer.component';
                     <p class="decks__desc">{{ deck.description }}</p>
                   }
                   <p class="decks__meta">
-                    Modifiée le {{ deck.updatedAt | date: 'dd/MM/yyyy HH:mm' }} · {{ sizeLabel(deck.pptxBytes) }}
+                    Version {{ deck.currentVersion }} · modifiée le {{ deck.updatedAt | date: 'dd/MM/yyyy HH:mm' }}
+                    · {{ sizeLabel(deck.pptxBytes) }}
                     @if (deck.slideCount) { · {{ deck.slideCount }} slides }
                     @else { · aperçu à venir }
                   </p>
@@ -74,7 +76,7 @@ import { DeckViewerComponent } from './deck-viewer.component';
 
     @if (opened(); as deck) {
       <app-deck-viewer [presentationId]="deck.id" [title]="deck.title" [slideCount]="deck.slideCount"
-        (close)="closeViewer()"></app-deck-viewer>
+        [version]="deck.currentVersion" (close)="closeViewer()"></app-deck-viewer>
     }
   `,
   styles: `
@@ -183,9 +185,19 @@ export class PresentationsPanelComponent {
     return `${Math.max(1, Math.round(bytes / 1024))} Ko`;
   }
 
-  /** Ouvre la visionneuse (overlay plein écran) sur cette présentation. */
+  /**
+   * Ouvre la visionneuse (overlay plein écran) sur la **dernière** version de cette présentation : la liste a pu
+   * être lue avant une republication (F-280), la présentation est donc relue d'abord — la carte est mise à jour au
+   * passage. Si la relecture échoue, la visionneuse s'ouvre sur ce que la carte savait.
+   */
   open(deck: Presentation): void {
-    this.opened.set(deck);
+    this.service.get(deck.id).subscribe({
+      next: (fresh) => {
+        this.presentations.update((list) => (list ?? []).map((item) => (item.id === fresh.id ? fresh : item)));
+        this.opened.set(fresh);
+      },
+      error: () => this.opened.set(deck),
+    });
   }
 
   /** Ferme la visionneuse. */
@@ -194,8 +206,8 @@ export class PresentationsPanelComponent {
   }
 
   download(deck: Presentation): void {
-    this.service.download(deck.id).subscribe({
-      next: (response) => this.files.triggerDownload(response, 'presentation.pptx'),
+    this.service.download(deck.id, deck.currentVersion).subscribe({
+      next: (response) => this.files.triggerDownload(response, `presentation-v${deck.currentVersion}.pptx`),
       error: () => this.fail("La présentation n'a pas pu être téléchargée."),
     });
   }

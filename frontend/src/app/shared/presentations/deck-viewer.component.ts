@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { Component, DestroyRef, HostListener, computed, inject, input, output, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
@@ -5,6 +6,7 @@ import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { DomSanitizer, SafeUrl } from '@angular/platform-browser';
 
+import { PresentationVersion } from '../../core/models/presentation.models';
 import { ExportService } from '../../core/services/export.service';
 import { PresentationService } from '../../core/services/presentation.service';
 
@@ -18,22 +20,29 @@ interface Slide {
  * **entièrement lisible dans l'app** — la slide courante en grand, un rail de miniatures de toutes les
  * slides, la navigation (boutons, clavier ← →), Échap pour fermer, et le téléchargement du vrai .pptx.
  *
+ * <p><b>Versions (F-280)</b> : la dernière version s'ouvre par défaut, son numéro en tête ; quand il y en a
+ * plusieurs, une rangée « Versions » rouvre une version précédente (ses slides, son téléchargement).</p>
+ *
  * <p>Les images (une par slide) sont produites <b>ailleurs</b> (sandbox/terminal, SF-129-03) et servies
  * par la gateway ; elles sont chargées en blob (JWT porté), transformées en URL objet et révoquées à la
  * fermeture. Une présentation sans rendu affiche un état de repli, le téléchargement restant offert.</p>
  */
 @Component({
   selector: 'app-deck-viewer',
-  imports: [MatButtonModule, MatIconModule, MatProgressSpinnerModule],
+  imports: [DatePipe, MatButtonModule, MatIconModule, MatProgressSpinnerModule],
   template: `
     <div class="deckview" role="dialog" aria-modal="true" [attr.aria-label]="'Présentation ' + title()">
       <header class="deckview__head">
         <div class="deckview__icon" aria-hidden="true"><mat-icon>slideshow</mat-icon></div>
         <div class="deckview__titles">
           <h2 class="deckview__title">{{ title() }}</h2>
-          @if (slideCount()) {
-            <p class="deckview__meta">{{ slideCount() }} slides</p>
-          }
+          <p class="deckview__meta">
+            <span class="deckview__version">Version {{ shown() }}</span>
+            @if (shown() === version()) {
+              <span class="badge badge--info deckview__latest">dernière</span>
+            }
+            @if (shownCount()) { · {{ shownCount() }} slides }
+          </p>
         </div>
         <div class="deckview__actions">
           <button mat-stroked-button type="button" class="deckview__download" (click)="download()">
@@ -45,7 +54,19 @@ interface Slide {
         </div>
       </header>
 
-      @if (!slideCount()) {
+      @if (versions().length > 1) {
+        <nav class="deckview__versions" aria-label="Versions de la présentation">
+          <span class="deckview__versions-label">Versions</span>
+          @for (v of versions(); track v.version) {
+            <button type="button" class="deckview__vbtn" [class.deckview__vbtn--cur]="v.version === shown()"
+              [attr.aria-pressed]="v.version === shown()"
+              [attr.title]="'Version ' + v.version + ' · ' + (v.createdAt | date: 'dd/MM/yyyy HH:mm')"
+              (click)="show(v)">v{{ v.version }}</button>
+          }
+        </nav>
+      }
+
+      @if (!shownCount()) {
         <div class="deckview__empty">
           <p>L'aperçu n'est pas encore disponible pour cette présentation.</p>
           <p class="deckview__hint">Vous pouvez la télécharger, ou redemander à l'agent d'en produire le rendu.</p>
@@ -78,9 +99,9 @@ interface Slide {
             <div class="deckview__ctrl">
               <button mat-icon-button type="button" class="deckview__prev" aria-label="Slide précédente"
                 [disabled]="current() <= 1" (click)="prev()"><mat-icon>chevron_left</mat-icon></button>
-              <span class="deckview__pos">{{ current() }} / {{ slideCount() }}</span>
+              <span class="deckview__pos">{{ current() }} / {{ shownCount() }}</span>
               <button mat-icon-button type="button" class="deckview__next" aria-label="Slide suivante"
-                [disabled]="current() >= (slideCount() ?? 0)" (click)="next()"><mat-icon>chevron_right</mat-icon></button>
+                [disabled]="current() >= (shownCount() ?? 0)" (click)="next()"><mat-icon>chevron_right</mat-icon></button>
               <span class="deckview__spacer"></span>
               <span class="deckview__keys">← → pour naviguer · Échap pour fermer</span>
             </div>
@@ -120,6 +141,31 @@ interface Slide {
     }
 
     .deckview__titles { min-width: 0; flex: 1; }
+    .deckview__version { font-weight: 600; color: var(--cg-text-primary); }
+    .deckview__latest { margin-left: var(--cg-space-1); }
+
+    .deckview__versions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--cg-space-1);
+    }
+
+    .deckview__versions-label { font-size: 12px; color: var(--cg-text-secondary); margin-right: var(--cg-space-1); }
+
+    .deckview__vbtn {
+      padding: 2px var(--cg-space-2);
+      border: 1px solid var(--cg-divider);
+      border-radius: 999px;
+      background: var(--cg-surface);
+      color: var(--cg-text-secondary);
+      font: inherit;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    .deckview__vbtn:hover { background: var(--cg-surface-2); }
+    .deckview__vbtn--cur { border-color: var(--cg-accent); color: var(--cg-gold-ink); font-weight: 700; }
     .deckview__title { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
     .deckview__meta { margin: 2px 0 0; font-size: 12px; color: var(--cg-text-secondary); }
     .deckview__actions { display: flex; align-items: center; gap: var(--cg-space-2); flex: none; }
@@ -232,7 +278,10 @@ export class DeckViewerComponent {
 
   readonly presentationId = input.required<string>();
   readonly title = input<string>('Présentation');
+  /** Le nombre de slides de la version courante. */
   readonly slideCount = input<number | null>(null);
+  /** La version courante (la dernière publiée), affichée à l'ouverture (F-280). */
+  readonly version = input<number>(1);
 
   /** Émis quand l'utilisateur ferme la visionneuse (bouton ou Échap). */
   readonly close = output<void>();
@@ -241,22 +290,55 @@ export class DeckViewerComponent {
   readonly current = signal(1);
   readonly currentSlide = computed(() => this.slides().find((s) => s.index === this.current()) ?? null);
 
-  private readonly objectUrls: string[] = [];
+  /** Les versions conservées, la plus récente d'abord (vide tant qu'elles ne sont pas lues). */
+  readonly versions = signal<PresentationVersion[]>([]);
+  /** La version affichée et son nombre de slides (la courante à l'ouverture). */
+  readonly shown = signal(1);
+  readonly shownCount = signal<number | null>(null);
+
+  private objectUrls: string[] = [];
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.objectUrls.forEach((url) => URL.revokeObjectURL(url)));
+    inject(DestroyRef).onDestroy(() => this.revoke());
     // Les entrées sont posées avant l'affichage : charger dès la construction (une seule fois).
-    queueMicrotask(() => this.load());
+    queueMicrotask(() => {
+      this.shown.set(this.version());
+      this.shownCount.set(this.slideCount());
+      this.load();
+      this.service.versions(this.presentationId()).subscribe({
+        next: (list) => this.versions.set(list),
+        error: () => {
+          // Sans la liste, la version courante reste lisible : pas de rangée « Versions ».
+        },
+      });
+    });
+  }
+
+  /** Affiche une autre version : ses slides (son propre nombre), depuis la première. */
+  show(version: PresentationVersion): void {
+    if (version.version === this.shown()) {
+      return;
+    }
+    this.shown.set(version.version);
+    this.shownCount.set(version.slideCount);
+    this.current.set(1);
+    this.load();
   }
 
   private load(): void {
-    const count = this.slideCount() ?? 0;
+    this.revoke();
+    const count = this.shownCount() ?? 0;
     const id = this.presentationId();
+    const version = this.shown();
     this.slides.set(Array.from({ length: count }, (_, i) => ({ index: i + 1, url: null })));
     for (let index = 1; index <= count; index++) {
       const at = index;
-      this.service.slide(id, at).subscribe({
+      // F-280 : toujours l'adresse versionnée — jamais l'image d'une version gardée par le navigateur.
+      this.service.slide(id, at, version).subscribe({
         next: (blob) => {
+          if (version !== this.shown()) {
+            return; // une autre version a été choisie entre-temps
+          }
           const url = URL.createObjectURL(blob);
           this.objectUrls.push(url);
           const safe = this.sanitizer.bypassSecurityTrustUrl(url);
@@ -269,8 +351,13 @@ export class DeckViewerComponent {
     }
   }
 
+  private revoke(): void {
+    this.objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    this.objectUrls = [];
+  }
+
   go(index: number): void {
-    const max = this.slideCount() ?? 0;
+    const max = this.shownCount() ?? 0;
     this.current.set(Math.min(Math.max(1, index), Math.max(1, max)));
   }
 
@@ -283,8 +370,9 @@ export class DeckViewerComponent {
   }
 
   download(): void {
-    this.service.download(this.presentationId()).subscribe({
-      next: (response) => this.files.triggerDownload(response, 'presentation.pptx'),
+    const version = this.shown();
+    this.service.download(this.presentationId(), version).subscribe({
+      next: (response) => this.files.triggerDownload(response, `presentation-v${version}.pptx`),
       error: () => this.snackBar.open("La présentation n'a pas pu être téléchargée.", 'Fermer',
         { duration: 8000, panelClass: 'snack-error' }),
     });
@@ -292,14 +380,14 @@ export class DeckViewerComponent {
 
   @HostListener('document:keydown.arrowright')
   onRight(): void {
-    if (this.slideCount()) {
+    if (this.shownCount()) {
       this.next();
     }
   }
 
   @HostListener('document:keydown.arrowleft')
   onLeft(): void {
-    if (this.slideCount()) {
+    if (this.shownCount()) {
       this.prev();
     }
   }

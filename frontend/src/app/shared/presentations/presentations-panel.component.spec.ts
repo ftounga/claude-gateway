@@ -21,7 +21,7 @@ describe('PresentationsPanelComponent', () => {
 
   const deck = (id: string, title: string): Presentation => ({
     id, title, description: 'Neuf slides', space: 'VIGIE', hostId: 'h1', workspaceId: null,
-    pptxBytes: 1_600_000, slideCount: null, createdAt: '2026-09-20T10:00:00Z', updatedAt: '2026-09-20T12:30:00Z',
+    pptxBytes: 1_600_000, slideCount: null, currentVersion: 2, createdAt: '2026-09-20T10:00:00Z', updatedAt: '2026-09-20T12:30:00Z',
   });
 
   function build(list: Presentation[] | 'error' = [deck('d1', 'Onboarding CI/CD')]): HTMLElement {
@@ -32,6 +32,7 @@ describe('PresentationsPanelComponent', () => {
     service.download.and.returnValue(of(new HttpResponse({ body: new Blob(['PK']) })));
     service.delete.and.returnValue(of(void 0));
     service.slide.and.returnValue(of(new Blob(['img'], { type: 'image/png' })));
+    service.versions = jasmine.createSpy('versions').and.returnValue(of([]));
     files = jasmine.createSpyObj<ExportService>('ExportService', ['triggerDownload']);
     dialog = jasmine.createSpyObj<MatDialog>('MatDialog', ['open']);
     dialog.open.and.callFake((() => ({ afterClosed: () => of(dialogAnswer) })) as never);
@@ -60,6 +61,7 @@ describe('PresentationsPanelComponent', () => {
     expect(card.textContent).toContain('Onboarding CI/CD');
     expect(card.textContent).toContain('Neuf slides');
     expect(card.textContent).toContain('1,5 Mo');
+    expect(card.textContent).toContain('Version 2');
   });
 
   it('vide : dit comment en obtenir une ; illisible : le dit', () => {
@@ -71,7 +73,7 @@ describe('PresentationsPanelComponent', () => {
   it('Télécharger : passe la réponse à ExportService.triggerDownload', () => {
     build();
     fixture.componentInstance.download(deck('d1', 'Onboarding CI/CD'));
-    expect(service.download).toHaveBeenCalledWith('d1');
+    expect(service.download).toHaveBeenCalledWith('d1', 2);
     expect(files.triggerDownload).toHaveBeenCalled();
   });
 
@@ -92,8 +94,27 @@ describe('PresentationsPanelComponent', () => {
     expect(service.delete).not.toHaveBeenCalled();
   });
 
+  it('Ouvrir : relit la présentation (dernière version) et met la carte à jour (F-280)', () => {
+    const root = build();
+    service.get.and.returnValue(of({ ...deck('d1', 'Onboarding CI/CD'), currentVersion: 3, slideCount: 4 }));
+    fixture.componentInstance.open(deck('d1', 'Onboarding CI/CD'));
+    fixture.detectChanges();
+    expect(service.get).toHaveBeenCalledWith('d1');
+    expect(fixture.componentInstance.opened()?.currentVersion).toBe(3);
+    expect(fixture.componentInstance.opened()?.slideCount).toBe(4);
+    expect(root.querySelector('.decks__card')?.textContent).toContain('Version 3');
+  });
+
+  it('Ouvrir : relecture en échec, la visionneuse s\'ouvre sur la carte', () => {
+    build();
+    service.get.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    fixture.componentInstance.open(deck('d1', 'Onboarding CI/CD'));
+    expect(fixture.componentInstance.opened()?.currentVersion).toBe(2);
+  });
+
   it('Ouvrir : montre la visionneuse ; fermer la retire (SF-129-03)', () => {
     const root = build();
+    service.get.and.returnValue(of(deck('d1', 'Onboarding CI/CD')));
     expect(root.querySelector('app-deck-viewer')).toBeNull();
     fixture.componentInstance.open(deck('d1', 'Onboarding CI/CD'));
     fixture.detectChanges();
