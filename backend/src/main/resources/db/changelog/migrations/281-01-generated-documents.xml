@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-281 / SF-281-01 — L'ESPACE DOCUMENTS DU SUJET (besoin b446a3c4 du 2026-12-04).
+
+      Les PDF imprimes par page_pdf et les .docx / .xlsx construits par build_document / build_spreadsheet
+      sont ranges par sujet et versionnes. Un PDF : un document par (sujet, page d'origine), sa version =
+      celle de la page imprimee. Un Word / Excel : un document par (sujet, type, nom depose), version N+1.
+      Octets dans le stockage objet sous documents/{userId}/{workspaceId}/{documentId}/v{n}.{ext}.
+
+      Isolation : user_id sur chaque ligne, toute lecture filtre (id, user_id, workspace_id). Cascade sur le
+      compte et sur le terminal (les objets sont effaces par WorkspaceService.delete, prefixe).
+      Rollback : les deux tables se retirent.
+    -->
+
+    <changeSet id="281-01-generated-documents" author="claude-gateway">
+        <createTable tableName="generated_documents">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_generated_documents_user"
+                             references="users(id)" deleteCascade="true"/>
+            </column>
+            <column name="workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_generated_documents_workspace"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="kind" type="varchar(8)"><constraints nullable="false"/></column>
+            <column name="title" type="varchar(120)"><constraints nullable="false"/></column>
+            <column name="file_name" type="varchar(255)"><constraints nullable="false"/></column>
+            <column name="source_page_id" type="uuid"/>
+            <column name="current_version" type="integer"><constraints nullable="false"/></column>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="generated_documents" indexName="idx_generated_documents_workspace">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+        </createIndex>
+
+        <createTable tableName="generated_document_versions">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="document_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_generated_document_versions_document"
+                             references="generated_documents(id)" deleteCascade="true"/>
+            </column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="version" type="integer"><constraints nullable="false"/></column>
+            <column name="storage_key" type="varchar(400)"><constraints nullable="false"/></column>
+            <column name="size_bytes" type="bigint"><constraints nullable="false"/></column>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="generated_document_versions"
+                             constraintName="uq_generated_document_versions_version"
+                             columnNames="document_id, version"/>
+        <createIndex tableName="generated_document_versions" indexName="idx_generated_document_versions_owner">
+            <column name="user_id"/>
+        </createIndex>
+
+        <rollback>
+            <dropTable tableName="generated_document_versions"/>
+            <dropTable tableName="generated_documents"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

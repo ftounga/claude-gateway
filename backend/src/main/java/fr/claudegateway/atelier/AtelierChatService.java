@@ -6626,7 +6626,42 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         pagesOfTurn.put(callId, outcome.block());
         listener.onPage(callId, outcome.block());
-        return ToolOutcome.info(outcome.content());
+        return ToolOutcome.info(outcome.content() + filePrintedPdf(userId, workspace, outcome.block()));
+    }
+
+    /** L'espace Documents du sujet (F-281 / SF-281-01) et la relecture du PDF imprimé (cache court). */
+    private fr.claudegateway.atelier.documents.GeneratedDocumentService generatedDocuments;
+    private fr.claudegateway.pages.pdf.PagePdfService pagePdfServiceForDocuments;
+
+    /** Branche le rangement des PDF dans l'espace Documents du sujet (F-281 / SF-281-01). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setGeneratedDocuments(fr.claudegateway.atelier.documents.GeneratedDocumentService generatedDocuments,
+            fr.claudegateway.pages.pdf.PagePdfService pagePdfService) {
+        this.generatedDocuments = generatedDocuments;
+        this.pagePdfServiceForDocuments = pagePdfService;
+    }
+
+    /**
+     * Range le PDF qui vient d'être imprimé dans l'espace Documents du sujet (F-281 / SF-281-01) : ses octets sont
+     * relus dans le cache court (aucune réimpression). Best-effort : un échec ne touche pas l'outil.
+     *
+     * @return la phrase ajoutée au résultat de l'outil, ou une chaîne vide
+     */
+    private String filePrintedPdf(UUID userId, Workspace workspace, fr.claudegateway.pages.PageBlock block) {
+        if (generatedDocuments == null || pagePdfServiceForDocuments == null || block == null || workspace == null) {
+            return "";
+        }
+        try {
+            fr.claudegateway.pages.pdf.PagePdfService.PagePdf printed =
+                    pagePdfServiceForDocuments.pdf(userId, block.pageId(), block.version());
+            java.util.OptionalInt version = generatedDocuments.recordPdf(userId, workspace.getId(), block.pageId(),
+                    printed.title(), printed.version(), printed.pdf());
+            return version.isPresent()
+                    ? " Rangé aussi dans l'espace Documents du sujet (v" + version.getAsInt() + ", version de la page)."
+                    : "";
+        } catch (RuntimeException e) {
+            return "";
+        }
     }
 
     /**
