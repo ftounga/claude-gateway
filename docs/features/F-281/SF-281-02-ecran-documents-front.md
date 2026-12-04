@@ -7,7 +7,7 @@
 `F-281` — L'espace Documents du sujet : PDF, Word, Excel générés, avec leur version
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-04
@@ -46,12 +46,12 @@ avec type, titre, origine, version, date, aperçu (PDF), téléchargement et ver
 | Suppression en échec | `MatSnackBar` « Suppression impossible. » ; la ligne reste |
 
 ## Critères d'acceptation
-- [ ] Le bouton *Documents* est présent dans la barre complète et dans le menu, et ouvre `/atelier/:id/documents`.
-- [ ] Chaque carte affiche type, titre, origine, version, date ; la liste est paginée (12).
-- [ ] Aperçu visible seulement pour un PDF ; Télécharger pour tous.
-- [ ] Les versions antérieures se déplient et se téléchargent.
-- [ ] Supprimer demande confirmation (MatDialog), jamais `window.confirm`.
-- [ ] Couleurs/polices/espacements du design system (variables `--cg-*`).
+- [x] Le bouton *Documents* est présent dans la barre complète et dans le menu, et ouvre `/atelier/:id/documents`.
+- [x] Chaque carte affiche type, titre, origine, version, date ; la liste est paginée (12).
+- [x] Aperçu visible seulement pour un PDF ; Télécharger pour tous.
+- [x] Les versions antérieures se déplient et se téléchargent.
+- [x] Supprimer demande confirmation (MatDialog), jamais `window.confirm`.
+- [x] Couleurs/polices/espacements du design system (variables `--cg-*`).
 
 ## Plan de test
 - `generated-documents.service.spec.ts` : URLs et paramètres (`download`), `responseType: 'blob'`.
