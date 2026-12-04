@@ -7,7 +7,7 @@
 `F-281` — L'espace Documents du sujet : PDF, Word, Excel générés, avec leur version (cadrage `CADRAGE-F-281-espace-documents-du-sujet.md`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-04
