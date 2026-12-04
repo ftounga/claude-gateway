@@ -34,6 +34,14 @@ public interface AtelierDepositedFileRepository extends JpaRepository<AtelierDep
             UUID userId, UUID workspaceId, Collection<UUID> ids);
 
     /**
+     * Dépôts <b>désignés par leur chemin</b> et encore libres d'un projet possédé (F-282 / SF-282-01) : ce qu'une
+     * précision envoyée pendant un tour porte par ses marqueurs {@code [Image #N = chemin]}. Filtre d'isolation
+     * {@code (user_id, workspace_id)} et non consommés — le dépôt d'un autre au même chemin n'est jamais remonté.
+     */
+    List<AtelierDepositedFile> findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(
+            UUID userId, UUID workspaceId, Collection<String> paths);
+
+    /**
      * Dépôts joints aux messages donnés d'un projet possédé (F-169 / SF-169-02) : c'est ce que le
      * rechargement du fil ({@code GET /chat}) rend, par message, pour les puces de la bulle. Filtre
      * d'isolation {@code (user_id, workspace_id)} — jamais les pièces jointes d'un autre.

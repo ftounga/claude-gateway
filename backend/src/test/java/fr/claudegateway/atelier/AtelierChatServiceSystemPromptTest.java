@@ -1741,6 +1741,19 @@ class AtelierChatServiceSystemPromptTest {
     }
 
     @Test
+    @DisplayName("SF-282-01 : une capture qui prolonge un fil déjà lu est une suite — seuls les messages nouveaux")
+    void theMultiSubjectDoctrineTreatsAFollowUpCaptureAsASuite() {
+        String system = systemPromptOfRunnerProjectDeclaring("posix");
+
+        assertThat(system).contains(AtelierChatService.MULTI_SUBJECT_DOCTRINE);
+        assertThat(AtelierChatService.MULTI_SUBJECT_DOCTRINE)
+                .contains("PROLONGE un fil que tu as déjà lu")
+                .contains("en interjection ou juste après ta réponse")
+                .contains("n'analyse QUE les messages nouveaux")
+                .contains("« Suite du fil : »");
+    }
+
+    @Test
     @DisplayName("SF-195-01 : la doctrine est byte-stable entre deux constructions (cache F-134)")
     void theMultiSubjectDoctrineIsByteStableBetweenTwoBuilds() {
         String first = systemPromptOfRunnerProjectDeclaring("posix");

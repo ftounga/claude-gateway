@@ -1540,4 +1540,110 @@ class AtelierChatServiceTest {
 
         assertThat(service.chat(userId, workspaceId, "vas-y").reply()).isEqualTo("Voilà.");
     }
+
+    // ------------------------------------- F-282 / SF-282-01 : une capture envoyée pendant l'analyse
+
+    @Test
+    void aSteerCarryingACaptureConsumesAndLinksItsDepositToThePrecision() {
+        stubHappyPath();
+        fr.claudegateway.atelier.deposit.DepositConsumptionService deposits =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.deposit.DepositConsumptionService.class);
+        service.setDepositConsumptionService(deposits);
+        UUID depositId = UUID.randomUUID();
+        String path = ".atelier/entrees/capture-20261204-121915.png";
+        when(deposits.consumeForSteer(eq(userId), eq(workspaceId), eq(java.util.Set.of(path)))).thenReturn(
+                new fr.claudegateway.atelier.deposit.DepositConsumptionService.MessageDeposits(
+                        "Pièce(s) jointe(s) à cette interjection — lis-les avec read_file :\n- " + path,
+                        List.of(new fr.claudegateway.atelier.deposit.AtelierAttachedFile(path, 10L, depositId)),
+                        List.of(depositId)));
+        SteeringListener listener = new SteeringListener();
+        agentProvider.onTurn(() -> listener.deposit("entre temps il a envoyé d'autres messages [Image #1 = " + path + "]"));
+        agentProvider.enqueueToolCall("read_file", "path", "a.txt");
+        agentProvider.enqueueFinal("Suite du fil : deux messages nouveaux.");
+
+        service.chatStreaming(userId, workspaceId, "analyse cette capture", listener);
+
+        String step2 = agentProvider.messageSnapshots.get(1);
+        assertThat(step2).contains("[Interjection de l'utilisateur")
+                .contains("Pièce(s) jointe(s) à cette interjection");
+        ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
+        verify(messageRepository, atLeastOnce()).save(saved.capture());
+        AtelierMessage precision = saved.getAllValues().stream()
+                .filter(m -> m.getContent() != null && m.getContent().startsWith("entre temps"))
+                .findFirst().orElseThrow();
+        // Persistée brute (sans la ligne ajoutée pour le modèle), et la capture lui est rattachée.
+        assertThat(precision.getContent()).doesNotContain("Pièce(s) jointe(s)");
+        verify(deposits).linkToMessage(userId, workspaceId, List.of(depositId), precision.getId());
+    }
+
+    @Test
+    void aSteerWithoutMarkerNeverTouchesDeposits() {
+        stubHappyPath();
+        fr.claudegateway.atelier.deposit.DepositConsumptionService deposits =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.deposit.DepositConsumptionService.class);
+        service.setDepositConsumptionService(deposits);
+        SteeringListener listener = new SteeringListener();
+        agentProvider.onTurn(() -> listener.deposit("en fait, saute les tests"));
+        agentProvider.enqueueToolCall("read_file", "path", "a.txt");
+        agentProvider.enqueueFinal("Compris.");
+
+        service.chatStreaming(userId, workspaceId, "construis", listener);
+
+        verify(deposits, never()).consumeForSteer(any(), any(), any());
+        assertThat(agentProvider.messageSnapshots.get(1)).doesNotContain("Pièce(s) jointe(s)");
+    }
+
+    private void recentExchange(long replyAgeSeconds, String previousAsk) {
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
+        AtelierMessage reply = AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId)
+                .userId(userId).role("ASSISTANT").content("Analyse du fil.").build();
+        reply.setCreatedAt(now.minusSeconds(replyAgeSeconds));
+        AtelierMessage ask = AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId)
+                .userId(userId).role("USER").content(previousAsk).build();
+        ask.setCreatedAt(now.minusSeconds(replyAgeSeconds + 40));
+        when(messageRepository.findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(workspaceId, userId))
+                .thenReturn(List.of(reply, ask));
+    }
+
+    @Test
+    void aCaptureSentJustAfterAReplyToACaptureIsFlaggedAsAPossibleFollowUpInTheMessageOnly() {
+        stubHappyPath();
+        recentExchange(120, "[Image #1 = .atelier/entrees/capture-20261204-121601.png] le lien");
+        agentProvider.enqueueFinal("Suite du fil : un message nouveau.");
+
+        service.chat(userId, workspaceId, "entre temps [Image #2 = .atelier/entrees/capture-20261204-121915.png]");
+
+        assertThat(agentProvider.messageSnapshots.get(0))
+                .contains("[Capture envoyée 2 min 0 s après ta réponse précédente")
+                .contains("n'analyse que les messages nouveaux");
+        ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
+        verify(messageRepository, atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues()).noneSatisfy(m ->
+                assertThat(m.getContent()).contains("Capture envoyée"));
+    }
+
+    @Test
+    void noFollowUpNoteWhenTheReplyIsOldOrDidNotAnswerACapture() {
+        stubHappyPath();
+        recentExchange(900, "[Image #1 = .atelier/entrees/a.png]");
+        agentProvider.enqueueFinal("Vu.");
+        service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
+        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Capture envoyée");
+
+        recentExchange(30, "quel est le statut ?");
+        agentProvider.enqueueFinal("Vu.");
+        service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/c.png]");
+        assertThat(agentProvider.messageSnapshots.get(agentProvider.messageSnapshots.size() - 1))
+                .doesNotContain("Capture envoyée");
+    }
+
+    @Test
+    void noFollowUpNoteWhenTheWindowIsClosed() {
+        stubHappyPath();
+        service.setCaptureFollowUpWindowS(0);
+        agentProvider.enqueueFinal("Vu.");
+        service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
+        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Capture envoyée");
+        verify(messageRepository, never()).findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(any(), any());
+    }
 }
