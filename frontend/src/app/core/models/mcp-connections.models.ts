@@ -54,6 +54,7 @@ export interface McpHostOption {
 export const MCP_SCOPES: { value: string; label: string }[] = [
   { value: 'postes:lire', label: 'Voir vos postes, statut, projets et gouvernance' },
   { value: 'postes:agir', label: 'Vérifier un poste, mettre à jour le runner, activer un espace' },
+  { value: 'postes:executer', label: "Exécuter une commande sur un poste, selon vos règles d'autorisation" },
   { value: 'terminaux:ecrire', label: 'Écrire dans un terminal, préciser, interrompre' },
   { value: 'radar:lire', label: 'Lire la Vigie et le Radar' },
   { value: 'radar:ecrire', label: 'Synchroniser, donner une nouvelle, clore un sujet' },
