@@ -10,7 +10,7 @@
 
 ## Statut
 
-`in-progress`
+`done`
 
 ## Date de création
 
@@ -37,7 +37,7 @@ affaiblir aucun test.
 | Contextes Spring démarrés (lignes « Started … in ») | **100** (JVM 1 : 51, JVM 2 : 49) — run 47688830846 |
 | Temps cumulé de démarrage des contextes | **662 s** (≈ 55 % du temps des deux forks) |
 | Durée `mvnw verify` backend | 7 min 10 à 10 min 14 selon le run |
-| Mémoire max d'une JVM de test (RSS) | voir « Mesure » ci-dessous (premier run instrumenté) |
+| Mémoire max d'une JVM de test (RSS) | **5 628 Mo** (premier run instrumenté, 47697775157 : 103 contextes, 737 s, 10 min 18) |
 
 Analyse statique des 337 classes `@SpringBootTest` : la grande majorité partage le contexte de base ; le
 reste se répartit en ~70 clés de cache distinctes. Causes repérées :
@@ -136,4 +136,24 @@ F-286 (CI sur PR) — Terminée.
 ## Notes et décisions
 
 - **Contexte partagé = état partagé** : seules des classes qui ne pilotent pas le stub sont regroupées.
-- **Mesure APRÈS** : renseignée dans la PR et l'étape 6.
+- **Mesure APRÈS** (run 47700620768, même machine GitHub, mêmes 8 203 tests, vert) :
+
+| Indicateur | AVANT (47697775157) | APRÈS (47700620768) | Écart |
+|---|---|---|---|
+| Contextes Spring démarrés | 103 | **91** | −12 |
+| Démarrage cumulé des contextes | 737 s | **522 s** | −29 % |
+| Durée `mvnw verify` backend | 10 min 18 | **8 min 01** | −22 % |
+| Pic RSS d'une JVM de test | 5 628 Mo | 5 330 Mo | ≈ (le cache de 32 contextes reste plein) |
+
+  Un run intermédiaire (47699006996) donnait 90 contextes / 501 s / 7 min 30 : l'écart entre runs est du bruit
+  de répartition des classes entre les deux forks. La mémoire par JVM ne baisse pas : chaque JVM garde
+  jusqu'à 32 contextes en cache et en crée encore 40 à 51 → c'est l'objet de SF-287-02.
+- **Instables révélés par l'ordre des classes, rendus déterministes (aucun assoupli)** :
+  `ClientMailDepositIntegrationTest.duplicates` (la base H2 de test est COMMUNE à tous les contextes en cache
+  de la JVM : le travailleur réel d'un autre contexte prenait le travail → comptage en table) ;
+  `JarvisFastBrainServiceTest` (UUID tiré contenant « 42 » → nombre « ancré » ; UUID sans chiffre) ;
+  `AsyncJobQueueIntegrationTest.workerRuns` (place rendue après l'écriture de DONE → drain relancé tant que
+  le travail n'est pas pris) ; `JarvisFastBrainApiIntegrationTest` (appel de fond d'un test précédent capturé
+  en dernier → recherche de l'appel de pré-chauffage parmi tous, isolation vérifiée sur tous).
+- **Constat à suivre (hors périmètre)** : base H2 commune + travailleurs planifiés réels dans les contextes en
+  cache = source d'interférences entre classes de test.
