@@ -17,6 +17,7 @@ import { VigiePerson, VigieRadarCounts } from '../core/models/vigie.models';
 import { AtelierService } from '../core/services/atelier.service';
 import { HostPagesComponent } from '../shared/pages/host-pages.component';
 import { PresentationsPanelComponent } from '../shared/presentations/presentations-panel.component';
+import { GeneratedDocumentsPanelComponent } from '../shared/generated-documents/generated-documents-panel.component';
 import { PagesService } from '../core/services/pages.service';
 import { HostPresenceService } from '../core/services/host-presence.service';
 import { VigieService, countsOfBrief } from '../core/services/vigie.service';
@@ -102,6 +103,7 @@ export type VigieError = 'none' | 'network' | 'forbidden' | 'not-entitled';
     RouterLink,
     HostPagesComponent,
     PresentationsPanelComponent,
+    GeneratedDocumentsPanelComponent,
     ForgeRailComponent,
     HostBadgeComponent,
     LiveBadgeComponent,

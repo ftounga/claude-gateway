@@ -529,7 +529,9 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   ≤ 30 Mo, ≤ 20 versions. Octets sous `documents-generes/{user_id}/{workspace_id}/{document_id}/v{n}.{ext}` (clé
   reconstruite). Routes `GET /workspaces/{id}/documents`, `…/{docId}/versions`, `…/{docId}/versions/{n}/file`,
   `DELETE …/{docId}` après `requireOwned`, sous `(id, user_id, workspace_id)`. Purge : cascade au terminal ; préfixe
-  effacé par `WorkspaceService.delete`.
+  effacé par `WorkspaceService.delete`. SF-281-03 : lecture par poste `GET /generated-documents?hostId&space=FORGE|VIGIE`
+  (sujets relus sous `(user_id, host_id)`, Teams = VIGIE, puis documents sous `user_id`) — l'onglet *Documents* du
+  poste et du client.
 
 - **proof_captures** — **les captures de preuve** (F-212 / SF-212-03, migration `168`) : `id (uuid)`,
   `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`, `call_id` (appel

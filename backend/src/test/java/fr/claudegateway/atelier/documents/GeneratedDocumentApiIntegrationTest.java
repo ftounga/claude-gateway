@@ -228,4 +228,67 @@ class GeneratedDocumentApiIntegrationTest {
         assertThat(storage.getFile(GeneratedDocumentService.versionKey(aliceId, aliceSubject, id, 1,
                 GeneratedDocumentKind.PDF))).isEmpty();
     }
+
+    // ------------------------------------------------------------------ SF-281-03 : l'onglet Documents du poste
+
+    private UUID seedHostedSubject(UUID userId, UUID hostId, String name, boolean teams) {
+        return workspaceRepository.save(Workspace.builder().userId(userId).name(name).projectPath("sujet")
+                .source(WorkspaceSource.LOCAL).executionTarget(WorkspaceExecutionTarget.RUNNER).hostId(hostId)
+                .teamsTerminal(teams).build()).getId();
+    }
+
+    @Test
+    @DisplayName("SF-281-03 — l'onglet du poste agrège ses sujets, dans l'espace demandé, avec le sujet de chaque document")
+    void hostTabAggregatesSubjects() throws Exception {
+        UUID host = UUID.randomUUID();
+        UUID first = seedHostedSubject(aliceId, host, "Sujet A", false);
+        UUID second = seedHostedSubject(aliceId, host, "Sujet B", false);
+        UUID teams = seedHostedSubject(aliceId, host, "Client Teams", true);
+        UUID elsewhere = seedHostedSubject(aliceId, UUID.randomUUID(), "Autre poste", false);
+        documents.recordPdf(aliceId, first, pageId, "Note", 1, PDF_V1);
+        Thread.sleep(5);
+        documents.recordOffice(aliceId, second, GeneratedDocumentKind.DOCX, "CR", "cr.docx", PDF_V2);
+        documents.recordOffice(aliceId, teams, GeneratedDocumentKind.XLSX, "Coûts", "c.xlsx", PDF_V2);
+        documents.recordOffice(aliceId, elsewhere, GeneratedDocumentKind.DOCX, "Ailleurs", "a.docx", PDF_V2);
+
+        mockMvc.perform(get("/api/generated-documents").contextPath("/api").param("hostId", host.toString())
+                        .param("space", "FORGE").header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(2)))
+                // le plus récent d'abord : le Word, rangé après le PDF
+                .andExpect(jsonPath("$[0].kind").value("DOCX"))
+                .andExpect(jsonPath("$[0].workspaceId").value(second.toString()))
+                .andExpect(jsonPath("$[0].workspaceName").value("Sujet B"))
+                .andExpect(jsonPath("$[0].fileName").value("cr.docx"))
+                .andExpect(jsonPath("$[1].kind").value("PDF"))
+                .andExpect(jsonPath("$[1].workspaceName").value("Sujet A"))
+                .andExpect(jsonPath("$[1].sourcePageId").value(pageId.toString()))
+                .andExpect(jsonPath("$[1].currentVersion").value(1))
+                .andExpect(jsonPath("$[1].versionCount").value(1));
+        mockMvc.perform(get("/api/generated-documents").contextPath("/api").param("hostId", host.toString())
+                        .param("space", "vigie").header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].kind").value("XLSX"))
+                .andExpect(jsonPath("$[0].workspaceName").value("Client Teams"));
+    }
+
+    @Test
+    @DisplayName("SF-281-03 — ISOLATION : le poste d'un autre compte ne rend rien ; espace inconnu 400 ; sans jeton 401")
+    void hostTabIsolation() throws Exception {
+        UUID host = UUID.randomUUID();
+        UUID subject = seedHostedSubject(aliceId, host, "Sujet A", false);
+        documents.recordPdf(aliceId, subject, pageId, "Note", 1, PDF_V1);
+
+        mockMvc.perform(get("/api/generated-documents").contextPath("/api").param("hostId", host.toString())
+                        .param("space", "FORGE").header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+        mockMvc.perform(get("/api/generated-documents").contextPath("/api").param("hostId", host.toString())
+                        .param("space", "AILLEURS").header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(get("/api/generated-documents").contextPath("/api").param("hostId", host.toString())
+                        .param("space", "FORGE"))
+                .andExpect(status().isUnauthorized());
+    }
 }

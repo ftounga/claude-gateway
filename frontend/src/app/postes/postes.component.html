@@ -851,6 +851,15 @@
           }
         </section>
       }
+
+      @case ('documents') {
+        <!-- LES DOCUMENTS DU POSTE (F-281 / SF-281-03) : PDF, Word, Excel générés dans ses sujets, avec leurs versions. -->
+        <section class="poste__panel poste__documents" role="tabpanel">
+          @if (host.id; as hostId) {
+            <app-generated-documents-panel [hostId]="hostId" space="FORGE"></app-generated-documents-panel>
+          }
+        </section>
+      }
     }
   </section>
 </ng-template>

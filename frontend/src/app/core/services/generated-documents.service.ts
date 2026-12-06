@@ -2,19 +2,24 @@ import { HttpClient, HttpParams, HttpResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
-import { GeneratedDocument, GeneratedDocumentVersion } from '../models/generated-documents.models';
+import {
+  GeneratedDocumentSpace,
+  GeneratedDocumentVersion,
+  HostGeneratedDocument,
+} from '../models/generated-documents.models';
 
 /**
- * **L'espace Documents d'un sujet** (F-281). Aucun appel ne porte d'identifiant de compte : la gateway part du JWT
- * et ne rend que les documents du compte, dans le sujet demandé.
+ * **Les documents générés** (F-281). Aucun appel ne porte d'identifiant de compte : la gateway part du JWT et ne rend
+ * que les documents du compte. La liste se lit par poste (l'onglet Documents, SF-281-03) ; versions, fichier et
+ * suppression sous le sujet du document.
  */
 @Injectable({ providedIn: 'root' })
 export class GeneratedDocumentsService {
   private readonly http = inject(HttpClient);
 
-  /** Les documents du sujet, le plus récent d'abord. */
-  list(workspaceId: string): Observable<GeneratedDocument[]> {
-    return this.http.get<GeneratedDocument[]>(`${base(workspaceId)}`);
+  /** Les documents de tous les sujets d'un poste, dans un espace, le plus récent d'abord (SF-281-03). */
+  listForHost(hostId: string, space: GeneratedDocumentSpace): Observable<HostGeneratedDocument[]> {
+    return this.http.get<HostGeneratedDocument[]>('/api/generated-documents', { params: { hostId, space } });
   }
 
   /** Les versions d'un document, la plus récente d'abord. */

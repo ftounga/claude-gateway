@@ -49,6 +49,7 @@ import { HostCommandsComponent } from '../shared/host-commands/host-commands.com
 import { HostTeamsUiaComponent } from '../shared/teams-uia/host-teams-uia.component';
 import { HostPagesComponent } from '../shared/pages/host-pages.component';
 import { PresentationsPanelComponent } from '../shared/presentations/presentations-panel.component';
+import { GeneratedDocumentsPanelComponent } from '../shared/generated-documents/generated-documents-panel.component';
 import { VideoGalleryComponent } from '../shared/videos/video-gallery.component';
 import { ARCHIVE_ACCEPT } from '../shared/file-selectors';
 import { HostTone, hostTone } from '../shared/host-identity';
@@ -216,6 +217,7 @@ const EMPTY_HOSTED: RunnerHostOverview = {
     HostCommandsComponent,
     HostTeamsUiaComponent,
     PresentationsPanelComponent,
+    GeneratedDocumentsPanelComponent,
     VideoGalleryComponent,
     ForgeMapComponent,
     ForgeRailComponent,

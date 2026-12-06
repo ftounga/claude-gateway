@@ -1,5 +1,6 @@
 package fr.claudegateway.atelier.documents;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -11,6 +12,9 @@ public interface GeneratedDocumentRepository extends JpaRepository<GeneratedDocu
 
     /** Les documents d'un sujet du compte, le plus récent d'abord. */
     List<GeneratedDocument> findByUserIdAndWorkspaceIdOrderByUpdatedAtDesc(UUID userId, UUID workspaceId);
+
+    /** Les documents du compte dans un ensemble de sujets (l'onglet d'un poste, SF-281-03), le plus récent d'abord. */
+    List<GeneratedDocument> findByUserIdAndWorkspaceIdInOrderByUpdatedAtDesc(UUID userId, Collection<UUID> workspaceIds);
 
     /** Un document de CE compte et de CE sujet, ou vide (inconnu et étranger indiscernables). */
     Optional<GeneratedDocument> findByIdAndUserIdAndWorkspaceId(UUID id, UUID userId, UUID workspaceId);

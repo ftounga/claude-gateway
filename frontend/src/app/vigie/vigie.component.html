@@ -337,6 +337,12 @@
                     <app-presentations-panel [hostId]="hostId" space="VIGIE"></app-presentations-panel>
                   }
                 }
+                @case ('documents') {
+                  <!-- LES DOCUMENTS DU CLIENT (F-281 / SF-281-03) : PDF, Word, Excel générés du terminal Teams. -->
+                  @if (host.id; as hostId) {
+                    <app-generated-documents-panel [hostId]="hostId" space="VIGIE"></app-generated-documents-panel>
+                  }
+                }
               }
             </div>
           </section>

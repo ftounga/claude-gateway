@@ -8,10 +8,11 @@ import { isMissionClosed } from '../shared/mission-status';
  */
 
 /** Les onglets d'un client dans la Vigie, dans leur ordre (cadrage §4). */
-export type VigieTab = 'radar' | 'conversations' | 'reunions' | 'personnes' | 'pages' | 'presentations';
+export type VigieTab =
+  'radar' | 'conversations' | 'reunions' | 'personnes' | 'pages' | 'presentations' | 'documents';
 
 export const VIGIE_TABS: readonly VigieTab[] =
-  ['radar', 'conversations', 'reunions', 'personnes', 'pages', 'presentations'];
+  ['radar', 'conversations', 'reunions', 'personnes', 'pages', 'presentations', 'documents'];
 
 export const VIGIE_TAB_LABELS: Record<VigieTab, string> = {
   radar: 'Radar',
@@ -22,6 +23,8 @@ export const VIGIE_TAB_LABELS: Record<VigieTab, string> = {
   pages: 'Pages',
   // F-129 / SF-129-02 : les présentations .pptx capturées depuis le terminal Teams de ce client.
   presentations: 'Présentations',
+  // F-281 / SF-281-03 : les PDF, Word et Excel générés depuis le terminal Teams de ce client.
+  documents: 'Documents',
 };
 
 /** L'onglet ouvert : `?onglet=` s'il en nomme un, sinon le Radar. */

@@ -25,6 +25,7 @@ import { GovernanceIntegrite, GovernanceMap } from '../core/models/governance.mo
 import { RunnerHostOverview, WorkspaceDetail } from '../core/models/atelier.models';
 import { hostInitials, hostTone } from '../shared/host-identity';
 import { PagesService } from '../core/services/pages.service';
+import { GeneratedDocumentsService } from '../core/services/generated-documents.service';
 import { ExportService } from '../core/services/export.service';
 
 /**
@@ -228,12 +229,16 @@ describe('PostesComponent', () => {
 
   /** Les pages du poste (F-109 / SF-109-04). */
   let pagesSpy: jasmine.SpyObj<PagesService>;
+  /** Les documents générés du poste (F-281 / SF-281-03). */
+  let docsSpy: jasmine.SpyObj<GeneratedDocumentsService>;
   let billing: jasmine.SpyObj<PosteBillingService>;
 
   function build(fragment: string | null = null): void {
     pagesSpy = jasmine.createSpyObj<PagesService>('PagesService', ['list']);
     pagesSpy.list.and.returnValue(of([]));
-    governance = jasmine.createSpyObj<GovernanceService>('GovernanceService',
+    docsSpy = jasmine.createSpyObj<GeneratedDocumentsService>('GeneratedDocumentsService', ['listForHost']);
+    docsSpy.listForHost.and.returnValue(of([]));
+    governance =jasmine.createSpyObj<GovernanceService>('GovernanceService',
       ['getMap', 'readMapFile', 'getIntegrite', 'getHosts', 'getLearning', 'hostMapGraph']);
     governance.getMap.and.returnValue(of(carte));
     // F-173 / SF-173-02 : le plan de la carte, lu en base. Non indexé par défaut dans ces tests.
@@ -275,6 +280,8 @@ describe('PostesComponent', () => {
         { provide: MailService, useValue: jasmine.createSpyObj<MailService>('MailService', { address: EMPTY }) },
         // F-109 / SF-109-04 : l'onglet Pages lit les pages du poste.
         { provide: PagesService, useValue: pagesSpy },
+        // F-281 / SF-281-03 : l'onglet Documents lit les documents générés du poste.
+        { provide: GeneratedDocumentsService, useValue: docsSpy },
         { provide: ExportService, useValue: jasmine.createSpyObj<ExportService>('ExportService', ['triggerDownload']) },
         { provide: MatDialog, useValue: dialog },
         // F-133 / SF-133-12 : l'écran porte désormais le bandeau d'alerte de dépense, qui lit
@@ -1037,10 +1044,10 @@ describe('PostesComponent', () => {
       expect(head.textContent).not.toContain('vu il y a');
     });
 
-    it('propose les onglets d\'une machine (Chantiers d\'abord, dont Présentations), et Projets seul à « Hébergé »', () => {
+    it('propose les onglets d\'une machine (Chantiers d\'abord, dont Présentations et Documents), et Projets seul à « Hébergé »', () => {
       setup();
-      expect(tabs().map((node) => node.getAttribute('data-tab')))
-        .toEqual(['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations']);
+      expect(tabs().map((node) => node.getAttribute('data-tab'))).toEqual(
+        ['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations', 'documents']);
 
       openHost('heberge');
       expect(tabs().map((node) => node.getAttribute('data-tab'))).toEqual(['projets']);
@@ -1071,6 +1078,16 @@ describe('PostesComponent', () => {
       expect(tab('pages').textContent).toContain('Pages');
       expect((fixture.nativeElement as HTMLElement).querySelector('.poste__pages app-host-pages')).not.toBeNull();
       expect(pagesSpy.list).toHaveBeenCalledWith(poste.id!, 'FORGE');
+    });
+
+    it("F-281 / SF-281-03 — l'onglet Documents range les documents générés du poste, en Forge", () => {
+      setup();
+      openTab('documents');
+
+      expect(tab('documents').textContent).toContain('Documents');
+      expect((fixture.nativeElement as HTMLElement)
+        .querySelector('.poste__documents[role="tabpanel"] app-generated-documents-panel')).not.toBeNull();
+      expect(docsSpy.listForHost).toHaveBeenCalledWith(poste.id!, 'FORGE');
     });
 
     it('chaque onglet porte son résumé sans être ouvert', () => {
