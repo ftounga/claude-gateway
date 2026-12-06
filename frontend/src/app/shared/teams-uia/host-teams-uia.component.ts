@@ -28,6 +28,9 @@ import { TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../..
     }
   `,
   styles: `
+    /* Bloc vide tant que l'état n'est pas lu : la carte du poste ne bouge pas d'un pixel. */
+    :host { display: block; }
+    :host:empty { display: none; }
     .teams-uia {
       display: flex;
       flex-wrap: wrap;
