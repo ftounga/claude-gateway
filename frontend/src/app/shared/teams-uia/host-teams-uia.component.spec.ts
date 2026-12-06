@@ -98,6 +98,20 @@ describe('HostTeamsUiaComponent (F-283 / SF-283-02)', () => {
       expect((fixture.nativeElement as HTMLElement).querySelector('.teams-hotkey select')).not.toBeNull();
     });
 
+    // F-285 / SF-285-03 — « Envoyer sans confirmation », éteint par défaut.
+    it('propose « Envoyer sans confirmation », éteint par défaut, et l’enregistre', () => {
+      ready('READY', 'Prêt', { ...hotkeyOff, enabled: true, workspaceId: 'w1', sendWithoutConfirm: false });
+      expect(text()).toContain('Envoyer sans confirmation');
+      expect(text()).toContain('Chaque appui attend votre validation');
+      fixture.componentInstance.save({ sendWithoutConfirm: true });
+      const req = http.expectOne('/api/runner-hosts/h1/teams-uia/hotkey');
+      expect(req.request.body).toEqual({ enabled: true, combo: 'Ctrl+Alt+T', workspaceId: 'w1',
+        sendWithoutConfirm: true });
+      req.flush({ ...hotkeyOff, enabled: true, workspaceId: 'w1', sendWithoutConfirm: true });
+      fixture.detectChanges();
+      expect(text()).toContain('Chaque appui part aussitôt');
+    });
+
     it('poste non Windows : ni lecture du réglage ni interrupteur', () => {
       ready('NOT_WINDOWS', "Ce poste n'est pas sous Windows.");
       expect((fixture.nativeElement as HTMLElement).querySelector('.teams-hotkey')).toBeNull();

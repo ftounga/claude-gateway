@@ -307,3 +307,9 @@ kbd {
     display: none;
   }
 }
+
+// F-285 / SF-285-03 — la carte du raccourci en attente : la mention se lit dans l'accent de la peau.
+.tp__pending {
+  color: var(--tp-accent, inherit);
+  font-weight: 600;
+}

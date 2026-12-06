@@ -2853,6 +2853,24 @@ describe('AtelierTerminalComponent', () => {
       expect(removed.length).toBe(1);
     });
 
+    // F-285 / SF-285-03 — les cartes du raccourci en attente, au-dessus de la saisie.
+    it('rend les cartes du raccourci en attente et émet Valider / Écarter', () => {
+      const card = { id: 'p1', title: 'Naïma Kherbouche', newCount: 1, totalCount: 1, block: 'b', deposits: [],
+        imageNotice: null, messages: [{ id: 'm1', author: 'Naïma Kherbouche', mine: false, timestamp: null,
+          timestampIso: null, time: '02/12 10:39', text: 'Le lot 4', links: [], hasImage: false, fresh: true }],
+        usualSubject: null, includeAll: false };
+      component.teamsPending = [card];
+      fixture.detectChanges();
+      const pending = fixture.nativeElement.querySelector('.terminal-teams-pending') as HTMLElement;
+      expect(pending.textContent).toContain('en attente de validation');
+      const events: string[] = [];
+      component.teamsPendingValidate.subscribe((id) => events.push(`ok:${id}`));
+      component.teamsPendingDismiss.subscribe((id) => events.push(`ko:${id}`));
+      (pending.querySelector('.tp__add') as HTMLButtonElement).click();
+      (pending.querySelector('.tp__cancel') as HTMLButtonElement).click();
+      expect(events).toEqual(['ok:p1', 'ko:p1']);
+    });
+
     it('rend une barre de progression annulable pendant un dépôt', () => {
       component.depositing = true;
       component.depositProgress = 40;

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-285 / SF-285-03 - LE RACCOURCI TEAMS ATTEND UNE VALIDATION.
+
+      Reglage par poste « Envoyer sans confirmation » : eteint par defaut (l'appui depose une carte en attente
+      de validation) ; allume, l'appui envoie directement comme F-283. Rollback : la colonne se retire.
+    -->
+
+    <changeSet id="285-03-teams-uia-hotkey-confirm" author="claude-gateway">
+        <addColumn tableName="teams_uia_hotkeys">
+            <column name="send_without_confirm" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="teams_uia_hotkeys" columnName="send_without_confirm"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

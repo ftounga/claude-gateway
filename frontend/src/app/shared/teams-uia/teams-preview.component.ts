@@ -38,8 +38,10 @@ export interface TeamsCaptureRef {
   selector: 'app-teams-preview',
   imports: [MatButtonModule, MatIconModule, TeamsBubblesComponent],
   template: `
-    <section #root class="tp" [class.tp--loading]="loading()" role="dialog" aria-modal="false"
-             [attr.aria-label]="loading() ? 'Lecture de la conversation Teams' : 'Aperçu de la conversation Teams'"
+    <section #root class="tp" [class.tp--loading]="loading()" [class.tp--pending]="pending()" role="dialog"
+             aria-modal="false"
+             [attr.aria-label]="loading() ? 'Lecture de la conversation Teams'
+               : pending() ? 'Messages Teams du raccourci, en attente de validation' : 'Aperçu de la conversation Teams'"
              [attr.aria-busy]="loading()" tabindex="-1" (keydown)="onKeydown($event)">
       @if (loading()) {
         <header class="tp__head">
@@ -61,7 +63,8 @@ export interface TeamsCaptureRef {
           <span class="tp__avatar" aria-hidden="true">{{ initials() }}</span>
           <div class="tp__titles">
             <span class="tp__title" [title]="p.title">{{ p.title }}</span>
-            <span class="tp__target">→ {{ subjectName() || 'ce sujet' }}</span>
+            <span class="tp__target">→ {{ subjectName() || 'ce sujet' }}@if (pending()) {
+              <span class="tp__pending"> · Raccourci, en attente de validation</span>}</span>
           </div>
           @if (p.newCount > 0) {
             <span class="tp__badge">{{ p.newCount }} {{ p.includeAll ? (p.newCount > 1 ? 'messages' : 'message')
@@ -106,18 +109,18 @@ export interface TeamsCaptureRef {
           <p class="tp__notice">{{ p.imageNotice }}</p>
         }
         <footer class="tp__actions">
-          @if (!p.includeAll && p.totalCount > p.newCount) {
+          @if (!pending() && !p.includeAll && p.totalCount > p.newCount) {
             <button mat-button type="button" class="tp__all" [disabled]="busy()" (click)="includeAll.emit()">
               Tout inclure ({{ p.totalCount }})
             </button>
           }
           <span class="tp__spacer"></span>
           <button mat-button type="button" class="tp__cancel" (click)="cancel.emit()">
-            Annuler <kbd>Échap</kbd>
+            {{ pending() ? 'Écarter' : 'Annuler' }} <kbd>Échap</kbd>
           </button>
           <button #addButton mat-flat-button type="button" class="tp__add" [disabled]="p.newCount === 0 || busy()"
                   (click)="add.emit()">
-            Ajouter <kbd>Entrée</kbd>
+            {{ pending() ? 'Valider' : 'Ajouter' }} <kbd>Entrée</kbd>
           </button>
         </footer>
       }
@@ -138,6 +141,11 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   readonly subjectName = input<string | null>(null);
   /** Le sujet, pour la vignette de la capture (contenu du dépôt, F-228). */
   readonly workspaceId = input<string | null>(null);
+  /**
+   * F-285 / SF-285-03 — une carte du raccourci **en attente de validation** : « Valider » (Entrée) envoie,
+   * « Écarter » (Échap) annule ; elle ne prend pas le focus d'elle-même (elle peut arriver pendant la saisie).
+   */
+  readonly pending = input(false);
 
   readonly add = output<void>();
   readonly cancel = output<void>();
@@ -179,7 +187,7 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   /** Le bouton « Ajouter » prend le focus quand l'aperçu arrive : Entrée ajoute, Échap annule. */
   ngAfterViewChecked(): void {
     const p = this.preview();
-    if (this.loading() || !p || this.focusedFor === p.id) {
+    if (this.loading() || !p || this.focusedFor === p.id || this.pending()) {
       return;
     }
     this.focusedFor = p.id;
