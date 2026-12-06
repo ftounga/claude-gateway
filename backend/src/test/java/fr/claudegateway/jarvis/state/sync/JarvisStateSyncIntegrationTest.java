@@ -69,7 +69,7 @@ import fr.claudegateway.user.UserRole;
  * filtrés, idempotent, 0 € et aucun constat), captures déjà déposées (poste éteint ⇒ attente ; priorité basse, date du
  * dépôt), relevé du jour, cession aux tours, annulation, chaîne non dédoublée, isolation et API.
  */
-@SpringBootTest(properties = "app.jobs.enabled=false")
+@SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class JarvisStateSyncIntegrationTest {
