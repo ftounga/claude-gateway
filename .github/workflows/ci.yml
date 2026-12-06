@@ -64,7 +64,7 @@ jobs:
           esac
           echo "$fichiers"
           if echo "$fichiers" | grep -q '^\.github/workflows/ci\.yml$'; then
-            tout >> "$GITHUB_OUTPUT"; echo "ci.yml modifié : tout est joué."; exit 0
+            tout "ci.yml modifié"
           fi
           a() { echo "$fichiers" | grep -Eq "$1" && echo true || echo false; }
           {
