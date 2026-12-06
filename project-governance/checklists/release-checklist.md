@@ -8,9 +8,10 @@ Tous les items doivent être verts.
 ## Validation technique
 
 - [ ] La review est approuvée
-- [ ] La suite complète est verte — **résultat de la review cité**, non rejoué, si aucun commit
-      n'a été ajouté et la branche n'a pas été rebasée depuis (voir `playbooks/testing-strategy.md`
-      § « Quand jouer la suite complète »). Sinon : rejouer.
+- [ ] La suite complète est verte = le check **« CI ok »** de la PR est vert (CI GitHub, F-286) —
+      jamais rejouée en local. Merge par `gh pr merge <n> --squash --auto --delete-branch` puis
+      `gh pr checks <n> --watch --fail-fast` au premier plan ; vérifier `MERGED` (protection de `main` :
+      un merge sans « CI ok » vert est refusé).
 - [ ] Aucun conflit de merge avec `main`
 - [ ] La branche est à jour avec `main` (rebase ou merge récent)
 
@@ -62,7 +63,7 @@ Tous les items doivent être verts.
 
 ## Post-merge
 
-- [ ] Vérifier que la CI post-merge est verte sur `main`
+- [ ] Vérifier que la CI post-merge est verte sur `main` (`gh run list --branch main --workflow CI --limit 1`)
 - [ ] Identifier si la subfeature suivante est débloquée
 - [ ] Mettre à jour le statut de la feature parente si toutes ses subfeatures sont Done
 - [ ] Communiquer le merge aux parties prenantes si la feature parente est complète

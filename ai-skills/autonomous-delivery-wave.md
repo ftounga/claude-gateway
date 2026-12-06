@@ -33,7 +33,7 @@ Chapeaute `feature-autonome.md` (autonomie intra-feature) et `parallel-frontback
 |---|---|
 | **Gate produit réversible** (cohérence écran, nouvelle table simple, choix UX) | **Décider par défaut + tracer l'arbitrage.** Pas de pause. |
 | **HALT dur 🔴** | Irréversible / sécurité critique / coûteux non réversible / **dérive hors périmètre V1** → STOP + question, parker, continuer. |
-| **Autorité de merge** | Auto-merge `gh pr merge --squash --delete-branch` dès checklists vertes. |
+| **Autorité de merge** | Auto-merge `gh pr merge --squash --auto --delete-branch` dès checklists vertes ; la PR part quand « CI ok » est vert (protection de `main`). |
 | **File** | Features V1 « À faire » de `PRODUCT_SPEC.md`, ordre dépendances → valeur → effort. |
 | **Budget** | Plafond token DUR passé en `args.budget` / directive `+NM` (le Workflow throw au plafond). |
 
@@ -71,7 +71,7 @@ Construire la file des N features V1 « À faire » (jamais V2, jamais hors-scop
 | 🔴 rouge | Irréversible / sécurité / coûteux non réversible / OPEN_QUESTION structurante / **hors périmètre V1** | HALT : parker + documenter la question. |
 
 ### Phase 3 — Boucle de livraison (le Workflow)
-Par feature : cadrage → mini-spec(s) SF (`docs/features/F-XX/`) → readiness checklist → dev (back+front // si contrat API figé, **worktrees isolés**, UUID Liquibase + n° migration pré-assignés) → compile+tests verts → review checklist → release checklist → `gh pr create` → `gh pr merge --squash --delete-branch` (**backend avant frontend**) → fix main-red dans le même flow (2 tentatives/30 min sinon revert + parker).
+Par feature : cadrage → mini-spec(s) SF (`docs/features/F-XX/`) → readiness checklist → dev (back+front // si contrat API figé, **worktrees isolés**, UUID Liquibase + n° migration pré-assignés) → compile + tests ciblés verts → CI de la PR verte (« CI ok ») → review checklist → release checklist → `gh pr create` → `gh pr merge --squash --auto --delete-branch` (**backend avant frontend**) → fix main-red dans le même flow (2 tentatives/30 min sinon revert + parker).
 
 **Règles dures gateway** : isolation `user_id` sur tout accès données ; **provider via interface `AIProvider`** jamais Anthropic direct ; clé (plateforme/BYOK) jamais exposée ni loggée ; secrets hors du code ; Liquibase uniquement (pas de DDL manuel).
 
@@ -94,7 +94,7 @@ Features livrées (PR + CI verts) ; liste des ARBITRAGES (quoi/pourquoi/alternat
 ---
 
 ## Concurrence
-`CONCURRENCY` (défaut 6) borné par le **rate-limit Anthropic** (TPM/RPM du tier). **Le CPU est borné à part** : toute commande lourde passe par `scripts/build-slot.sh` (2 créneaux par poste, règle V3 de `testing-strategy.md`) — au-delà, les agents attendent leur tour au lieu de doubler la durée de la suite pour tous.
+`CONCURRENCY` (défaut 6) borné par le **rate-limit Anthropic** (TPM/RPM du tier). **Le CPU est borné à part** : la suite complète tourne sur la CI GitHub (F-286), jamais sur le poste ; les commandes lourdes locales restantes passent par `scripts/build-slot.sh` (2 créneaux par poste) — au-delà, les agents attendent leur tour.
 
 ## Anti-patterns interdits
 | ❌ | ✅ |
@@ -129,7 +129,7 @@ Ces règles viennent d'échecs réels. Sans elles, la vague les reproduit.
 | Règle | Pourquoi |
 |---|---|
 | **Lancer Maven au PREMIER PLAN**, jamais en tâche de fond, et **merger avant de rendre la main**. | En tâche de fond les agents calent : ils rendent « terminé » sur un build jamais relevé. Vérifier `origin/main` avant de croire un agent qui se dit terminé ; `TaskStop` avant toute relance, sinon doublon et collision de branches. |
-| **Vitesse (V1→V8 de `project-governance/playbooks/testing-strategy.md`)** : tests ciblés pendant le dev, **suite complète UNE fois** à la review, commandes lourdes via `scripts/build-slot.sh`, worktree supprimé après merge. | 939 classes de test backend : ~18 min par suite seule, ~30 min à plusieurs. Rejouée à chaque étape, elle a fait durer des features 1 à 3 jours (2026-11). |
+| **Vitesse (V1→V9 de `project-governance/playbooks/testing-strategy.md`, F-286)** : en local **tests ciblés seulement** ; **la suite complète = la CI GitHub de la PR** (check « CI ok », jamais sur le poste) ; merge par `gh pr merge --squash --auto --delete-branch` puis `gh pr checks --watch` et vérifier `MERGED` ; commandes lourdes restantes via `scripts/build-slot.sh` ; worktree supprimé après merge. | Suites complètes locales à 2-3 agents : arrêts forcés par manque de mémoire du poste (OOM killer, nov. 2026). La CI est gratuite (dépôt public) et protège `main`. |
 | **Garde anti-calage** : l'orchestrateur surveille chaque agent (aucun fichier écrit en 30 min = calé) et reprend la main. | Un agent a attendu 11 h une notification qui ne venait pas (2026-11-04). |
 | **`git add` CIBLÉ**, jamais `git add -A`. | Plusieurs sessions partagent le même checkout : un `add -A` emporte le travail en cours d'une autre session dans ton commit. |
 | **Ne jamais rédiger de rapport de retour** (`SendFeedback`) — et l'interdire explicitement aux sous-agents. | Décision PO. |

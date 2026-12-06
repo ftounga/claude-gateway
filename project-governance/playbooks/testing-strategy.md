@@ -173,6 +173,9 @@ Ce plan est validé avant le démarrage du dev et reviewé dans la PR.
 
 ## Quand jouer la suite complète (2026-09-10)
 
+> **Remplacé le 2026-12-06 par F-286** (section « La suite complète tourne sur GitHub » plus bas) : la suite
+> complète ne se joue plus sur le poste, c'est la CI de la PR.
+
 **Mesure qui motive cette règle** : la suite backend compte **1 844 tests** et dure environ
 **3 minutes**, le frontend 1 064 tests pour 50 secondes. Rejouée à chaque étape d'une subfeature —
 pendant le développement, avant la review, avant la release —, elle devenait le **premier poste de
@@ -194,6 +197,8 @@ plan de test de la mini-spec reste écrit avant le développement.
 
 ## Vitesse de livraison — règles opposables (2026-11-07)
 
+> **V1, V2 et V3 sont remplacées le 2026-12-06 par F-286** (section suivante). V4 à V9 restent en vigueur.
+
 **Mesure qui motive cette mise à jour** : la suite a grossi — **939 classes de test backend** (131 au
 1er septembre), **420 specs** frontend. La suite backend complète dure **~18 min** seule et **28 à 31 min**
 quand plusieurs agents la jouent en même temps sur le poste. La règle du 2026-09-10 ci-dessus existait,
@@ -212,3 +217,22 @@ mais le script des vagues ordonnait la suite complète à chaque subfeature : de
 | V8 | **Bancs Jarvis : inchangés** | 2 passages verts avant merge + 1 tour en prod, dès qu'un prompt ou un modèle Jarvis change (décision PO, ne pas alléger). Rien quand aucun prompt ne bouge. |
 | V9 | **Banc à vraie voix avant toute mise en ligne de Jarvis** (F-256, décision PO du 2026-11-11) | Dès qu'une PR touche l'écoute, la voix, le cerveau rapide ou l'affichage de `/jarvis` : `frontend/scripts/banc-jarvis-voix/lancer.sh --build`, au **premier plan**, **seul** sur le poste (latences mesurées : pas de suite Maven en parallèle) et **une session de transcription à la fois** (compte ElevenLabs partagé avec la prod). ≈ 15 min, ≈ 0,5 € par passage. |
 
+## La suite complète tourne sur GitHub, pas sur le poste (F-286, 2026-12-06)
+
+**Mesure qui motive cette mise à jour** : depuis fin octobre, le poste de développement (15 Go, 4 cœurs)
+subit des **arrêts forcés par manque de mémoire** (OOM killer : Chrome, Teams, JVM de test de 3 à 5 Go),
+pires en novembre. Cause n° 1 : chaque subfeature rejouait localement **toute** la suite (~1 019 classes
+de test backend, 302 `@SpringBootTest`), souvent à deux ou trois agents en parallèle. Le dépôt est
+public : les minutes GitHub Actions sont gratuites. **Ces règles remplacent V1, V2 et V3 ci-dessus** ;
+le parallélisme des agents, lui, n'est **pas** bridé.
+
+| # | Règle | Comment |
+|---|---|---|
+| V1 | **En local : compilation + tests CIBLÉS seulement** — le code touché et ses voisins directs (classes qui l'appellent, tests du même paquet) | `./mvnw -q test -Dtest='Classe1Test,Classe2*Test' -Dsurefire.failIfNoSpecifiedTests=false` ; `npx ng test --watch=false --include=src/app/<zone>`. **Jamais la suite complète en local.** |
+| V2 | **La suite complète = la CI de la PR** (`.github/workflows/ci.yml`, check exigé **« CI ok »**) | Elle part seule à chaque push sur la PR (backend `verify` + contrats, runner, frontend tests + build) et annule l'exécution précédente. Rouge → lire le journal / l'artefact `rapports-*`, corriger, rejouer **en local les classes rouges seulement**, pousser. |
+| V2 bis | **Merge seulement sur checks verts** | `gh pr merge <n> --squash --auto --delete-branch` (la PR part toute seule au vert), puis attendre au premier plan : `gh pr checks <n> --watch --fail-fast` (relancer s'il rend la main sur délai d'outil) et **vérifier `MERGED`** avant de rendre la main. Protection de `main` : « CI ok » exigé — un merge sans vert est refusé. |
+| V3 | **Commande lourde locale restante → `scripts/build-slot.sh`** | Build de paquet, banc, mesure ponctuelle : `scripts/build-slot.sh <commande>`. Plus de suite complète locale à y faire passer. |
+
+Ce qui ne change pas : V4 (premier plan), V5 (garde anti-calage), V6 (worktree supprimé), V7, V8, V9.
+Rebase / mise à jour sur `origin/main` avant le merge (`gh pr update-branch <n>` ou merge de
+`origin/main` dans la branche : **pas** de `push --force`) — la CI rejoue alors sur le code fusionné.

@@ -93,8 +93,9 @@ DÉCISION : [PASS → transmis au review-agent | FAIL → retour au dev]
 
 ## Ce que le QA agent doit faire
 
-> **Vitesse de livraison (opposable)** : règles V1→V8 de `project-governance/playbooks/testing-strategy.md` —
-> tests ciblés pendant le dev, suite complète **une seule fois** à la review, commandes lourdes via
+> **Vitesse de livraison (opposable)** : règles de `project-governance/playbooks/testing-strategy.md` (F-286) —
+> en local **tests ciblés seulement** (code touché + voisins directs), **suite complète = la CI de la PR**
+> (check « CI ok », jamais sur le poste), merge seulement au vert, commandes lourdes restantes via
 > `scripts/build-slot.sh`, toujours au premier plan.
 
 1. **Lire la mini-spec avant de lire le code** — pour comprendre l'intention avant de juger l'implémentation
