@@ -1,11 +1,13 @@
 package fr.claudegateway.teamsuia;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +49,7 @@ class TeamsUiaHotkeyApiIntegrationTest {
     @Autowired private WorkspaceRepository workspaceRepository;
     @Autowired private RunnerTokenService tokenService;
     @Autowired private JwtService jwtService;
+    @Autowired private TeamsUiaCollectionRepository collectionRepository;
 
     private String adaToken;
     private RunnerHost host;
@@ -54,6 +57,8 @@ class TeamsUiaHotkeyApiIntegrationTest {
     private Workspace elsewhere;
     private String runnerToken;
     private String bobToken;
+    private String otherRunnerToken;
+    private UUID adaId;
 
     @BeforeEach
     void setUp() {
@@ -71,6 +76,64 @@ class TeamsUiaHotkeyApiIntegrationTest {
                 .projectPath("x").executionTarget(WorkspaceExecutionTarget.RUNNER).build());
         runnerToken = tokenService.issue(ada.getId(), host.getId(), "poste-edenred").clearToken();
         bobToken = jwtService.generateToken(seedUser("bob-" + UUID.randomUUID() + "@example.com"));
+        otherRunnerToken = tokenService.issue(ada.getId(), other.getId(), "poste-autre").clearToken();
+        adaId = ada.getId();
+    }
+
+    // ------------------------------------------------------------------ F-285 / SF-285-03
+
+    private TeamsUiaCollection seedCard(String status) {
+        return collectionRepository.save(TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(adaId)
+                .workspaceId(subject.getId()).conversationKey("naima").title("Naïma Kherbouche")
+                .origin(TeamsUiaCollection.ORIGIN_HOTKEY).status(status).includeAll(false).newCount(1).totalCount(1)
+                .messagesJson("[{\"id\":\"m1\",\"author\":\"Naïma Kherbouche\",\"mine\":false,"
+                        + "\"text\":\"Le lot 4\",\"links\":[],\"hasImage\":false,\"fresh\":true}]")
+                .block("Conversation Teams « Naïma Kherbouche » — 1 nouveau message").depositsJson("[]")
+                .createdAt(OffsetDateTime.now()).build());
+    }
+
+    @Test
+    void laCarteEnAttenteSeListeSEcarteEtResteCloisonnee() throws Exception {
+        TeamsUiaCollection card = seedCard(TeamsUiaCollection.STATUS_PENDING);
+        String pending = "/api/workspaces/" + subject.getId() + "/teams-uia/pending";
+        mockMvc.perform(as(get(pending), adaToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(card.getId().toString()))
+                .andExpect(jsonPath("$[0].status").value("PENDING"))
+                .andExpect(jsonPath("$[0].messages[0].author").value("Naïma Kherbouche"));
+        // Un autre compte ne voit, ne valide ni n'écarte rien.
+        mockMvc.perform(as(get(pending), bobToken)).andExpect(status().isNotFound());
+        String validate = "/api/workspaces/" + subject.getId() + "/teams-uia/collections/" + card.getId() + "/validate";
+        mockMvc.perform(as(post(validate), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(delete("/api/workspaces/" + subject.getId() + "/teams-uia/collections/" + card.getId()),
+                bobToken)).andExpect(status().isNotFound());
+        // Un autre poste du même compte ne valide pas une carte d'un sujet qui n'est pas le sien.
+        mockMvc.perform(post("/api/runner/teams-uia/collections/" + card.getId() + "/validate").contextPath("/api")
+                .header(TOKEN_HEADER, otherRunnerToken)).andExpect(status().isNotFound());
+
+        // Écarter : rien de consommé, la carte quitte la liste.
+        mockMvc.perform(as(delete("/api/workspaces/" + subject.getId() + "/teams-uia/collections/" + card.getId()),
+                adaToken)).andExpect(status().isNoContent());
+        mockMvc.perform(as(get(pending), adaToken)).andExpect(jsonPath("$.length()").value(0));
+        // Une carte écartée ne se valide plus (ni depuis l'écran, ni depuis le poste).
+        mockMvc.perform(as(post(validate), adaToken)).andExpect(status().isConflict());
+        mockMvc.perform(runner(post("/api/runner/teams-uia/collections/" + card.getId() + "/validate")))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.sent").value(false));
+    }
+
+    @Test
+    void envoyerSansConfirmationSeRegleEtEstEteintParDefaut() throws Exception {
+        mockMvc.perform(as(get(url()), adaToken)).andExpect(jsonPath("$.sendWithoutConfirm").value(false));
+        mockMvc.perform(as(put(url()), adaToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"combo\":\"Ctrl+Alt+T\",\"workspaceId\":\"" + subject.getId()
+                                + "\",\"sendWithoutConfirm\":true}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sendWithoutConfirm").value(true));
+        // Un ancien écran (sans le champ) ne l'éteint pas.
+        mockMvc.perform(as(put(url()), adaToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"enabled\":true,\"combo\":\"Ctrl+Alt+T\",\"workspaceId\":\"" + subject.getId() + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.sendWithoutConfirm").value(true));
     }
 
     @Test

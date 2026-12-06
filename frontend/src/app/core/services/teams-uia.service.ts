@@ -87,6 +87,14 @@ export interface TeamsHotkeySettings {
   subjects: { id: string; name: string }[];
   supported: boolean;
   notice: string | null;
+  /** F-285 / SF-285-03 : allumé, l'appui envoie directement ; éteint (défaut), il dépose une carte à valider. */
+  sendWithoutConfirm?: boolean;
+}
+
+/** Réponse à la validation d'une carte du raccourci (F-285 / SF-285-03). */
+export interface TeamsValidateResult {
+  sent: boolean;
+  message: string;
 }
 
 /** Lire la conversation Teams ouverte sur un poste, par l'accessibilité Windows (F-283). */
@@ -111,7 +119,8 @@ export class TeamsUiaService {
     return this.http.get<TeamsHotkeySettings>(`${this.base(hostId)}/hotkey`);
   }
 
-  saveHotkey(hostId: string, body: { enabled: boolean; combo: string; workspaceId: string | null }):
+  saveHotkey(hostId: string, body: { enabled: boolean; combo: string; workspaceId: string | null;
+      sendWithoutConfirm?: boolean }):
     Observable<TeamsHotkeySettings> {
     return this.http.put<TeamsHotkeySettings>(`${this.base(hostId)}/hotkey`, body);
   }
@@ -136,6 +145,18 @@ export class TeamsUiaService {
   includeAll(workspaceId: string, collectionId: string): Observable<TeamsUiaCollectResult> {
     return this.http.post<TeamsUiaCollectResult>(`/api/workspaces/${encodeURIComponent(workspaceId)}`
       + `/teams-uia/collections/${encodeURIComponent(collectionId)}/include-all`, null);
+  }
+
+  /** Les cartes du raccourci en attente de validation dans ce sujet (F-285 / SF-285-03). */
+  pending(workspaceId: string): Observable<TeamsUiaCollectResult[]> {
+    return this.http.get<TeamsUiaCollectResult[]>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/pending`);
+  }
+
+  /** Valide une carte du raccourci : le tour (ou la précision) part, carte rattachée (F-285 / SF-285-03). */
+  validate(workspaceId: string, collectionId: string): Observable<TeamsValidateResult> {
+    return this.http.post<TeamsValidateResult>(`/api/workspaces/${encodeURIComponent(workspaceId)}`
+      + `/teams-uia/collections/${encodeURIComponent(collectionId)}/validate`, null);
   }
 
   /** Annule un aperçu (F-285 / SF-285-01) : rien n'est consommé. */

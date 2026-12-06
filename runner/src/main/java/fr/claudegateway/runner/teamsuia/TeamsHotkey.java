@@ -67,6 +67,11 @@ public final class TeamsHotkey {
         return current;
     }
 
+    /** Le PowerShell Windows du poste ({@code null} hors Windows) — F-285 / SF-285-03 : la bulle « à valider ». */
+    public String powershell() {
+        return powershell;
+    }
+
     /** Ce que fait un appui (prévenir la gateway). */
     public void onPress(Runnable action) {
         this.onPress = action == null ? () -> { } : action;

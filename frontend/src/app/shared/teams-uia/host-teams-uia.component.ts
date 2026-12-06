@@ -36,6 +36,18 @@ import { TeamsHotkeySettings, TeamsUiaAvailability, TeamsUiaService, TeamsUiaTes
                           (change)="toggle($event.checked)">
           Raccourci {{ h.combo }} : envoyer la conversation Teams ouverte
         </mat-slide-toggle>
+        <!-- F-285 / SF-285-03 (D5) : par défaut, l'appui attend une validation (bulle du poste, carte du sujet). -->
+        @if (h.supported && h.enabled) {
+          <mat-slide-toggle class="teams-hotkey__direct" [checked]="!!h.sendWithoutConfirm" [disabled]="saving()"
+                            (change)="save({ sendWithoutConfirm: $event.checked })">
+            Envoyer sans confirmation
+          </mat-slide-toggle>
+          <span class="teams-hotkey__hint">
+            {{ h.sendWithoutConfirm
+              ? 'Chaque appui part aussitôt à l’agent.'
+              : 'Chaque appui attend votre validation : bulle sur ce poste, carte dans le sujet, notification.' }}
+          </span>
+        }
         @if (h.supported && h.enabled) {
           <div class="teams-hotkey__row">
             <label class="teams-hotkey__field">
@@ -92,6 +104,7 @@ import { TeamsHotkeySettings, TeamsUiaAvailability, TeamsUiaService, TeamsUiaTes
       color: var(--cg-text-secondary);
     }
     .teams-hotkey__row { display: flex; flex-wrap: wrap; gap: var(--cg-space-3); }
+    .teams-hotkey__hint { font-size: 12px; color: var(--cg-text-secondary); }
     .teams-hotkey__field { display: flex; align-items: center; gap: var(--cg-space-2); }
     .teams-hotkey__field select,
     .teams-hotkey__field input {
@@ -173,10 +186,16 @@ export class HostTeamsUiaComponent implements OnInit {
     this.save({ enabled, workspaceId });
   }
 
-  save(change: Partial<{ enabled: boolean; combo: string; workspaceId: string | null }>): void {
+  save(change: Partial<{ enabled: boolean; combo: string; workspaceId: string | null;
+      sendWithoutConfirm: boolean }>): void {
     const h = this.hotkey();
     if (!h) return;
-    const body = { enabled: h.enabled, combo: h.combo, workspaceId: h.workspaceId, ...change };
+    const body = {
+      enabled: h.enabled, combo: h.combo, workspaceId: h.workspaceId,
+      // F-285 / SF-285-03 : renvoyé tel quel s'il est connu (un ancien serveur ne le donne pas).
+      ...(h.sendWithoutConfirm !== undefined ? { sendWithoutConfirm: h.sendWithoutConfirm } : {}),
+      ...change,
+    };
     this.saving.set(true);
     this.service.saveHotkey(this.hostId(), body).subscribe({
       next: (saved) => {

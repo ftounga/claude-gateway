@@ -18,6 +18,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * (puis toutes les 10 minutes, pour rattraper un réglage changé pendant une coupure), et signaler chaque appui.
  * La gateway pousse aussi le réglage dès qu'il change ({@code uia_teams_hotkey}). Démarré une seule fois par
  * runner, quel que soit le transport.
+ *
+ * <p><b>F-285 / SF-285-03 (D5)</b> : la gateway peut répondre qu'une carte <b>attend sa validation</b>. Le runner
+ * affiche alors la bulle Windows « Valider / Plus tard » ({@link TeamsConfirmBubble}) ; Valider appelle la gateway
+ * ({@code /runner/teams-uia/collections/{id}/validate}). Plus tard : la carte attend dans le sujet.</p>
  */
 public final class TeamsHotkeyLink {
 
@@ -40,9 +44,13 @@ public final class TeamsHotkeyLink {
             return;
         }
         String base = baseUrl == null ? "" : baseUrl.strip().replaceAll("/+$", "");
+        TeamsConfirmBubble bubble = TeamsConfirmBubble.of(hotkey.powershell());
         hotkey.onPress(() -> {
-            String message = press(http.get(), base, token.get());
-            log.accept("Raccourci Teams : " + message);
+            PressReply reply = press(http.get(), base, token.get());
+            log.accept("Raccourci Teams : " + reply.message());
+            if (reply.pending() && reply.collectionId() != null) {
+                confirm(bubble, reply, () -> validate(http.get(), base, token.get(), reply.collectionId()), log);
+            }
         });
         Thread refresher = new Thread(() -> {
             while (!Thread.currentThread().isInterrupted()) {
@@ -87,9 +95,17 @@ public final class TeamsHotkeyLink {
         }
     }
 
-    static String press(HttpClient client, String base, String token) {
+    /** La réponse de la gateway à un appui (F-285 / SF-285-03 : {@code pending} = carte à valider). */
+    record PressReply(String message, boolean pending, String collectionId, String summary) {
+
+        static PressReply of(String message) {
+            return new PressReply(message, false, null, null);
+        }
+    }
+
+    static PressReply press(HttpClient client, String base, String token) {
         if (client == null || token == null || token.isBlank()) {
-            return "ce poste n'a pas de jeton : rien n'est envoyé.";
+            return PressReply.of("ce poste n'a pas de jeton : rien n'est envoyé.");
         }
         try {
             HttpResponse<String> response = client.send(HttpRequest.newBuilder(
@@ -97,9 +113,62 @@ public final class TeamsHotkeyLink {
                     .header("Accept", "application/json").header("X-Runner-Token", token)
                     .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) {
-                return "la gateway a refusé l'envoi (HTTP " + response.statusCode() + ").";
+                return PressReply.of("la gateway a refusé l'envoi (HTTP " + response.statusCode() + ").");
             }
-            return MAPPER.readTree(response.body()).path("message").asText("envoyé.");
+            return replyOf(response.body());
+        } catch (IOException e) {
+            return PressReply.of("gateway injoignable (" + e.getMessage() + ").");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return PressReply.of("interrompu.");
+        }
+    }
+
+    /** Lit la réponse d'un appui ; une gateway ancienne (sans {@code pending}) rend un simple message. */
+    static PressReply replyOf(String body) throws IOException {
+        JsonNode node = MAPPER.readTree(body == null ? "{}" : body);
+        String message = node.path("message").asText("envoyé.");
+        boolean pending = node.path("pending").asBoolean(false);
+        String id = node.path("collectionId").isTextual() ? node.path("collectionId").asText() : null;
+        String summary = node.path("summary").isTextual() ? node.path("summary").asText() : message;
+        return new PressReply(message, pending && id != null && !id.isBlank(), id, summary);
+    }
+
+    /**
+     * F-285 / SF-285-03 — la bulle « à valider » ; Valider appelle {@code validation}. Plus tard, une bulle en échec
+     * ou un poste sans PowerShell : la carte attend dans le sujet (rien n'est perdu ni envoyé seul).
+     */
+    static void confirm(TeamsConfirmBubble bubble, PressReply reply, Supplier<String> validation,
+            Consumer<String> log) {
+        TeamsConfirmBubble.Answer answer = bubble.ask(reply.summary());
+        if (answer == TeamsConfirmBubble.Answer.VALIDATE) {
+            log.accept("Raccourci Teams : " + validation.get());
+        } else if (answer == TeamsConfirmBubble.Answer.FAILED) {
+            log.accept("Raccourci Teams : bulle impossible sur ce poste — la carte attend dans le sujet.");
+        } else {
+            log.accept("Raccourci Teams : plus tard — la carte attend dans le sujet.");
+        }
+    }
+
+    /** « Valider » dans la bulle : la gateway envoie (tour ou précision), carte rattachée au message. */
+    static String validate(HttpClient client, String base, String token, String collectionId) {
+        if (client == null || token == null || token.isBlank()) {
+            return "ce poste n'a pas de jeton : rien n'est envoyé.";
+        }
+        try {
+            HttpResponse<String> response = client.send(HttpRequest.newBuilder(
+                            URI.create(base + "/runner/teams-uia/collections/"
+                                    + java.net.URLEncoder.encode(collectionId, java.nio.charset.StandardCharsets.UTF_8)
+                                    + "/validate")).timeout(Duration.ofSeconds(90))
+                    .header("Accept", "application/json").header("X-Runner-Token", token)
+                    .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
+            String message = MAPPER.readTree(response.body() == null || response.body().isBlank() ? "{}"
+                    : response.body()).path("message").asText("");
+            if (response.statusCode() != 200) {
+                return message.isBlank() ? "la gateway a refusé la validation (HTTP " + response.statusCode() + ")."
+                        : message;
+            }
+            return message.isBlank() ? "envoyé." : message;
         } catch (IOException e) {
             return "gateway injoignable (" + e.getMessage() + ").";
         } catch (InterruptedException e) {

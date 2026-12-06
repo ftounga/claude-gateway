@@ -799,6 +799,14 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * prochain envoi — bloc + marqueurs des captures (texte F-283), et `teamsCollectionId`.
    */
   readonly teamsAttached = signal<TeamsAttachment | null>(null);
+  /** F-285 / SF-285-03 — les cartes du raccourci en attente de validation dans le sujet ouvert. */
+  readonly teamsPending = signal<{ workspaceId: string; cards: TeamsUiaCollectResult[] } | null>(null);
+  /** F-285 / SF-285-03 — la carte en cours de validation (une à la fois). */
+  readonly teamsPendingBusy = signal<string | null>(null);
+  readonly teamsPendingCards = computed(() => {
+    const pending = this.teamsPending();
+    return pending && pending.workspaceId === this.activeWorkspaceId() ? pending.cards : [];
+  });
   /** F-285 / SF-285-02 — la puce Teams du composer (vue du terminal). */
   readonly teamsAttachedView = computed(() => {
     const attached = this.teamsAttached();
@@ -3829,6 +3837,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
   private loadTeamsUia(id: string): void {
     this.teamsUiaState.set(null);
     this.teamsHostName.set(null);
+    this.teamsPending.set(null);
     // F-285 / SF-285-02 : un aperçu ou une carte d'un AUTRE sujet est abandonné (rien n'est consommé ; ses captures
     // ne repartiront pas au tour suivant de cet autre sujet).
     this.dropTeamsOf((workspaceId) => workspaceId !== id);
@@ -3837,6 +3846,10 @@ export class AtelierComponent implements OnInit, OnDestroy {
         if (this.activeWorkspaceId() === id) {
           this.teamsUiaState.set(state.state);
           this.teamsHostName.set(state.hostName ?? null);
+          // F-285 / SF-285-03 : les cartes du raccourci qui attendent leur validation (ouverture depuis le push).
+          if (this.teamsUiaShown()) {
+            this.loadTeamsPending(id);
+          }
         }
       },
       error: () => this.teamsUiaState.set(null),
@@ -3875,6 +3888,66 @@ export class AtelierComponent implements OnInit, OnDestroy {
         this.notifyError(httpErrorMessage(err, "La conversation Teams n'a pas pu être lue."));
       },
     });
+  }
+
+  /** F-285 / SF-285-03 — relit les cartes du raccourci en attente de validation (silencieux en cas d'échec). */
+  private loadTeamsPending(id: string): void {
+    this.teamsUia.pending(id).subscribe({
+      next: (cards) => {
+        if (this.activeWorkspaceId() === id) {
+          this.teamsPending.set({ workspaceId: id, cards });
+        }
+      },
+      error: () => undefined,
+    });
+  }
+
+  /**
+   * F-285 / SF-285-03 (D5) — « Valider » une carte du raccourci : la gateway envoie (tour, ou précision si un tour
+   * tourne), carte rattachée au message ; l'écran se rebranche sur le tour comme pour une routine lancée.
+   */
+  onTeamsPendingValidate(collectionId: string): void {
+    const id = this.activeWorkspaceId();
+    if (!id || this.teamsPendingBusy() !== null) {
+      return;
+    }
+    this.teamsPendingBusy.set(collectionId);
+    this.teamsUia.validate(id, collectionId).subscribe({
+      next: (result) => {
+        this.teamsPendingBusy.set(null);
+        if (!result.sent) {
+          this.notifyError(result.message);
+          return;
+        }
+        this.dropPendingCard(id, collectionId);
+        if (this.activeWorkspaceId() === id && !this.submitting()) {
+          this.reattachTurn(id);
+        }
+      },
+      error: (err: unknown) => {
+        this.teamsPendingBusy.set(null);
+        // Déjà envoyée ou écartée ailleurs (bulle du poste, autre écran) : la carte quitte la liste.
+        this.dropPendingCard(id, collectionId);
+        this.notifyError(httpErrorMessage(err, "La carte Teams n'a pas pu être envoyée."));
+      },
+    });
+  }
+
+  /** F-285 / SF-285-03 — « Écarter » (Échap) une carte du raccourci : rien n'est consommé. */
+  onTeamsPendingDismiss(collectionId: string): void {
+    const id = this.activeWorkspaceId();
+    if (!id) {
+      return;
+    }
+    this.dropPendingCard(id, collectionId);
+    this.teamsUia.cancel(id, collectionId).subscribe({ error: () => undefined });
+  }
+
+  private dropPendingCard(workspaceId: string, collectionId: string): void {
+    const pending = this.teamsPending();
+    if (pending && pending.workspaceId === workspaceId) {
+      this.teamsPending.set({ workspaceId, cards: pending.cards.filter((c) => c.id !== collectionId) });
+    }
   }
 
   /** F-285 / SF-285-02 — « Ajouter » (Entrée) : la carte rejoint le message en préparation ; les captures, ses pièces. */
@@ -4089,6 +4162,10 @@ export class AtelierComponent implements OnInit, OnDestroy {
     const id = this.activeWorkspaceId();
     if (!id || !this.runnerTarget()) {
       return;
+    }
+    // F-285 / SF-285-03 : le raccourci du poste a pu déposer une carte à valider pendant que l'écran est ouvert.
+    if (this.teamsUiaShown()) {
+      this.loadTeamsPending(id);
     }
     this.teamsLinkService.getLink(id).subscribe({
       next: (link) => this.teamsLink.set(link),

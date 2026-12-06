@@ -63,6 +63,8 @@ export const ACTION_EVENTS: ReadonlySet<string> = new Set([
   'QUESTION_REMINDER',
   'PLAN_AWAITING',
   'VALIDATION_AWAITING',
+  // F-285 / SF-285-03 : la carte Teams du raccourci attend sa validation.
+  'TEAMS_AWAITING_VALIDATION',
 ]);
 
 /** Le terminal affiché, lu dans l'URL (`/atelier/{id}`), ou `null`. */

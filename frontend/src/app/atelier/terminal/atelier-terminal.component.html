@@ -1919,6 +1919,24 @@
     }
     <!-- F-285 / SF-285-02 (D1, D3) — L'APERÇU TEAMS : ce qui va partir, en bulles, avant tout envoi. Entrée ajoute,
          Échap annule (rien n'est consommé), « Tout inclure », et le garde-fou « part d'habitude dans Y ». -->
+    <!-- F-285 / SF-285-03 (D5) — LES CARTES DU RACCOURCI EN ATTENTE : rien n'est parti ; Valider (Entrée) envoie,
+         Écarter (Échap) annule. -->
+    @if (!readOnly) {
+      @for (card of teamsPending; track card.id) {
+        <app-teams-preview
+          class="terminal-teams-preview terminal-teams-pending"
+          [preview]="card"
+          [pending]="true"
+          [busy]="teamsPendingBusy === card.id"
+          [subjectName]="projectName"
+          [workspaceId]="projectId"
+          (add)="teamsPendingValidate.emit(card.id)"
+          (cancel)="teamsPendingDismiss.emit(card.id)"
+          (openSubject)="teamsOpenSubject.emit($event)"
+          (openCapture)="teamsOpenCapture.emit($event)"
+        ></app-teams-preview>
+      }
+    }
     @if (teamsPreview && !readOnly) {
       <app-teams-preview
         class="terminal-teams-preview"

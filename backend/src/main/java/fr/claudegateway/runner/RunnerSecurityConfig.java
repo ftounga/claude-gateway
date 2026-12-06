@@ -109,6 +109,8 @@ public class RunnerSecurityConfig {
                         // RunnerTeamsUiaHotkeyController, rien dans le SecurityContext, D9).
                         .requestMatchers(HttpMethod.GET, "/runner/teams-uia/hotkey").permitAll()
                         .requestMatchers(HttpMethod.POST, "/runner/teams-uia/hotkey").permitAll()
+                        // F-285 / SF-285-03 : « Valider » dans la bulle du poste — même nature, chemin exact.
+                        .requestMatchers(HttpMethod.POST, "/runner/teams-uia/collections/*/validate").permitAll()
                         // Remontée des captures de réunion (F-90 / SF-90-03) : même nature que les
                         // trois entrées ci-dessus — le jeton runner voyage dans X-Runner-Token et
                         // est vérifié PAR LE CONTRÔLEUR (RunnerTeamsMomentController), qui ne pose

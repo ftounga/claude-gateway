@@ -1,10 +1,13 @@
 package fr.claudegateway.teamsuia;
 
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
@@ -47,5 +50,33 @@ public class RunnerTeamsUiaHotkeyController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
         return ResponseEntity.ok(service.press(identity.get().userId(), identity.get().hostId()));
+    }
+
+    /**
+     * F-285 / SF-285-03 — « Valider » dans la bulle du poste : la carte doit être du compte du jeton et d'un sujet de
+     * ce poste (404 sinon) ; déjà envoyée ou écartée : 409.
+     */
+    @PostMapping("/runner/teams-uia/collections/{collectionId}/validate")
+    public ResponseEntity<?> validate(
+            @RequestHeader(value = RunnerPollController.TOKEN_HEADER, required = false) String token,
+            @PathVariable("collectionId") UUID collectionId) {
+        Optional<RunnerIdentity> identity = authenticator.authenticate(token == null ? null : token.strip());
+        if (identity.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        }
+        return ResponseEntity.ok(service.validateFromHost(identity.get().userId(), identity.get().hostId(),
+                collectionId));
+    }
+
+    @ExceptionHandler(TeamsUiaCollectionNotFoundException.class)
+    public ResponseEntity<TeamsUiaHotkeyService.PressResult> notFound(TeamsUiaCollectionNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new TeamsUiaHotkeyService.PressResult(false,
+                ex.getMessage()));
+    }
+
+    @ExceptionHandler(TeamsUiaException.class)
+    public ResponseEntity<TeamsUiaHotkeyService.PressResult> closed(TeamsUiaException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(new TeamsUiaHotkeyService.PressResult(false,
+                ex.getMessage()));
     }
 }

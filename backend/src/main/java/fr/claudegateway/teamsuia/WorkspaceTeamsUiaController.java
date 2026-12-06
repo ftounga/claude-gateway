@@ -34,6 +34,13 @@ public class WorkspaceTeamsUiaController {
     private final TeamsUiaCollectService service;
     private final CurrentUser currentUser;
     private final AtelierAccessService atelierAccess;
+    private TeamsUiaHotkeyService hotkeyService;
+
+    /** F-285 / SF-285-03 : la validation d'une carte du raccourci (même chemin que la bulle du poste). */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setHotkeyService(TeamsUiaHotkeyService hotkeyService) {
+        this.hotkeyService = hotkeyService;
+    }
 
     public WorkspaceTeamsUiaController(TeamsUiaCollectService service, CurrentUser currentUser,
             AtelierAccessService atelierAccess) {
@@ -66,6 +73,21 @@ public class WorkspaceTeamsUiaController {
             @PathVariable("collectionId") UUID collectionId) {
         atelierAccess.requireAccess();
         return service.includeAll(currentUser.requireId(), workspaceId, collectionId);
+    }
+
+    /** F-285 / SF-285-03 — les cartes du raccourci en attente de validation dans ce sujet. */
+    @GetMapping("/pending")
+    public java.util.List<TeamsUiaCollectService.CollectResult> pending(@PathVariable("workspaceId") UUID workspaceId) {
+        atelierAccess.requireAccess();
+        return service.pending(currentUser.requireId(), workspaceId);
+    }
+
+    /** F-285 / SF-285-03 — valider une carte en attente : tour (ou précision), carte rattachée au message. */
+    @PostMapping("/collections/{collectionId}/validate")
+    public TeamsUiaHotkeyService.PressResult validate(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        return hotkeyService.validate(currentUser.requireId(), workspaceId, collectionId);
     }
 
     /** Annuler l'aperçu (F-285 / SF-285-01) : rien n'est consommé. */

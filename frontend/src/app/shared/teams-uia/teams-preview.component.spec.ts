@@ -133,6 +133,25 @@ describe('TeamsPreviewComponent (F-285 / SF-285-02)', () => {
     expect(emitted).toEqual(['open:w2']);
   });
 
+  // F-285 / SF-285-03 — la carte du raccourci en attente : Valider / Écarter, sans voler le focus.
+  it('carte en attente : dit le raccourci, Valider (Entrée) et Écarter (Échap), sans prendre le focus', () => {
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    fixture.componentRef.setInput('pending', true);
+    fixture.componentRef.setInput('preview', fakePreview());
+    fixture.detectChanges();
+    expect(document.activeElement).toBe(input);
+    expect(root().textContent).toContain('Raccourci, en attente de validation');
+    expect(root().querySelector('.tp__add')?.textContent).toContain('Valider');
+    expect(root().querySelector('.tp__cancel')?.textContent).toContain('Écarter');
+    expect(root().querySelector('.tp__all')).toBeNull();
+    root().querySelector('.tp')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    root().querySelector('.tp')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(emitted).toEqual(['add', 'cancel']);
+    input.remove();
+  });
+
   it('charge la vignette de la capture jointe', () => {
     fixture.componentRef.setInput('workspaceId', 'w1');
     fixture.componentRef.setInput('preview', fakePreview({
