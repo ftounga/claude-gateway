@@ -7,7 +7,7 @@
 `F-283` — Envoyer la conversation Teams ouverte au sujet (accessibilité Windows)
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-06
