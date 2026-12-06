@@ -1,0 +1,167 @@
+package fr.claudegateway.teamsuia;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.Base64;
+import java.util.Set;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import fr.claudegateway.runner.RunnerStatusService;
+import fr.claudegateway.runner.audit.RunnerAuditService;
+import fr.claudegateway.runner.channel.RunnerCallResult;
+import fr.claudegateway.runner.channel.RunnerTarget;
+import fr.claudegateway.runner.host.RunnerHost;
+import fr.claudegateway.runner.host.RunnerHostNotFoundException;
+import fr.claudegateway.runner.host.RunnerHostService;
+import fr.claudegateway.runner.relay.RunnerCallRouter;
+
+/** F-283 / SF-283-02 — états, lecture, capture, erreurs, sans base. */
+class TeamsUiaServiceTest {
+
+    private static final String CONVERSATION = "{\"title\":\"David Martin\",\"windowTitle\":\"Conversation | David "
+            + "Martin | Microsoft Teams\",\"nodes\":1016,\"durationMs\":1900,\"messages\":[{\"id\":\"17\","
+            + "\"author\":\"David Martin\",\"mine\":false,\"timestamp\":\"mercredi 2 décembre 2026 10:39\","
+            + "\"timestampIso\":\"2026-12-02T10:39\",\"text\":\"Le ticket ER1J-588480 bloque.\","
+            + "\"links\":[\"https://x/ER1J-588483\"],\"hasImage\":true}]}";
+
+    private final UUID userId = UUID.randomUUID();
+    private final UUID hostId = UUID.randomUUID();
+    private RunnerHostService hosts;
+    private RunnerStatusService status;
+    private RunnerCallRouter router;
+    private RunnerAuditService audit;
+    private TeamsUiaService service;
+    private RunnerHost host;
+
+    @BeforeEach
+    void setUp() {
+        hosts = mock(RunnerHostService.class);
+        status = mock(RunnerStatusService.class);
+        router = mock(RunnerCallRouter.class);
+        audit = mock(RunnerAuditService.class);
+        service = new TeamsUiaService(hosts, status, router, audit, new ObjectMapper());
+        host = RunnerHost.builder().id(hostId).userId(userId).name("EDENRED").build();
+        when(hosts.requireOwned(userId, hostId)).thenReturn(host);
+    }
+
+    private void declare(boolean connected, String... caps) {
+        when(hosts.declaredCapabilities(hostId)).thenReturn(Set.of(caps));
+        when(status.statusOf(userId, host)).thenReturn(new RunnerStatusService.RunnerStatus(connected, true, null,
+                "posix", hostId, "EDENRED", "dev", false));
+    }
+
+    private void runnerAnswers(RunnerCallResult result) {
+        when(router.call(any(RunnerTarget.class), anyString(), anyString(), any(), anyLong())).thenReturn(result);
+    }
+
+    private static RunnerCallResult ok(String content) {
+        return new RunnerCallResult(true, content, false, null, 2100L, null, null, null, "", false);
+    }
+
+    private static RunnerCallResult error(String code, String message) {
+        return new RunnerCallResult(false, "", false, null, 10L, null, code, message, "", false);
+    }
+
+    @Test
+    void etatsSansAppelerLePoste() {
+        declare(true, "files", "teams-uia");
+        assertThat(service.availability(userId, hostId).state()).isEqualTo(TeamsUiaService.State.READY);
+        declare(false, "files", "teams-uia");
+        assertThat(service.availability(userId, hostId).state()).isEqualTo(TeamsUiaService.State.OFFLINE);
+        declare(true, "files", "bash");
+        assertThat(service.availability(userId, hostId).message()).contains("Mettez à jour le runner");
+        declare(true, "files", "teams-uia-off");
+        assertThat(service.availability(userId, hostId).state()).isEqualTo(TeamsUiaService.State.NOT_WINDOWS);
+        verify(router, never()).call(any(), anyString(), anyString(), any(), anyLong());
+    }
+
+    @Test
+    void lectureStructureeEtJournalisee() {
+        declare(true, "teams-uia");
+        runnerAnswers(ok(CONVERSATION));
+        TeamsUiaConversation conversation = service.read(userId, hostId, "sujet");
+
+        assertThat(conversation.title()).isEqualTo("David Martin");
+        TeamsUiaConversation.Message message = conversation.messages().get(0);
+        assertThat(message.id()).isEqualTo("17");
+        assertThat(message.mine()).isFalse();
+        assertThat(message.timestampIso()).isEqualTo("2026-12-02T10:39");
+        assertThat(message.links()).containsExactly("https://x/ER1J-588483");
+        assertThat(message.hasImage()).isTrue();
+        verify(router).call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), any(),
+                eq(TeamsUiaService.CALL_TIMEOUT_MS));
+        verify(audit).recordCall(eq(userId), any(), anyString(), eq(TeamsUiaService.READ_TOOL),
+                eq("Teams (sujet)"), any());
+    }
+
+    @Test
+    void refusDuRunnerTraduits() {
+        declare(true, "teams-uia");
+        runnerAnswers(error("teams_closed", "Teams n'est pas ouvert sur ce poste."));
+        assertThatThrownBy(() -> service.read(userId, hostId, "test"))
+                .isInstanceOf(TeamsUiaException.class)
+                .hasMessage("Teams n'est pas ouvert sur ce poste.");
+
+        runnerAnswers(error("runner_timeout", null));
+        assertThatThrownBy(() -> service.read(userId, hostId, "test")).hasMessage("Teams n'a pas répondu à temps.");
+
+        runnerAnswers(ok("pas du json"));
+        assertThatThrownBy(() -> service.read(userId, hostId, "test")).hasMessageContaining("illisible");
+    }
+
+    @Test
+    void lePosteNonPretRefuseSansAppeler() {
+        declare(true, "bash");
+        assertThatThrownBy(() -> service.read(userId, hostId, "test"))
+                .isInstanceOf(TeamsUiaException.class)
+                .satisfies(e -> assertThat(((TeamsUiaException) e).code()).isEqualTo("update_runner"));
+        verify(router, never()).call(any(), anyString(), anyString(), any(), anyLong());
+    }
+
+    @Test
+    void leTestNeRendQueLeVerdict() {
+        declare(true, "teams-uia");
+        runnerAnswers(ok(CONVERSATION));
+        TeamsUiaService.TestResult result = service.test(userId, hostId);
+        assertThat(result.readable()).isTrue();
+        assertThat(result.messageCount()).isEqualTo(1);
+        assertThat(result.message()).contains("David Martin").doesNotContain("ER1J");
+
+        runnerAnswers(error("no_conversation", "Aucune conversation ouverte dans Teams."));
+        TeamsUiaService.TestResult ko = service.test(userId, hostId);
+        assertThat(ko.readable()).isFalse();
+        assertThat(ko.code()).isEqualTo("no_conversation");
+    }
+
+    @Test
+    void capture() {
+        declare(true, "teams-uia");
+        String jpeg = Base64.getEncoder().encodeToString(new byte[] { (byte) 0xFF, (byte) 0xD8, 7 });
+        runnerAnswers(ok("{\"mime\":\"image/jpeg\",\"width\":1600,\"height\":900,\"base64\":\"" + jpeg + "\"}"));
+        TeamsUiaService.Capture capture = service.capture(userId, hostId, "sujet");
+        assertThat(capture.bytes()).hasSize(3);
+        assertThat(capture.width()).isEqualTo(1600);
+    }
+
+    @Test
+    void posteDAutrui() {
+        UUID other = UUID.randomUUID();
+        when(hosts.requireOwned(userId, other)).thenThrow(new RunnerHostNotFoundException("Poste introuvable"));
+        assertThatThrownBy(() -> service.availability(userId, other)).isInstanceOf(RunnerHostNotFoundException.class);
+        assertThatThrownBy(() -> service.test(userId, other)).isInstanceOf(RunnerHostNotFoundException.class);
+    }
+}

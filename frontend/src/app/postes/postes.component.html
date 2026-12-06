@@ -418,6 +418,8 @@
          Rien tant que le poste n'en a reçu aucune ; les commandes à approuver d'abord. -->
     @if (!isHosted(host) && host.id) {
       <app-host-commands class="poste__commands" [hostId]="host.id"></app-host-commands>
+      <!-- F-283 / SF-283-02 : « Teams lisible : oui / non » + Tester (lecture à la demande, accessibilité Windows). -->
+      <app-host-teams-uia class="poste__teams-uia" [hostId]="host.id"></app-host-teams-uia>
     }
 
     <!-- LES ONGLETS (D3) : chacun porte ce qui compte SANS L'OUVRIR. Filet orange sous l'onglet actif
