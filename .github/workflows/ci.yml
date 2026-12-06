@@ -23,8 +23,10 @@ on:
   workflow_call:
 
 concurrency:
-  # Par PR : un nouveau push annule l'exécution précédente. Sur main, rien n'est annulé.
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # Par PR : un nouveau push annule l'exécution précédente. Sur main, RIEN n'est annulé ni remplacé : un groupe
+  # par commit (F-286 / SF-286-04). Avec un groupe unique par branche, GitHub ne garde qu'UN run en attente et
+  # annule l'autre (« cancelled » vu deux fois sur main le 2026-12-06) — un commit de main resterait sans verdict.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -98,7 +100,13 @@ jobs:
       - name: Tests backend (unitaires + intégration)
         # `shell: bash` = pipefail : sans lui, le `tee` masquerait un échec de Maven (le shell par défaut est `bash -e`).
         shell: bash
-        run: cd backend && ./mvnw -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+        # F-286 / SF-286-04 — un test en échec est rejoué UNE fois : s'il passe, surefire le marque « flaky » et le
+        # build reste vert, mais l'étape « Tests instables » ci-dessous le signale (résumé + annotation). Règle V11.
+        run: cd backend && ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+
+      - name: Tests instables
+        if: always()
+        run: ./scripts/tests-instables.sh backend backend/target/surefire-reports
 
       - name: Mesure — bilan
         if: always()
@@ -137,7 +145,11 @@ jobs:
           cache: maven
 
       - name: Tests runner
-        run: cd runner && ./mvnw -B -ntp verify
+        run: cd runner && ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1
+
+      - name: Tests instables
+        if: always()
+        run: ./scripts/tests-instables.sh runner runner/target/surefire-reports
 
       - name: Rapports de tests
         if: failure()

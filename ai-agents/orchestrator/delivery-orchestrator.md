@@ -80,6 +80,11 @@ Pour déclencher le process, l'orchestrateur attend :
 
 ---
 
+> **`main` rouge = priorité absolue (V10/V11 de `testing-strategy.md`, décision PO du 2026-12-06)** : après chaque
+> merge, l'auteur attend la CI du push sur `main` ; rouge → PR de correctif immédiate avant toute autre tâche ; aucune
+> subfeature ne démarre sur un `main` rouge (vérifier `gh run list --branch main --workflow CI --limit 1`) ; un test
+> « instable » signalé par la CI se corrige comme un rouge.
+
 ## Ce que l'orchestrateur ne doit jamais faire
 
 - Produire du code

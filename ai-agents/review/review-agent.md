@@ -108,6 +108,7 @@ Action requise : [ce qui doit être corrigé]
 - Rester silencieux — toujours produire un rapport, même pour une approbation simple
 - Approuver sans avoir lu le rapport QA
 - Approuver si la CI est rouge
+- Approuver une PR alors que la CI du dernier push sur `main` est rouge (hors PR de correctif de ce rouge) — V10
 
 ---
 
