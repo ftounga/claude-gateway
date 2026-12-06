@@ -231,6 +231,10 @@ import {
 import { TerminalAction, TerminalActionBoard } from '../../core/models/terminal-actions.models';
 import { AtelierTerminalDemandeComponent } from './atelier-terminal-demande.component';
 import { TerminalActionsService } from '../../core/services/terminal-actions.service';
+import { TeamsCard, TeamsUiaCollectResult } from '../../core/services/teams-uia.service';
+import { TeamsCaptureRef, TeamsPreviewComponent } from '../../shared/teams-uia/teams-preview.component';
+import { TeamsCardComponent } from '../../shared/teams-uia/teams-card.component';
+import { TEAMS_READ_TOOL, parseTeamsBlock, withoutTeamsBlock } from '../../shared/teams-uia/teams-view';
 import {
   AtelierFileDiffView,
   DiffLine,
@@ -308,6 +312,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
 @Component({
   selector: 'app-atelier-terminal',
   imports: [
+    TeamsPreviewComponent, TeamsCardComponent,
     FormsModule, ForgeBreadcrumbComponent, LiveBadgeComponent, MarkdownPipe, MatButtonModule,
     TeamsLinkBadgeComponent, NgTemplateOutlet, TerminalEmailComponent, PageBlockComponent, PagePanelComponent,
     TerminalActionsPanelComponent, TerminalAttentesBandComponent, TerminalMorningBandComponent, TerminalFilComponent,
@@ -745,8 +750,30 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   /** Le texte de la bulle : le message, ou — après une marque de résolution — le brouillon parti avec elle. */
   questionText(message: AtelierThreadItem): string {
     const resolution = this.resolutionOf(message);
-    return resolution ? resolution.rest : message.content;
+    const text = resolution ? resolution.rest : message.content;
+    // F-285 / SF-285-02 (D4) : la carte Teams remplace le bloc texte à l'écran ; l'agent a reçu le texte entier.
+    return message.teams ? withoutTeamsBlock(text, message.teams) : text;
   }
+
+  /**
+   * F-285 / SF-285-02 (D6) — la carte d'une lecture de Teams par l'agent (outil `teams_conversation_ouverte`), relue
+   * depuis le texte que l'agent a reçu ; `null` si ce n'est pas cet outil ou si le texte n'a pas la forme du bloc.
+   */
+  teamsReadCard(block: AtelierTerminalBlock): TeamsCard | null {
+    if (block.tool !== TEAMS_READ_TOOL || block.error || !block.output) {
+      return null;
+    }
+    const cached = this.teamsReadCards.get(block.output);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const card = parseTeamsBlock(block.output);
+    this.teamsReadCards.set(block.output, card);
+    return card;
+  }
+
+  /** Les cartes déjà relues, par texte (le gabarit les redemande à chaque détection de changements). */
+  private readonly teamsReadCards = new Map<string, TeamsCard | null>();
 
   /** L'identité du dernier tour : un nouveau tour rouvre le panneau des suites. */
   lastTurnId(): string | null {
@@ -2077,6 +2104,20 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
    * {@link filesCaret}, le parent y insérera le bloc et les marqueurs des captures.
    */
   @Output() teamsUiaRead = new EventEmitter<void>();
+  /** F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). */
+  @Input() teamsPreview: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null } | null = null;
+  /** F-285 / SF-285-02 — « Tout inclure » en cours. */
+  @Input() teamsPreviewBusy = false;
+  /** F-285 / SF-285-02 — le poste lu (« Lecture de Teams sur … »). */
+  @Input() teamsHostName: string | null = null;
+  /** F-285 / SF-285-02 — la carte Teams ajoutée au message en préparation (puce du composer). */
+  @Input() teamsAttached: { title: string; count: number } | null = null;
+  @Output() teamsPreviewAdd = new EventEmitter<void>();
+  @Output() teamsPreviewCancel = new EventEmitter<void>();
+  @Output() teamsPreviewIncludeAll = new EventEmitter<void>();
+  @Output() teamsOpenSubject = new EventEmitter<string>();
+  @Output() teamsOpenCapture = new EventEmitter<TeamsCaptureRef>();
+  @Output() teamsAttachedRemove = new EventEmitter<void>();
   /**
    * F-169 / SF-169-01 — Retrait d'une pièce jointe avant l'envoi (croix de la puce). On émet l'`id`
    * de la notice ; le parent retire la référence de son état front (aucun endpoint backend de
@@ -3593,7 +3634,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     if (this.liveLimitReached) {
       return;
     }
-    if (this.draft.trim().length === 0) {
+    // F-285 / SF-285-02 : une carte Teams ajoutée suffit à faire un envoi.
+    if (this.draft.trim().length === 0 && !this.teamsAttached) {
       return;
     }
     // Pendant un tour, envoyer PRÉCISE (F-84 / SF-84-06) — le parent en décide. Sans précision

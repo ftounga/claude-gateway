@@ -872,7 +872,13 @@
                 }
               }
             </span>
-            <span class="terminal-request">{{ questionText(message) }}</span>
+            @if (questionText(message); as text) {
+              <span class="terminal-request">{{ text }}</span>
+            }
+            <!-- F-285 / SF-285-02 (D4) — LA CARTE TEAMS du message, à la place du bloc texte (rendu seul). -->
+            @if (message.teams) {
+              <app-teams-card class="terminal-teams-card" [card]="message.teams"></app-teams-card>
+            }
             <!-- LES PIÈCES JOINTES DANS LA BULLE (F-169 / SF-169-03) : nom court + taille, DANS la
                  scrollback → elles défilent avec le fil. En lecture (pas de croix) : ces puces
                  rappellent ce qui est parti, le composer (SF-169-01) gère ce qui va partir. -->
@@ -968,7 +974,15 @@
                   }
                 </div>
               }
-              @if (block.hasOutput && block.output.length > 0) {
+              <!-- F-285 / SF-285-02 (D6) — CE QUE L'AGENT A LU DANS TEAMS, en carte (lecture seule) ; le texte reçu
+                   reste dépliable. -->
+              @if (teamsReadCard(block); as tcard) {
+                <app-teams-card class="terminal-teams-card" [card]="tcard"></app-teams-card>
+                <button mat-button type="button" class="terminal-toggle" (click)="toggleBlock(block)">
+                  {{ block.expanded ? 'Masquer le texte reçu par l\'agent' : 'Voir le texte reçu par l\'agent' }}
+                </button>
+              }
+              @if (block.hasOutput && block.output.length > 0 && (!teamsReadCard(block) || block.expanded)) {
                 <pre class="terminal-output">{{ visibleOutput(block) }}</pre>
                 @if (hiddenLineCount(block) > 0) {
                   <button mat-button type="button" class="terminal-toggle" (click)="toggleBlock(block)">
@@ -1296,7 +1310,13 @@
               }
             </div>
           }
-          @if (block.hasOutput && block.output.length > 0) {
+          @if (teamsReadCard(block); as tcard) {
+            <app-teams-card class="terminal-teams-card" [card]="tcard"></app-teams-card>
+            <button mat-button type="button" class="terminal-toggle" (click)="toggleBlock(block)">
+              {{ block.expanded ? 'Masquer le texte reçu par l\'agent' : 'Voir le texte reçu par l\'agent' }}
+            </button>
+          }
+          @if (block.hasOutput && block.output.length > 0 && (!teamsReadCard(block) || block.expanded)) {
             <pre class="terminal-output">{{ visibleOutput(block) }}</pre>
             @if (hiddenLineCount(block) > 0) {
               <button mat-button type="button" class="terminal-toggle" (click)="toggleBlock(block)">
@@ -1897,6 +1917,24 @@
     @if (plume(); as plumeView) {
       <app-terminal-plume [view]="plumeView" (restore)="restorePlume()" (dismiss)="closePlume()"></app-terminal-plume>
     }
+    <!-- F-285 / SF-285-02 (D1, D3) — L'APERÇU TEAMS : ce qui va partir, en bulles, avant tout envoi. Entrée ajoute,
+         Échap annule (rien n'est consommé), « Tout inclure », et le garde-fou « part d'habitude dans Y ». -->
+    @if (teamsPreview && !readOnly) {
+      <app-teams-preview
+        class="terminal-teams-preview"
+        [preview]="teamsPreview.result"
+        [loading]="teamsPreview.loading"
+        [busy]="teamsPreviewBusy"
+        [hostName]="teamsHostName"
+        [subjectName]="projectName"
+        [workspaceId]="projectId"
+        (add)="teamsPreviewAdd.emit()"
+        (cancel)="teamsPreviewCancel.emit()"
+        (includeAll)="teamsPreviewIncludeAll.emit()"
+        (openSubject)="teamsOpenSubject.emit($event)"
+        (openCapture)="teamsOpenCapture.emit($event)"
+      ></app-teams-preview>
+    }
     <form
       class="terminal-input"
       [class.terminal-input--plume]="multilineDraft()"
@@ -1905,6 +1943,19 @@
       (ngSubmit)="submit()"
     >
       <span class="terminal-dollar" aria-hidden="true">$</span>
+      <!-- F-285 / SF-285-02 — LA CARTE TEAMS AJOUTÉE : elle part avec le prochain envoi ; la croix la retire (rien
+           n'est consommé). -->
+      @if (teamsAttached && !readOnly) {
+        <div class="terminal-attachments terminal-teams-attached" role="group" aria-label="Conversation Teams jointe au message">
+          <span class="terminal-attachment terminal-teams-chip">
+            <mat-icon class="terminal-attachment__icon" aria-hidden="true">forum</mat-icon>
+            <span class="terminal-attachment__name" [title]="teamsAttached.title">Teams · {{ teamsAttached.title }}</span>
+            <span class="terminal-attachment__size">{{ teamsAttached.count }} {{ teamsAttached.count > 1 ? 'messages' : 'message' }}</span>
+            <button type="button" class="terminal-attachment__remove" (click)="teamsAttachedRemove.emit()"
+                    [attr.aria-label]="'Retirer la conversation Teams ' + teamsAttached.title">×</button>
+          </span>
+        </div>
+      }
       <!-- F-169 / SF-169-01 — PIÈCES JOINTES AU MESSAGE. Les fichiers déposés (glisser / coller /
            trombone) deviennent des PUCES compactes DANS le composer (nom court + taille + croix),
            regroupées sous un libellé clair. Le groupe prend une ligne entière du composer `flex-wrap`
@@ -2002,8 +2053,8 @@
           class="terminal-teams-uia"
           (click)="readTeams()"
           [disabled]="teamsUiaBusy || depositing"
-          aria-label="Insérer les nouveaux messages de la conversation Teams ouverte"
-          matTooltip="Teams : insérer les nouveaux messages de la conversation ouverte"
+          aria-label="Voir les nouveaux messages de la conversation Teams ouverte avant de les ajouter"
+          matTooltip="Teams : voir les nouveaux messages de la conversation ouverte, puis les ajouter"
         >
           <mat-icon>{{ teamsUiaBusy ? 'hourglass_top' : 'forum' }}</mat-icon>
         </button>
@@ -2143,7 +2194,7 @@
       <button
         mat-button
         type="submit"
-        [disabled]="draft.trim().length === 0 || liveLimitReached"
+        [disabled]="(draft.trim().length === 0 && !teamsAttached) || liveLimitReached"
       >
         {{ submitting && steerable ? 'Préciser' : 'Envoyer' }}
       </button>

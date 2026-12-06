@@ -20,14 +20,63 @@ export interface TeamsUiaTestResult {
   message: string;
 }
 
-/** Ce que rend le bouton « Teams » du sujet (F-283 / SF-283-03). `block` est nul si rien n'est nouveau. */
+/**
+ * Un message Teams tel que l'aperçu et la carte le montrent (F-285 / SF-285-01). **Contenu tiers** : toujours rendu
+ * en texte (interpolation Angular), jamais en HTML.
+ */
+export interface TeamsPreviewMessage {
+  id: string;
+  author: string | null;
+  mine: boolean;
+  timestamp: string | null;
+  timestampIso: string | null;
+  /** L'heure courte (« 02/12 10:39 »), celle du bloc envoyé à l'agent. */
+  time: string | null;
+  text: string | null;
+  links: string[];
+  hasImage: boolean;
+  /** Pas encore envoyé à ce sujet. */
+  fresh?: boolean;
+}
+
+/** Le sujet où la conversation part d'habitude, quand ce n'est pas le sujet courant (F-285, D3). */
+export interface TeamsUsualSubject {
+  id: string;
+  name: string;
+}
+
+/**
+ * Ce que rend le bouton « Teams » du sujet (F-283 / SF-283-03), devenu un **aperçu** (F-285 / SF-285-01) : rien n'est
+ * consommé avant l'envoi. `block` est nul si rien n'est sélectionné ; `messages` = ceux qui partiront.
+ */
 export interface TeamsUiaCollectResult {
+  id: string;
   title: string;
   newCount: number;
   totalCount: number;
   block: string | null;
   deposits: { id: string; path: string; size: number; target: string }[];
   imageNotice: string | null;
+  messages: TeamsPreviewMessage[];
+  usualSubject: TeamsUsualSubject | null;
+  includeAll: boolean;
+  status?: 'PREVIEW' | 'PENDING' | 'SENT' | 'CANCELLED';
+  origin?: 'SUJET' | 'RACCOURCI';
+  createdAt?: string | null;
+}
+
+/** La carte Teams d'un message du fil (F-285 / SF-285-01) : ce que le message a envoyé, en lecture seule. */
+export interface TeamsCard {
+  id: string | null;
+  title: string;
+  origin?: 'SUJET' | 'RACCOURCI' | string | null;
+  newCount: number;
+  includeAll?: boolean;
+  messages: TeamsPreviewMessage[];
+  /** Le texte reçu par l'agent (format F-283) ; l'écran le remplace par la carte. */
+  block: string | null;
+  deposits?: string[];
+  imageNotice?: string | null;
 }
 
 /** Réglage du raccourci clavier Teams d'un poste (F-283 / SF-283-04). */
@@ -67,15 +116,31 @@ export class TeamsUiaService {
     return this.http.put<TeamsHotkeySettings>(`${this.base(hostId)}/hotkey`, body);
   }
 
-  /** État du bouton « Teams » d'un sujet (F-283 / SF-283-03) ; `NO_HOST` pour un sujet sans poste. */
-  subjectState(workspaceId: string): Observable<{ state: TeamsUiaState | 'NO_HOST'; message: string }> {
-    return this.http.get<{ state: TeamsUiaState | 'NO_HOST'; message: string }>(
+  /**
+   * État du bouton « Teams » d'un sujet (F-283 / SF-283-03) ; `NO_HOST` pour un sujet sans poste. `hostName`
+   * (F-285 / SF-285-01) : le poste lu (« Lecture de Teams sur … »).
+   */
+  subjectState(workspaceId: string):
+    Observable<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null }> {
+    return this.http.get<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null }>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia`);
   }
 
-  /** Lit la conversation ouverte et rend les messages nouveaux pour ce sujet (`all` : tous). */
+  /** Lit la conversation ouverte et rend l'aperçu des messages nouveaux pour ce sujet (`all` : tous). Rien n'est consommé. */
   collect(workspaceId: string, all = false): Observable<TeamsUiaCollectResult> {
     return this.http.post<TeamsUiaCollectResult>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/collect${all ? '?all=true' : ''}`, null);
+  }
+
+  /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */
+  includeAll(workspaceId: string, collectionId: string): Observable<TeamsUiaCollectResult> {
+    return this.http.post<TeamsUiaCollectResult>(`/api/workspaces/${encodeURIComponent(workspaceId)}`
+      + `/teams-uia/collections/${encodeURIComponent(collectionId)}/include-all`, null);
+  }
+
+  /** Annule un aperçu (F-285 / SF-285-01) : rien n'est consommé. */
+  cancel(workspaceId: string, collectionId: string): Observable<void> {
+    return this.http.delete<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}`
+      + `/teams-uia/collections/${encodeURIComponent(collectionId)}`);
   }
 }

@@ -1,0 +1,100 @@
+// F-285 / SF-285-02 — LA CARTE TEAMS DU FIL. Forge (sombre) par défaut, « Papier » sous .terminal-view--teams.
+
+:host {
+  display: block;
+  // Dans un parent flex, la carte suit la largeur disponible au lieu de s'étirer sur son contenu (mobile).
+  min-width: 0;
+  max-width: min(640px, 100%);
+  margin-top: var(--cg-space-2);
+  --tc-bg: var(--cg-navy-2);
+  --tc-rule: color-mix(in srgb, var(--cg-surface) 14%, var(--cg-navy-2));
+  --tc-title: var(--cg-surface);
+  --tc-muted: var(--cg-terminal-ink-2);
+  --tc-avatar-bg: var(--cg-accent);
+  --tc-avatar-ink: var(--cg-navy);
+}
+
+:host-context(.terminal-view--teams) {
+  --tc-bg: var(--cg-terminal-teams-card);
+  --tc-rule: var(--cg-terminal-teams-rule);
+  --tc-title: var(--cg-terminal-teams-title);
+  --tc-muted: var(--cg-terminal-teams-muted);
+  --tc-avatar-bg: var(--cg-terminal-teams-step);
+  --tc-avatar-ink: var(--cg-terminal-teams-card);
+}
+
+.tc {
+  margin: 8px 0 0;
+  padding: 12px;
+  max-width: 640px;
+  border: 1px solid var(--tc-rule);
+  border-radius: 12px;
+  background: var(--tc-bg);
+  font-family: var(--cg-font-body);
+  white-space: normal;
+}
+
+.tc__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  min-width: 0;
+}
+
+.tc__avatar {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tc-avatar-bg);
+  color: var(--tc-avatar-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tc__titles {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tc__title {
+  font-family: var(--cg-font-heading);
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--tc-title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tc__sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--tc-muted);
+}
+
+.tc__sub-icon {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+}
+
+.tc__notice {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--tc-muted);
+}
+
+@media (max-width: 600px) {
+  .tc {
+    max-width: 100%;
+    padding: 8px;
+  }
+}

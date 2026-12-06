@@ -1,3 +1,4 @@
+import type { TeamsCard } from '../core/services/teams-uia.service';
 import {
   AtelierAction,
   AtelierEngine,
@@ -43,6 +44,8 @@ export interface AtelierThreadItem {
   brain?: 'FAST' | 'DELEGATED';
   /** F-282 / SF-282-04 — marqué « suite de la réponse précédente » par l'utilisateur : mention « ↪ suite ». */
   continuation?: boolean;
+  /** F-285 / SF-285-02 — la carte Teams du message (bulles), à la place du bloc texte. Absente sinon. */
+  teams?: TeamsCard;
   /**
    * Le fil du message relu (F-246 / SF-246-02) : chantier N, ou `null` pour le fil commun. ABSENT pour un message
    * pas encore relu (optimiste) — qui n'est donc jamais replié comme « passé commun ».

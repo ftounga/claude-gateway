@@ -23,6 +23,8 @@ export function toThreadItem(message: AtelierMessage): AtelierThreadItem {
     ...(message.brain === 'FAST' || message.brain === 'DELEGATED' ? { brain: message.brain } : {}),
     // F-282 / SF-282-04 : la mention « ↪ suite » d'un envoi que l'utilisateur a marqué comme tel.
     ...(message.continuation === true ? { continuation: true } : {}),
+    // F-285 / SF-285-02 : la carte Teams du message (le bloc texte reste dans `content`, la carte le remplace à l'écran).
+    ...(message.teams ? { teams: message.teams } : {}),
     // F-246 / SF-246-02 : le fil du message, quand la gateway le dit (repli du passé commun dans un volet).
     ...(message.chantier !== undefined ? { chantier: message.chantier } : {}),
     // F-245 / SF-245-03 : une ligne-lien du fil Jarvis (vers un sujet ou un chantier).
