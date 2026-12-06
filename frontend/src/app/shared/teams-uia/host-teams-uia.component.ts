@@ -2,8 +2,11 @@ import { Component, OnInit, computed, inject, input, signal } from '@angular/cor
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatSlideToggleModule } from '@angular/material/slide-toggle';
+import { FormsModule } from '@angular/forms';
+import { httpErrorMessage } from '../http-error.util';
 
-import { TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../../core/services/teams-uia.service';
+import { TeamsHotkeySettings, TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../../core/services/teams-uia.service';
 
 /**
  * **« Teams lisible : oui / non »** dans la carte du poste (F-283 / SF-283-02). L'état se lit sans appeler le
@@ -12,7 +15,7 @@ import { TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../..
  */
 @Component({
   selector: 'app-host-teams-uia',
-  imports: [MatButtonModule, MatIconModule],
+  imports: [MatButtonModule, MatIconModule, MatSlideToggleModule, FormsModule],
   template: `
     @if (availability(); as a) {
       <section class="teams-uia" aria-label="Lecture de Teams par l'accessibilité Windows" [attr.data-state]="a.state">
@@ -23,6 +26,36 @@ import { TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../..
           <button mat-stroked-button type="button" class="teams-uia__test" [disabled]="testing()" (click)="test()">
             {{ testing() ? 'Lecture…' : 'Tester' }}
           </button>
+        }
+      </section>
+    }
+    <!-- F-283 / SF-283-04 — Raccourci clavier global du poste : désactivé par défaut. -->
+    @if (hotkey(); as h) {
+      <section class="teams-hotkey" aria-label="Raccourci clavier Teams du poste">
+        <mat-slide-toggle class="teams-hotkey__toggle" [checked]="h.enabled" [disabled]="!h.supported || saving()"
+                          (change)="toggle($event.checked)">
+          Raccourci {{ h.combo }} : envoyer la conversation Teams ouverte
+        </mat-slide-toggle>
+        @if (h.supported && h.enabled) {
+          <div class="teams-hotkey__row">
+            <label class="teams-hotkey__field">
+              <span>Sujet</span>
+              <select [ngModel]="h.workspaceId" (ngModelChange)="save({ workspaceId: $event })" [disabled]="saving()"
+                      aria-label="Sujet qui reçoit la conversation">
+                @for (s of h.subjects; track s.id) {
+                  <option [ngValue]="s.id">{{ s.name }}</option>
+                }
+              </select>
+            </label>
+            <label class="teams-hotkey__field">
+              <span>Combinaison</span>
+              <input type="text" [ngModel]="h.combo" (change)="save({ combo: $any($event.target).value })"
+                     [disabled]="saving()" maxlength="32" aria-label="Combinaison du raccourci" />
+            </label>
+          </div>
+        }
+        @if (h.notice) {
+          <span class="teams-hotkey__notice">{{ h.notice }}</span>
         }
       </section>
     }
@@ -50,6 +83,26 @@ import { TeamsUiaAvailability, TeamsUiaService, TeamsUiaTestResult } from '../..
     .teams-uia__dot--ko { background: var(--cg-error); }
     .teams-uia__label { color: var(--cg-text-primary); }
     .teams-uia__test { margin-left: auto; }
+    .teams-hotkey {
+      display: flex;
+      flex-direction: column;
+      gap: var(--cg-space-2);
+      margin-top: var(--cg-space-2);
+      font-size: 12px;
+      color: var(--cg-text-secondary);
+    }
+    .teams-hotkey__row { display: flex; flex-wrap: wrap; gap: var(--cg-space-3); }
+    .teams-hotkey__field { display: flex; align-items: center; gap: var(--cg-space-2); }
+    .teams-hotkey__field select,
+    .teams-hotkey__field input {
+      font: inherit;
+      color: var(--cg-text-primary);
+      background: transparent;
+      border: 1px solid var(--cg-divider);
+      border-radius: 6px;
+      padding: 2px 6px;
+    }
+    .teams-hotkey__field input { width: 9em; }
   `,
 })
 export class HostTeamsUiaComponent implements OnInit {
@@ -61,6 +114,8 @@ export class HostTeamsUiaComponent implements OnInit {
   readonly availability = signal<TeamsUiaAvailability | null>(null);
   readonly result = signal<TeamsUiaTestResult | null>(null);
   readonly testing = signal(false);
+  readonly hotkey = signal<TeamsHotkeySettings | null>(null);
+  readonly saving = signal(false);
 
   /** oui / non / à vérifier : « oui » seulement après une lecture réussie. */
   readonly verdict = computed(() => {
@@ -88,8 +143,54 @@ export class HostTeamsUiaComponent implements OnInit {
 
   ngOnInit(): void {
     this.service.availability(this.hostId()).subscribe({
-      next: (a) => this.availability.set(a),
+      next: (a) => {
+        this.availability.set(a);
+        if (a.state !== 'NOT_WINDOWS') {
+          this.loadHotkey();
+        }
+      },
       error: () => this.availability.set(null),
+    });
+  }
+
+  private loadHotkey(): void {
+    this.service.hotkey(this.hostId()).subscribe({
+      next: (h) => this.hotkey.set(h),
+      error: () => this.hotkey.set(null),
+    });
+  }
+
+  /** Activer choisit d'office le premier sujet du poste s'il n'y en a pas encore. */
+  toggle(enabled: boolean): void {
+    const h = this.hotkey();
+    if (!h) return;
+    const workspaceId = enabled ? (h.workspaceId ?? h.subjects[0]?.id ?? null) : h.workspaceId;
+    if (enabled && !workspaceId) {
+      this.snackBar.open("Ce poste n'a aucun sujet : créez-en un avant d'activer le raccourci.", 'OK', { duration: 5000 });
+      this.hotkey.set({ ...h });
+      return;
+    }
+    this.save({ enabled, workspaceId });
+  }
+
+  save(change: Partial<{ enabled: boolean; combo: string; workspaceId: string | null }>): void {
+    const h = this.hotkey();
+    if (!h) return;
+    const body = { enabled: h.enabled, combo: h.combo, workspaceId: h.workspaceId, ...change };
+    this.saving.set(true);
+    this.service.saveHotkey(this.hostId(), body).subscribe({
+      next: (saved) => {
+        this.saving.set(false);
+        this.hotkey.set(saved);
+        if (saved.notice) {
+          this.snackBar.open(saved.notice, 'OK', { duration: 6000 });
+        }
+      },
+      error: (err: unknown) => {
+        this.saving.set(false);
+        this.hotkey.set({ ...h });
+        this.snackBar.open(httpErrorMessage(err, "Le raccourci n'a pas pu être enregistré."), 'OK', { duration: 6000 });
+      },
     });
   }
 

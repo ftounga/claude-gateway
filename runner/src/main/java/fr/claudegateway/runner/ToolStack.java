@@ -82,8 +82,7 @@ public final class ToolStack {
                         .withVideo(video(config, console))
                         .withRender(render(config, console))
                         // F-283 / SF-283-02 : lire la conversation Teams ouverte (Windows, ou WSL sur Windows).
-                        .withTeamsUia(config.allowTeams()
-                                ? fr.claudegateway.runner.teamsuia.TeamsUiaTools.detect() : null);
+                        .withTeamsUia(teamsUia(config, console));
 
         // Ce bloc annonce ce que RunnerMain ne peut pas connaître : la racine du poste et
         // l'interpréteur élu. Il ne dit RIEN de l'exécution de commandes (SF-38-26, D1) — cet état
@@ -231,6 +230,27 @@ public final class ToolStack {
                 return false;
             }
         };
+    }
+
+    /**
+     * F-283 / SF-283-02/04 — la lecture de Teams et, sous Windows (ou WSL sur Windows), le raccourci clavier
+     * du poste : l'écoute est PARTAGÉE (une par runner) et son lien à la gateway démarré une seule fois ; rien
+     * n'écoute tant que le réglage de la carte du poste ne l'active pas.
+     */
+    private static fr.claudegateway.runner.teamsuia.TeamsUiaTools teamsUia(RunnerConfig config, Console console) {
+        if (!config.allowTeams()) {
+            return null;
+        }
+        fr.claudegateway.runner.teamsuia.TeamsUiaTools tools = fr.claudegateway.runner.teamsuia.TeamsUiaTools.detect();
+        if (tools.available()) {
+            String powershell = fr.claudegateway.runner.teamsuia.WindowsPowerShell.locate().orElse(null);
+            fr.claudegateway.runner.teamsuia.TeamsHotkey hotkey =
+                    fr.claudegateway.runner.teamsuia.TeamsHotkey.shared(powershell, console::info);
+            tools.withHotkey(hotkey);
+            fr.claudegateway.runner.teamsuia.TeamsHotkeyLink.start(hotkey, true, RunnerHttp::client,
+                    config.gatewayBaseUrl(), storedToken(config), console::info);
+        }
+        return tools;
     }
 
     /** Le jeton du poste, relu à chaque demande. */

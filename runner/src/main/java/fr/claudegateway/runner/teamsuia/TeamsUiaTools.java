@@ -39,6 +39,10 @@ public final class TeamsUiaTools {
     public static final String CAPABILITY_OFF = "teams-uia-off";
     public static final String READ = "uia_teams_read";
     public static final String CAPTURE = "uia_teams_capture";
+    /** F-283 / SF-283-04 : appliquer le réglage du raccourci clavier ({@code enabled}, {@code combo}). */
+    public static final String HOTKEY = "uia_teams_hotkey";
+    /** Capacité annoncée avec {@link #CAPABILITY} : ce runner sait écouter le raccourci. */
+    public static final String CAPABILITY_HOTKEY = "teams-uia-hotkey";
 
     /** Délai laissé à PowerShell (démarrage ~1 s + lecture ~2 s mesurés) ; la gateway attend un peu plus. */
     static final long PROCESS_TIMEOUT_MS = 25_000L;
@@ -51,6 +55,7 @@ public final class TeamsUiaTools {
     private final String powershell;
     private final ProcessRunner processes;
     private final ReentrantLock lock = new ReentrantLock();
+    private volatile TeamsHotkey hotkey;
 
     /**
      * @param powershell chemin du Windows PowerShell, ou {@code null} : poste non Windows
@@ -67,7 +72,17 @@ public final class TeamsUiaTools {
     }
 
     public static boolean handles(String tool) {
-        return READ.equals(tool) || CAPTURE.equals(tool);
+        return READ.equals(tool) || CAPTURE.equals(tool) || HOTKEY.equals(tool);
+    }
+
+    /** Le raccourci clavier du poste (F-283 / SF-283-04), partagé par les deux transports ; {@code null} hors Windows. */
+    public TeamsUiaTools withHotkey(TeamsHotkey hotkey) {
+        this.hotkey = hotkey;
+        return this;
+    }
+
+    public TeamsHotkey hotkey() {
+        return hotkey;
     }
 
     /** Vrai si ce poste peut lire Teams (Windows PowerShell joignable). */
@@ -80,10 +95,19 @@ public final class TeamsUiaTools {
         return available() ? CAPABILITY : CAPABILITY_OFF;
     }
 
+    /** Toutes les annonces : la lecture, et le raccourci quand il est monté. */
+    public java.util.List<String> capabilities() {
+        return available() && hotkey != null ? java.util.List.of(CAPABILITY, CAPABILITY_HOTKEY)
+                : java.util.List.of(capability());
+    }
+
     public ToolOutcome execute(String tool, JsonNode input, ToolContext context) {
         if (!available()) {
             return ToolOutcome.error("unsupported_tool",
                     "Ce poste n'est pas sous Windows : Teams ne peut pas y être lu.");
+        }
+        if (HOTKEY.equals(tool)) {
+            return applyHotkey(input);
         }
         boolean locked;
         try {
@@ -99,6 +123,28 @@ public final class TeamsUiaTools {
             return CAPTURE.equals(tool) ? capture() : read();
         } finally {
             lock.unlock();
+        }
+    }
+
+    private ToolOutcome applyHotkey(JsonNode input) {
+        if (hotkey == null) {
+            return ToolOutcome.error("unsupported_tool", "Le raccourci clavier n'est pas monté sur ce runner.");
+        }
+        boolean enabled = input != null && input.path("enabled").asBoolean(false);
+        String combo = input == null ? null : input.path("combo").asText(null);
+        String error = hotkey.apply(enabled, combo);
+        if (error != null) {
+            return ToolOutcome.error("invalid_input", error);
+        }
+        String state = "{\"state\":" + quote(hotkey.state()) + "}";
+        return ToolOutcome.ok(state, false, state.length());
+    }
+
+    private static String quote(String text) {
+        try {
+            return MAPPER.writeValueAsString(text);
+        } catch (IOException e) {
+            return "\"\"";
         }
     }
 

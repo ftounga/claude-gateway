@@ -104,6 +104,11 @@ public class RunnerSecurityConfig {
                         // F-249 / SF-249-01 : le dépôt d'un mail Outlook — même nature (jeton X-Runner-Token vérifié
                         // PAR LE CONTRÔLEUR ClientMailDepositController, rien dans le SecurityContext, D9).
                         .requestMatchers(HttpMethod.POST, "/runner/mail-deposit").permitAll()
+                        // F-283 / SF-283-04 : le raccourci Teams du poste — lire son réglage, signaler un appui.
+                        // Même nature (jeton X-Runner-Token vérifié PAR LE CONTRÔLEUR
+                        // RunnerTeamsUiaHotkeyController, rien dans le SecurityContext, D9).
+                        .requestMatchers(HttpMethod.GET, "/runner/teams-uia/hotkey").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/runner/teams-uia/hotkey").permitAll()
                         // Remontée des captures de réunion (F-90 / SF-90-03) : même nature que les
                         // trois entrées ci-dessus — le jeton runner voyage dans X-Runner-Token et
                         // est vérifié PAR LE CONTRÔLEUR (RunnerTeamsMomentController), qui ne pose

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-283 / SF-283-04 - LE RACCOURCI CLAVIER TEAMS DU POSTE.
+
+      Une ligne par poste qui a regle son raccourci : active ou non (desactive par defaut, aucune ligne
+      = desactive), combinaison (Ctrl+Alt+T par defaut), sujet vise. Toute lecture filtre user_id.
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="283-04-teams-uia-hotkeys" author="claude-gateway">
+        <createTable tableName="teams_uia_hotkeys">
+            <column name="host_id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="enabled" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="combo" type="varchar(32)"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid"/>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="teams_uia_hotkeys" indexName="idx_teams_uia_hotkeys_user">
+            <column name="user_id"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="teams_uia_hotkeys"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
