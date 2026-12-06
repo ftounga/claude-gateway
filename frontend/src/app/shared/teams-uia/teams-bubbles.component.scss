@@ -1,0 +1,220 @@
+// F-285 / SF-285-02 — LES BULLES TEAMS. Deux peaux, jetons existants seulement (DESIGN_SYSTEM §2, §15, §21) :
+// la Forge (terminal sombre, défaut) et le terminal Teams « Papier » (clair, sous .terminal-view--teams).
+// Contrastes AA calculés sur les surfaces réelles (voir la mini-spec) ; espacements multiples de 4 px.
+
+:host {
+  display: block;
+  // Dans un parent flex, l'aperçu suit la largeur disponible au lieu de s'étirer sur son contenu (mobile).
+  min-width: 0;
+  max-width: 100%;
+  // Forge (sombre) — défaut.
+  --tb-other-bg: color-mix(in srgb, var(--cg-surface) 8%, var(--cg-navy-2));
+  --tb-mine-bg: color-mix(in srgb, var(--cg-accent) 24%, var(--cg-navy-2));
+  --tb-ink: var(--cg-divider);
+  --tb-mine-ink: var(--cg-surface);
+  --tb-muted: var(--cg-terminal-ink-2);
+  --tb-link: var(--cg-accent-2);
+  --tb-avatar-ink: var(--cg-navy);
+  --tb-tone-0: var(--cg-accent);
+  --tb-tone-1: var(--cg-orange);
+  --tb-tone-2: var(--cg-terminal-success);
+  --tb-tone-3: var(--cg-terminal-ink-2);
+}
+
+// Terminal Teams « Papier » (clair).
+:host-context(.terminal-view--teams) {
+  --tb-other-bg: var(--cg-terminal-teams-bar);
+  --tb-mine-bg: color-mix(in srgb, var(--cg-terminal-teams-message) 10%, var(--cg-terminal-teams-card));
+  --tb-ink: var(--cg-terminal-teams-text);
+  --tb-mine-ink: var(--cg-terminal-teams-text);
+  --tb-muted: var(--cg-terminal-teams-muted);
+  --tb-link: var(--cg-terminal-teams-step);
+  --tb-avatar-ink: var(--cg-terminal-teams-card);
+  --tb-tone-0: var(--cg-terminal-teams-step);
+  --tb-tone-1: var(--cg-terminal-teams-message);
+  --tb-tone-2: var(--cg-terminal-teams-add);
+  --tb-tone-3: var(--cg-terminal-teams-bar-ink);
+}
+
+.tb {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tb__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: 88%;
+}
+
+.tb__row--follow {
+  margin-top: -4px;
+}
+
+.tb__row--mine {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.tb__avatar {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--cg-font-body);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--tb-avatar-ink);
+  background: var(--tb-tone-0);
+
+  &[data-tone='1'] { background: var(--tb-tone-1); }
+  &[data-tone='2'] { background: var(--tb-tone-2); }
+  &[data-tone='3'] { background: var(--tb-tone-3); }
+}
+
+.tb__avatar--spacer {
+  background: transparent;
+  height: 0;
+}
+
+.tb__bubble {
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 4px 12px 12px 12px;
+  background: var(--tb-other-bg);
+  color: var(--tb-ink);
+  font-family: var(--cg-font-body);
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--cg-navy) 24%, transparent);
+}
+
+.tb__row--mine .tb__bubble {
+  border-radius: 12px 4px 12px 12px;
+  background: var(--tb-mine-bg);
+  color: var(--tb-mine-ink);
+}
+
+.tb__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--tb-muted);
+}
+
+.tb__author {
+  font-weight: 600;
+}
+
+.tb__time {
+  font-family: var(--cg-font-mono);
+  font-size: 12px;
+}
+
+.tb__text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tb__links {
+  list-style: none;
+  margin: 4px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.tb__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--tb-link);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--tb-link);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+.tb__image {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--tb-muted);
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+}
+
+.tb__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--tb-link);
+  font-family: var(--cg-font-body);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+  }
+
+  &:hover {
+    text-decoration: underline;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--tb-link);
+    outline-offset: 2px;
+  }
+}
+
+@media (max-width: 600px) {
+  .tb__row {
+    max-width: 94%;
+  }
+
+  .tb__avatar {
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+  }
+}

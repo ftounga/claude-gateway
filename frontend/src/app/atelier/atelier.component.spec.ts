@@ -646,48 +646,150 @@ describe('AtelierComponent', () => {
 
   // F-115 / SF-115-02 — dépôt de fichiers depuis le terminal (le conteneur fait l'appel).
   describe('bouton Teams du sujet (F-283 / SF-283-03)', () => {
+    const BLOCK = 'Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\nSalut';
+
     function collectReturns(result: Partial<TeamsUiaCollectResult>): jasmine.Spy {
       const teams = TestBed.inject(TeamsUiaService);
       return spyOn(teams, 'collect').and.returnValue(of({
-        title: 'David Martin', newCount: 0, totalCount: 3, block: null, deposits: [], imageNotice: null, ...result,
+        id: 'c1', title: 'David Martin', newCount: 0, totalCount: 3, block: null, deposits: [], imageNotice: null,
+        messages: [], usualSubject: null, includeAll: false, ...result,
       } as TeamsUiaCollectResult));
     }
 
-    it('insère au curseur le bloc des nouveaux messages puis les marqueurs des captures', () => {
+    function fresh(): Partial<TeamsUiaCollectResult> {
+      return {
+        newCount: 1,
+        block: BLOCK,
+        messages: [{ id: 'm1', author: 'David Martin', mine: false, timestamp: null, timestampIso: null,
+          time: '02/12 10:39', text: 'Salut', links: [], hasImage: true, fresh: true }],
+        deposits: [{ id: 'd1', path: '.atelier/entrees/teams-capture.jpg', size: 10, target: 'RUNNER' }],
+      };
+    }
+
+    // F-285 / SF-285-02 (D1) : la lecture montre un APERÇU ; rien n'est inséré ni consommé.
+    it('lit puis montre l\'aperçu, sans rien insérer dans la saisie', () => {
       setup();
       component.activeWorkspaceId.set('w1');
-      const collect = collectReturns({
-        newCount: 1,
-        block: 'Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\nSalut',
-        deposits: [{ id: 'd1', path: '.atelier/entrees/teams-capture.jpg', size: 10, target: 'RUNNER' }],
-      });
+      const collect = collectReturns(fresh());
       component.draft.set('regarde');
 
-      component.onFilesCaret(7);
       component.onTeamsUiaRead();
 
       expect(collect).toHaveBeenCalledWith('w1', false);
-      expect(component.draft()).toBe(
-        'regarde Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\nSalut\n[Image #1]');
-      expect(component.depositNotices().map((n) => n.depositId)).toEqual(['d1']);
+      expect(component.teamsPreview()?.result?.id).toBe('c1');
+      expect(component.teamsPreview()?.loading).toBeFalse();
+      expect(component.draft()).toBe('regarde');
+      expect(component.depositNotices()).toEqual([]);
       expect(component.teamsUiaBusy()).toBeFalse();
     });
 
-    it('rien de nouveau : le dit et propose « Tout insérer »', () => {
+    it('Ajouter puis envoyer : le texte F-283 (saisie, bloc, capture) part avec la collecte et la carte', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+      collectReturns(fresh());
+      component.onTeamsUiaRead();
+
+      component.onTeamsPreviewAdd();
+      expect(component.teamsPreview()).toBeNull();
+      expect(component.teamsAttachedView()).toEqual({ title: 'David Martin', count: 1 });
+      expect(component.depositNotices().map((n) => n.depositId)).toEqual(['d1']);
+      expect(component.depositNotices()[0].marker).toBeUndefined();
+
+      component.draft.set('regarde');
+      component.send();
+
+      const args = service.streamChat.calls.mostRecent().args;
+      expect(args[1]).toBe(`regarde\n\n${BLOCK}\n[Image #1 = .atelier/entrees/teams-capture.jpg]`);
+      expect(args[5]).toEqual(['d1']);
+      expect(args[12]).toBe('c1');
+      expect(component.messages().at(-1)?.teams?.id).toBe('c1');
+      expect(component.messages().at(-1)?.teams?.messages.length).toBe(1);
+      expect(component.teamsAttached()).toBeNull();
+    });
+
+    it('une carte seule suffit à envoyer ; pendant un tour, elle part en précision', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+      service.steerChat.and.returnValue(of({ steerId: 's1' }) as never);
+      component.draft.set('analyse');
+      component.send();
+      collectReturns({ ...fresh(), deposits: [] });
+      component.onTeamsUiaRead();
+      component.onTeamsPreviewAdd();
+
+      component.send();
+
+      expect(service.steerChat).toHaveBeenCalledTimes(1);
+      expect(service.steerChat.calls.mostRecent().args[1]).toBe(BLOCK);
+      expect(service.steerChat.calls.mostRecent().args[4]).toBe('c1');
+      expect(component.messages().at(-1)?.teams?.id).toBe('c1');
+    });
+
+    it('Annuler l\'aperçu ou retirer la carte : rien n\'est consommé (collecte annulée)', () => {
       setup();
       component.activeWorkspaceId.set('w1');
-      const collect = collectReturns({});
-      const action = new Subject<void>();
-      snackBar.open.and.returnValue({ onAction: () => action.asObservable() } as never);
-      component.draft.set('x');
+      const teams = TestBed.inject(TeamsUiaService);
+      const cancel = spyOn(teams, 'cancel').and.returnValue(of(undefined));
+      collectReturns(fresh());
+      component.onTeamsUiaRead();
+      component.onTeamsPreviewCancel();
+      expect(component.teamsPreview()).toBeNull();
+      expect(cancel).toHaveBeenCalledWith('w1', 'c1');
 
       component.onTeamsUiaRead();
-      expect(component.draft()).toBe('x');
-      expect(snackBar.open).toHaveBeenCalledWith('Aucun nouveau message dans « David Martin ».', 'Tout insérer',
-        jasmine.any(Object));
+      component.onTeamsPreviewAdd();
+      component.onTeamsAttachedRemove();
+      expect(component.teamsAttached()).toBeNull();
+      expect(component.depositNotices()).toEqual([]);
+      expect(cancel).toHaveBeenCalledTimes(2);
+    });
 
-      action.next();
-      expect(collect).toHaveBeenCalledWith('w1', true);
+    it('Tout inclure élargit l\'aperçu sans relire Teams', () => {
+      setup();
+      component.activeWorkspaceId.set('w1');
+      const teams = TestBed.inject(TeamsUiaService);
+      const collect = collectReturns({});
+      const includeAll = spyOn(teams, 'includeAll').and.returnValue(of({
+        id: 'c1', title: 'David Martin', newCount: 3, totalCount: 3, block: BLOCK, deposits: [], imageNotice: null,
+        messages: [], usualSubject: null, includeAll: true,
+      } as TeamsUiaCollectResult));
+      component.onTeamsUiaRead();
+      expect(component.teamsPreview()?.result?.newCount).toBe(0);
+
+      component.onTeamsPreviewIncludeAll();
+
+      expect(includeAll).toHaveBeenCalledWith('w1', 'c1');
+      expect(collect).toHaveBeenCalledTimes(1);
+      expect(component.teamsPreview()?.result?.includeAll).toBeTrue();
+    });
+
+    it('« Ouvrir Y » abandonne l\'aperçu et ouvre le sujet habituel', () => {
+      setup();
+      component.activeWorkspaceId.set('w1');
+      const teams = TestBed.inject(TeamsUiaService);
+      spyOn(teams, 'cancel').and.returnValue(of(undefined));
+      const navigate = spyOn(TestBed.inject(Router), 'navigate').and.returnValue(Promise.resolve(true));
+      collectReturns({ ...fresh(), usualSubject: { id: 'w2', name: 'Facturation' } });
+      component.onTeamsUiaRead();
+
+      component.onTeamsOpenSubject('w2');
+
+      expect(component.teamsPreview()).toBeNull();
+      expect(navigate).toHaveBeenCalledWith(['/atelier', 'w2']);
+    });
+
+    it('une lecture en échec ferme l\'aperçu et le dit', () => {
+      setup();
+      component.activeWorkspaceId.set('w1');
+      spyOn(TestBed.inject(TeamsUiaService), 'collect').and.returnValue(
+        throwError(() => new HttpErrorResponse({ status: 409, error: { message: 'Teams n\'est pas ouvert sur ce poste.' } })));
+      component.onTeamsUiaRead();
+      expect(component.teamsPreview()).toBeNull();
+      expect(snackBar.open).toHaveBeenCalled();
     });
 
     it('montre le bouton sauf sujet sans poste ou poste non Windows', () => {

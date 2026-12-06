@@ -1,3 +1,4 @@
+import type { TeamsCard } from '../services/teams-uia.service';
 /**
  * Contrats DTO de l'Atelier (F-28 « Claude Code Lite »). Figés par le backend
  * (SF-28-01 workspaces, SF-28-02 boucle tool-use). Le frontend ne communique qu'avec la Gateway
@@ -586,6 +587,11 @@ export interface AtelierMessage {
    * « ↪ Suite ») ; absent sinon (et pour tout message d'avant).
    */
   continuation?: boolean | null;
+  /**
+   * F-285 / SF-285-01 — la carte Teams de ce message (les messages Teams qu'il a envoyés) ; absente sinon. Pur rendu :
+   * `content` reste le texte reçu par l'agent.
+   */
+  teams?: TeamsCard | null;
 }
 
 /** Action de fichier réalisée par l'agent pendant un tour : `type` = `read` ou `write`. */

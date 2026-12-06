@@ -21,7 +21,9 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { TeamsUiaCollectResult, TeamsUiaService } from '../core/services/teams-uia.service';
+import { TeamsCard, TeamsUiaCollectResult, TeamsUiaService } from '../core/services/teams-uia.service';
+import { cardOf } from '../shared/teams-uia/teams-view';
+import { TeamsCaptureRef } from '../shared/teams-uia/teams-preview.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 import {
@@ -155,7 +157,9 @@ import {
 } from '../shared/kill-host-dialog/kill-host-dialog.component';
 import { killHostSuccessMessage } from '../shared/kill-host-dialog/kill-host-messages';
 import { chatStepsToBlocks } from './terminal/chat-steps';
-import { emptyCounters, insertAtCaret, MediaCounters, mediaKindOf, nextMarker } from './terminal/media-markers';
+import {
+  emptyCounters, insertAtCaret, MediaCounters, mediaKindOf, nextMarker, resolvedMarker,
+} from './terminal/media-markers';
 import { cardBlock, withCards } from './terminal/teams-block';
 import { emailBlock } from './terminal/terminal-email';
 import { pageBlock } from './terminal/page-block';
@@ -220,6 +224,22 @@ export const RUNNER_STATUS_POLL_MS = 15_000;
  * toutes les quinze secondes pour une information qui bouge rarement.</p>
  */
 export const TEAMS_LINK_POLL_MS = 60_000;
+
+/**
+ * F-285 / SF-285-02 — la carte Teams ajoutée au message en préparation : l'aperçu retenu, les marqueurs de ses
+ * captures (posés après le bloc, texte F-283) et les puces de ces captures.
+ */
+/** F-285 / SF-285-02 — l'identifiant de la collecte Teams à joindre à l'envoi, seulement s'il y en a une. */
+function teamsArg(teams: TeamsCard | null): [string] | [] {
+  return teams?.id ? [teams.id] : [];
+}
+
+interface TeamsAttachment {
+  workspaceId: string;
+  result: TeamsUiaCollectResult;
+  markers: string[];
+  noticeIds: string[];
+}
 
 /**
  * Écran « Atelier » (F-28, Claude Code Lite). L'utilisateur téléverse un projet `.zip` et discute
@@ -763,6 +783,26 @@ export class AtelierComponent implements OnInit, OnDestroy {
   readonly teamsUiaShown = computed(() => {
     const state = this.teamsUiaState();
     return !!state && state !== 'NO_HOST' && state !== 'NOT_WINDOWS';
+  });
+  /** F-285 / SF-285-02 — le poste du sujet (« Lecture de Teams sur … »). */
+  readonly teamsHostName = signal<string | null>(null);
+  /**
+   * F-285 / SF-285-02 — L'APERÇU TEAMS du composer : `loading` pendant la lecture, puis ce qui partira. `null` :
+   * fermé. Il appartient au sujet ouvert (`workspaceId`).
+   */
+  readonly teamsPreview = signal<{ workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null }
+    | null>(null);
+  /** F-285 / SF-285-02 — « Tout inclure » en cours. */
+  readonly teamsPreviewBusy = signal(false);
+  /**
+   * F-285 / SF-285-02 — LA CARTE TEAMS AJOUTÉE au message en préparation (puce du composer) : elle partira avec le
+   * prochain envoi — bloc + marqueurs des captures (texte F-283), et `teamsCollectionId`.
+   */
+  readonly teamsAttached = signal<TeamsAttachment | null>(null);
+  /** F-285 / SF-285-02 — la puce Teams du composer (vue du terminal). */
+  readonly teamsAttachedView = computed(() => {
+    const attached = this.teamsAttached();
+    return attached ? { title: attached.result.title, count: attached.result.newCount } : null;
   });
   /** Position du curseur au moment du collage / glisser / choix : là où les marqueurs se posent. */
   private mediaCaret: number | null = null;
@@ -2306,10 +2346,14 @@ export class AtelierComponent implements OnInit, OnDestroy {
    */
   send(): void {
     const id = this.activeWorkspaceId();
-    const content = this.draft().trim();
-    if (!id || content.length === 0) {
+    const typed = this.draft().trim();
+    // F-285 / SF-285-02 : une carte Teams ajoutée suffit à faire un envoi (la saisie peut rester vide).
+    const withTeams = !!id && this.teamsAttached()?.workspaceId === id;
+    if (!id || (typed.length === 0 && !withTeams)) {
       return;
     }
+    // Le texte qui part : la saisie, puis le bloc Teams et les marqueurs de ses captures (texte F-283, D4).
+    const content = withTeams ? this.previewTeamsContent(id, typed) : typed;
     // F-222 / SF-222-03 — UN MESSAGE NE PART QU'UNE FOIS. Mesure du 31/10 : 5 messages du PO dupliqués (jusqu'à
     // trois fois). Deux chemins le permettaient : un envoi avec @-mentions garde la saisie le temps de lire les
     // fichiers (une 2e Entrée renvoyait le même texte), et un double geste (double clic, Entrée répétée) dans la
@@ -2333,6 +2377,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // F-282 / SF-282-04 : l'indicateur part avec CET envoi, puis le bouton se rééteint.
     const continuation = this.continuation();
     this.continuation.set(false);
+    // F-285 / SF-285-02 : la carte Teams part avec CET envoi (la puce se vide quand le message part vraiment).
+    const attachedTeams = withTeams ? this.teamsAttached() : null;
+    const teams = attachedTeams ? cardOf(attachedTeams.result) : null;
     // F-121 / SF-121-24 : les @-mentions reconnues font LIRE leur fichier (lecture bornée, isolée
     // par `requireOwned` + cible du workspace) et APPOSENT leur contenu au message. Le champ fait
     // foi : un `@chemin` inconnu ou effacé n'entraîne aucune lecture (mémoire SF-146-01). Aucune
@@ -2340,14 +2387,16 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // contenu va dans le message utilisateur. Sans mention, le flux reste synchrone.
     const paths = mentionedPaths(content, this.tree());
     if (paths.length === 0) {
-      this.dispatchMessage(id, content, continuation);
+      this.releaseTeamsAttached(attachedTeams);
+      this.dispatchMessage(id, content, continuation, teams);
       return;
     }
     this.resolvingMentionsFor.add(id);
     this.resolveMentions(id, paths).subscribe({
       next: (files) => {
         this.resolvingMentionsFor.delete(id);
-        this.dispatchMessage(id, content + buildContextBlock(files), continuation);
+        this.releaseTeamsAttached(attachedTeams);
+        this.dispatchMessage(id, content + buildContextBlock(files), continuation, teams);
       },
       error: () => {
         // Rien n'est parti : le message reste dans la saisie et peut être renvoyé tout de suite — avec la « suite »
@@ -2376,7 +2425,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * F-84 / SF-84-06). L'agent la lira au début de son étape suivante ; rien ne s'arrête. Le bac à
    * sable hébergé n'a pas de précision : pendant un de ses tours, l'envoi reste refusé.</p>
    */
-  private dispatchMessage(id: string, content: string, continuation = false): void {
+  private dispatchMessage(id: string, content: string, continuation = false, teams: TeamsCard | null = null): void {
     if (this.submitting()) {
       if (this.localEngine()) {
         // F-169 / SF-169-01 : le message (précision) part → on purge les puces de pièces jointes.
@@ -2384,7 +2433,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
         // l'affichage ne change RIEN à la consommation des fichiers au tour suivant.
         // F-282 / SF-282-02 : la capture collée pendant le tour s'affiche DANS la bulle de la précision ; la
         // passerelle la rattache à la précision par son marqueur `[Image #N = chemin]` (SF-282-01).
-        this.steer(id, content, this.pendingAttachments().files, continuation);
+        this.steer(id, content, this.pendingAttachments().files, continuation, teams);
         this.depositNotices.set([]);
         this.mediaCounters = emptyCounters();
         this.mediaCaret = null;
@@ -2399,7 +2448,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
     this.depositNotices.set([]);
     this.mediaCounters = emptyCounters();
     this.mediaCaret = null;
-    this.startTurn(id, content, false, attachments, continuation);
+    this.startTurn(id, content, false, attachments, continuation, teams);
   }
 
   /**
@@ -2464,7 +2513,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
   /** Lance un tour avec cette demande — depuis la saisie, ou pour une précision arrivée trop tard. */
   private startTurn(id: string, content: string, force = false,
       attachments: { files: DepositedFileRef[]; ids: string[] } = { files: [], ids: [] },
-      continuation = false): void {
+      continuation = false, teams: TeamsCard | null = null): void {
     const userItem: AtelierThreadItem = {
       id: `local-user-${Date.now()}`,
       role: 'USER',
@@ -2472,6 +2521,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
       actions: [],
       // F-282 / SF-282-04 : la mention « ↪ suite » sur le message que l'utilisateur a marqué.
       ...(continuation ? { continuation: true } : {}),
+      // F-285 / SF-285-02 : la carte Teams, tout de suite dans la bulle (la même que celle du rechargement).
+      ...(teams ? { teams } : {}),
       // F-169 / SF-169-03 : les pièces jointes s'affichent DANS la bulle du message (elles défilent
       // avec le fil). Vide ⇒ champ absent, bulle sans bloc de fichiers.
       ...(attachments.files.length > 0 ? { files: attachments.files } : {}),
@@ -2817,7 +2868,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
           // et l'utilisateur seul sait si sa question touche vraiment la machine. On lui rend le
           // geste plutôt qu'un simple constat.
           if (RUNNER_DOOR_CODES.includes(code)) {
-            this.offerAskAnyway(id, content, code, reason);
+            this.offerAskAnyway(id, content, code, reason, teams);
           } else {
             this.notifyError(this.streamErrorMessage(code));
           }
@@ -2835,7 +2886,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // F-169 / SF-169-02 : les dépôts joints à CE message (première demande du tour) partent avec la
     // requête ; le backend les associe exactement à ce message. Une précision (steer) n'en porte pas.
     void this.atelier.streamChat(id, content, handlers, this.mode(), force, attachments.ids,
-      this.chatLane(), this.splitPane() !== null, null, null, false, continuation);
+      this.chatLane(), this.splitPane() !== null, null, null, false, continuation, ...teamsArg(teams));
     // Si la prise en main n'arrive pas, un proxy retient le flux : on suit le tour par fenêtres, EN
     // PLUS du flux d'origine — qui garde la fin du tour s'il est relâché le premier.
     this.armStreamProbe(id, handlers);
@@ -2967,7 +3018,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * Précisions refusées faute de tour vivant (`409 no_live_turn`) : le tour venait de rendre sa
    * réponse. Elles partent comme **un** message dès que l'écran voit la fin du tour — jamais perdues.
    */
-  private deferredPrecisions: { itemId: string; content: string; continuation: boolean }[] = [];
+  private deferredPrecisions: { itemId: string; content: string; continuation: boolean;
+    teams?: TeamsCard | null }[] = [];
 
   /** Numéro local des précisions : deux dépôts dans la même milliseconde restent distincts. */
   private precisionSeq = 0;
@@ -3110,7 +3162,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
     this.messages.update((current) => current.filter((m) => !ids.has(m.id)));
     // F-282 / SF-282-04 : une précision différée marquée « suite » repart comme message marqué.
     this.startTurn(id, deferred.map((d) => d.content).join('\n\n'), false, undefined,
-      deferred.some((d) => d.continuation));
+      deferred.some((d) => d.continuation),
+      // F-285 / SF-285-02 : une précision différée qui portait une carte Teams la garde (déjà envoyée : rattachée).
+      deferred.find((d) => d.teams)?.teams ?? null);
   }
 
   /**
@@ -3118,12 +3172,14 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * raison vient du serveur : elle nomme le poste et l'ancienneté de son dernier signe, ce qu'un
    * code seul ne pourrait pas dire.
    */
-  private offerAskAnyway(id: string, content: string, code: string, reason?: string): void {
+  private offerAskAnyway(id: string, content: string, code: string, reason?: string,
+      teams: TeamsCard | null = null): void {
     const message = reason && reason.trim() ? reason : this.streamErrorMessage(code);
     this.snackBar
       .open(message, 'Demander quand même', { duration: 12000, panelClass: 'snack-error' })
       .onAction()
-      .subscribe(() => this.startTurn(id, content, true));
+      // F-285 / SF-285-02 : la carte Teams déjà envoyée se rattache au renvoi (rien n'est consommé deux fois).
+      .subscribe(() => this.startTurn(id, content, true, undefined, false, teams));
   }
 
   /** Traduit un code d'erreur de flux en message utilisateur lisible (SF-28-05). */
@@ -3772,10 +3828,15 @@ export class AtelierComponent implements OnInit, OnDestroy {
   /** F-283 / SF-283-03 — Relève l'état du bouton « Teams » du sujet (silencieux en cas d'échec). */
   private loadTeamsUia(id: string): void {
     this.teamsUiaState.set(null);
+    this.teamsHostName.set(null);
+    // F-285 / SF-285-02 : un aperçu ou une carte d'un AUTRE sujet est abandonné (rien n'est consommé ; ses captures
+    // ne repartiront pas au tour suivant de cet autre sujet).
+    this.dropTeamsOf((workspaceId) => workspaceId !== id);
     this.teamsUia.subjectState(id).subscribe({
       next: (state) => {
         if (this.activeWorkspaceId() === id) {
           this.teamsUiaState.set(state.state);
+          this.teamsHostName.set(state.hostName ?? null);
         }
       },
       error: () => this.teamsUiaState.set(null),
@@ -3783,55 +3844,157 @@ export class AtelierComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * F-283 / SF-283-03 — Le bouton « Teams » : lit la conversation ouverte sur le poste du sujet et insère au
-   * curseur le bloc des messages NOUVEAUX, puis les marqueurs des captures (pièces jointes comme un dépôt).
-   * Rien de nouveau ⇒ « Tout insérer » propose tous les messages visibles.
+   * F-283 / SF-283-03, refait par F-285 / SF-285-02 (D1) — Le bouton « Teams » : lit la conversation ouverte sur le
+   * poste du sujet et montre l'APERÇU de ce qui partira. Rien n'est inséré ni consommé avant « Ajouter » puis l'envoi.
    */
   onTeamsUiaRead(all = false): void {
     const id = this.activeWorkspaceId();
     if (!id || this.teamsUiaBusy()) {
       return;
     }
+    // Un aperçu déjà ouvert est remplacé (rien n'est consommé).
+    this.dropTeamsOf((workspaceId) => workspaceId === id, true);
     this.teamsUiaBusy.set(true);
+    this.teamsPreview.set({ workspaceId: id, loading: true, result: null });
     this.teamsUia.collect(id, all).subscribe({
       next: (result) => {
         this.teamsUiaBusy.set(false);
-        if (this.activeWorkspaceId() !== id) {
+        const open = this.teamsPreview();
+        if (this.activeWorkspaceId() !== id || !open || open.workspaceId !== id || !open.loading) {
+          // L'aperçu a été annulé, ou le sujet a changé pendant la lecture : on ne garde rien.
+          this.teamsUia.cancel(id, result.id).subscribe({ error: () => undefined });
           return;
         }
-        this.insertTeamsBlock(result);
+        this.teamsPreview.set({ workspaceId: id, loading: false, result });
       },
       error: (err: unknown) => {
         this.teamsUiaBusy.set(false);
+        if (this.teamsPreview()?.workspaceId === id) {
+          this.teamsPreview.set(null);
+        }
         this.notifyError(httpErrorMessage(err, "La conversation Teams n'a pas pu être lue."));
       },
     });
   }
 
-  private insertTeamsBlock(result: TeamsUiaCollectResult): void {
-    if (!result.block || result.newCount === 0) {
-      this.snackBar.open(`Aucun nouveau message dans « ${result.title} ».`, 'Tout insérer', { duration: 6000 })
-        .onAction().subscribe(() => this.onTeamsUiaRead(true));
+  /** F-285 / SF-285-02 — « Ajouter » (Entrée) : la carte rejoint le message en préparation ; les captures, ses pièces. */
+  onTeamsPreviewAdd(): void {
+    const open = this.teamsPreview();
+    const result = open?.result;
+    if (!open || !result || result.newCount === 0 || !result.block) {
       return;
     }
     const markers: string[] = [];
+    const noticeIds: string[] = [];
     for (const file of result.deposits ?? []) {
       const next = nextMarker(this.mediaCounters, mediaKindOf(file.path));
       this.mediaCounters = next.counters;
-      markers.push(next.marker);
+      // Le marqueur part RÉSOLU après le bloc (texte F-283 : « [Image #1 = chemin] ») ; la puce n'en porte pas,
+      // sinon la saisie, qui ne le contient pas, la retirerait au premier caractère tapé (F-201).
+      markers.push(resolvedMarker(next.marker, file.path));
+      const noticeId = this.depositNoticeId();
+      noticeIds.push(noticeId);
       this.pushDepositNotice({
-        marker: next.marker,
-        id: this.depositNoticeId(),
+        id: noticeId,
         path: file.path,
         sizeLabel: humanFileSize(file.size),
         depositId: file.id,
         size: file.size,
       });
     }
-    const text = markers.length > 0 ? `${result.block}\n${markers.join(' ')}` : result.block;
-    const inserted = insertAtCaret(this.draft(), this.mediaCaret, text);
-    this.draft.set(inserted.draft);
-    this.mediaCaret = inserted.caret;
+    this.teamsPreview.set(null);
+    this.teamsAttached.set({ workspaceId: open.workspaceId, result, markers, noticeIds });
+  }
+
+  /** F-285 / SF-285-02 — « Annuler » (Échap) : l'aperçu se ferme, rien n'est consommé. */
+  onTeamsPreviewCancel(): void {
+    const open = this.teamsPreview();
+    this.teamsPreview.set(null);
+    if (open?.result) {
+      this.teamsUia.cancel(open.workspaceId, open.result.id).subscribe({ error: () => undefined });
+    }
+  }
+
+  /** F-285 / SF-285-02 — « Tout inclure » : tous les messages visibles, sans relire Teams. */
+  onTeamsPreviewIncludeAll(): void {
+    const open = this.teamsPreview();
+    if (!open?.result || this.teamsPreviewBusy()) {
+      return;
+    }
+    this.teamsPreviewBusy.set(true);
+    this.teamsUia.includeAll(open.workspaceId, open.result.id).subscribe({
+      next: (result) => {
+        this.teamsPreviewBusy.set(false);
+        if (this.teamsPreview()?.result?.id === result.id) {
+          this.teamsPreview.set({ workspaceId: open.workspaceId, loading: false, result });
+        }
+      },
+      error: (err: unknown) => {
+        this.teamsPreviewBusy.set(false);
+        this.teamsPreview.set(null);
+        this.notifyError(httpErrorMessage(err, "L'aperçu Teams n'a pas pu être élargi."));
+      },
+    });
+  }
+
+  /** F-285 / SF-285-02 (D3) — « Ouvrir *Y* » : l'aperçu est abandonné et le sujet habituel s'ouvre. */
+  onTeamsOpenSubject(workspaceId: string): void {
+    this.onTeamsPreviewCancel();
+    void this.router.navigate(['/atelier', workspaceId]);
+  }
+
+  /** F-285 / SF-285-02 — la vignette de la capture s'ouvre dans l'aperçu des pièces (F-228). */
+  onTeamsOpenCapture(capture: TeamsCaptureRef): void {
+    this.terminalView?.openDeposit({ id: capture.id, path: capture.path, size: capture.size });
+  }
+
+  /** F-285 / SF-285-02 — la croix de la puce Teams : la carte quitte le message, rien n'est consommé. */
+  onTeamsAttachedRemove(): void {
+    const attached = this.teamsAttached();
+    if (!attached) {
+      return;
+    }
+    this.teamsAttached.set(null);
+    this.depositNotices.update((list) => list.filter((n) => !attached.noticeIds.includes(n.id)));
+    this.teamsUia.cancel(attached.workspaceId, attached.result.id).subscribe({ error: () => undefined });
+  }
+
+  /**
+   * F-285 / SF-285-02 — abandonne l'aperçu et la carte des sujets désignés (changement de sujet, nouvelle lecture).
+   * `keepAttached` : une nouvelle lecture du même sujet ne retire pas la carte déjà ajoutée.
+   */
+  private dropTeamsOf(matches: (workspaceId: string) => boolean, keepAttached = false): void {
+    const open = this.teamsPreview();
+    if (open && matches(open.workspaceId)) {
+      this.teamsPreview.set(null);
+      if (open.result) {
+        this.teamsUia.cancel(open.workspaceId, open.result.id).subscribe({ error: () => undefined });
+      }
+    }
+    const attached = this.teamsAttached();
+    if (!keepAttached && attached && matches(attached.workspaceId)) {
+      this.teamsAttached.set(null);
+      this.depositNotices.update((list) => list.filter((n) => !attached.noticeIds.includes(n.id)));
+      this.teamsUia.cancel(attached.workspaceId, attached.result.id).subscribe({ error: () => undefined });
+    }
+  }
+
+  /** F-285 / SF-285-02 — le texte qui partira avec la carte ajoutée (sans la retirer de la puce). */
+  private previewTeamsContent(id: string, draft: string): string {
+    const attached = this.teamsAttached();
+    if (!attached || attached.workspaceId !== id || !attached.result.block) {
+      return draft;
+    }
+    const block = attached.markers.length > 0
+      ? `${attached.result.block}\n${attached.markers.join(' ')}` : attached.result.block;
+    return draft.length > 0 ? `${draft}\n\n${block}` : block;
+  }
+
+  /** F-285 / SF-285-02 — la carte est partie avec le message : la puce se vide (rien n'est annulé côté serveur). */
+  private releaseTeamsAttached(attached: TeamsAttachment | null): void {
+    if (attached && this.teamsAttached() === attached) {
+      this.teamsAttached.set(null);
+    }
   }
 
   /** Annule le dépôt en cours : la requête est interrompue et un bloc « annulé » est posé. */
@@ -5039,7 +5202,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * à sa place chronologique — l'utilisateur doit voir ce qu'il vient de dire, même si l'agent ne
    * le lira qu'à l'étape suivante.
    */
-  private steer(id: string, content: string, files: DepositedFileRef[] = [], continuation = false): void {
+  private steer(id: string, content: string, files: DepositedFileRef[] = [], continuation = false,
+      teams: TeamsCard | null = null): void {
     this.draft.set('');
     this.precisionSeq += 1;
     const itemId = `local-steer-${Date.now()}-${this.precisionSeq}`;
@@ -5055,16 +5219,18 @@ export class AtelierComponent implements OnInit, OnDestroy {
         ...(files.length > 0 ? { files } : {}),
         // F-282 / SF-282-04 : la précision marquée « suite » le dit dans sa bulle.
         ...(continuation ? { continuation: true } : {}),
+        // F-285 / SF-285-02 : la carte Teams de la précision.
+        ...(teams ? { teams } : {}),
       },
     ]);
-    this.atelier.steerChat(id, content, this.chatLane(), continuation).subscribe({
+    this.atelier.steerChat(id, content, this.chatLane(), continuation, ...teamsArg(teams)).subscribe({
       next: (accepted) => this.setPrecisionId(itemId, accepted.steerId),
       error: (err: unknown) => {
         // Le tour venait de rendre sa réponse : la précision partira comme un message dès que
         // l'écran en voit la fin — ou tout de suite, s'il l'a déjà vue.
         if (err instanceof HttpErrorResponse && err.status === 409
             && (err.error as { error?: string } | null)?.error === 'no_live_turn') {
-          this.deferredPrecisions.push({ itemId, content, continuation });
+          this.deferredPrecisions.push({ itemId, content, continuation, teams });
           this.flushDeferredPrecisions(id);
           return;
         }
