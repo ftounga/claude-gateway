@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.util.List;
 import java.util.UUID;
 
@@ -23,7 +22,6 @@ import fr.claudegateway.quota.ProviderPricingProperties;
 public class JarvisCostService {
 
     static final BigDecimal DEFAULT_USD_TO_EUR = new BigDecimal("0.92");
-    static final ZoneId ZONE = ZoneId.of("Europe/Paris");
 
     private final JarvisUsageDayRepository repository;
     private final Clock clock;
@@ -64,7 +62,10 @@ public class JarvisCostService {
     }
 
     public Summary costs(UUID userId) {
-        LocalDate today = LocalDate.ofInstant(clock.instant(), ZONE);
+        // F-286 / SF-286-03 — le jour de la LECTURE est celui de l'ÉCRITURE (JarvisUsageService.today() :
+        // LocalDate.now(clock)). Lire « aujourd'hui » à l'heure de Paris sur des lignes datées par l'horloge (UTC)
+        // affichait 0 € « aujourd'hui » chaque nuit entre minuit à Paris et minuit UTC (CI rouge à 23 h UTC).
+        LocalDate today = LocalDate.now(clock);
         List<JarvisUsageDay> month = repository.findByUserIdAndDayGreaterThanEqualOrderByDayAsc(userId,
                 today.withDayOfMonth(1));
         return new Summary(sum(month.stream().filter(d -> today.equals(d.getDay())).toList()), sum(month));

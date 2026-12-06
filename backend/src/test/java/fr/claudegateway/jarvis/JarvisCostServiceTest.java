@@ -44,4 +44,21 @@ class JarvisCostServiceTest {
         assertThat(costs.month().total()).isEqualByComparingTo("4.39"); // 4,77 $ × 0,92 = 4,3884
         assertThat(costs.month().opusTurns()).isEqualTo(3);
     }
+
+    @Test
+    void todayIsTheDayTheUsageWasWrittenOnEvenAtNightInParis() {
+        // F-286 / SF-286-03 — 23:30 UTC = 00:30 à Paris le lendemain : la ligne du jour (datée par la même horloge
+        // que l'écriture) reste « aujourd'hui ». Avant : 0 € (CI rouge chaque nuit entre 23 h et minuit UTC).
+        UUID alice = UUID.randomUUID();
+        JarvisUsageDayRepository repository = mock(JarvisUsageDayRepository.class);
+        JarvisUsageDay today = JarvisUsageDay.builder().userId(alice).day(LocalDate.of(2026, 12, 6))
+                .fastBrainCostUsd(BigDecimal.ZERO).opusCostUsd(new BigDecimal("1.06")).opusTurns(1)
+                .speechCostUsd(BigDecimal.ZERO).sttStreamCostUsd(BigDecimal.ZERO).build();
+        when(repository.findByUserIdAndDayGreaterThanEqualOrderByDayAsc(eq(alice), any())).thenReturn(List.of(today));
+        JarvisCostService service = new JarvisCostService(repository,
+                Clock.fixed(Instant.parse("2026-12-06T23:30:00Z"), ZoneOffset.UTC));
+
+        assertThat(service.costs(alice).today().opus()).isEqualByComparingTo("0.98");
+        assertThat(service.costs(alice).today().opusTurns()).isEqualTo(1);
+    }
 }

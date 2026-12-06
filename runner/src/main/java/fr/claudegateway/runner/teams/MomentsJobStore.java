@@ -93,7 +93,9 @@ public final class MomentsJobStore {
             Files.createDirectories(file.getParent());
             Path staging = Files.createTempFile(file.getParent(), "job-", ".tmp");
             Files.writeString(staging, job.toJson(mapper).toString(), StandardCharsets.UTF_8);
-            Files.move(staging, file, StandardCopyOption.REPLACE_EXISTING);
+            // F-286 / SF-286-03 — ATOMIC_MOVE : sans lui, la JVM efface la cible AVANT de renommer, et une
+            // relecture concurrente trouve le fichier absent (MomentsWorkerTest instable sur la CI).
+            Files.move(staging, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             // Ne pas pouvoir écrire l'état n'annule pas le travail en cours : il perdra seulement sa
             // reprise. On ne fait pas échouer une extraction d'une heure pour un disque plein.

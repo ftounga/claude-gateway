@@ -22,6 +22,12 @@ app:
   cost:
     bedrock-billing:
       enabled: false
+  # F-286 / SF-286-03 : travailleur de la file durable (async_jobs) désactivé en tests. Tous les contextes Spring
+  # d'une JVM de test partagent la MÊME base H2 : le travailleur réel d'un contexte en cache prenait les travaux
+  # déposés par le test d'un autre contexte (ClientMailDeposit/Ignore instables sur la CI). Les tests pilotent
+  # la file eux-mêmes (queue.claim / worker.drain).
+  jobs:
+    enabled: false
   # F-110 : travailleur de la file des courriels du client désactivé en tests ; ClientMailOutbox.runOnce() est
   # appelé directement.
   client-mail:
