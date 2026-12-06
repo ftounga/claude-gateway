@@ -9,7 +9,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +43,19 @@ class TeamsRecordingToolsTest {
 
     @TempDir
     Path home;
+
+    /**
+     * Le travail des moments tourne HORS du fil de l'appel et écrit dans {@code home}. Sans l'attendre,
+     * il écrivait encore pendant que JUnit effaçait le dossier temporaire : « Failed to delete temp
+     * directory » sur la CI GitHub (F-286), jamais sur le poste — une course, pas un défaut du produit.
+     */
+    private final ExecutorService momentsPool = Executors.newSingleThreadExecutor();
+
+    @AfterEach
+    void waitForMoments() throws InterruptedException {
+        momentsPool.shutdown();
+        assertTrue(momentsPool.awaitTermination(30, TimeUnit.SECONDS), "travail des moments non terminé");
+    }
 
     private PaperTeams teamsWithRecording() {
         PaperTeams teams = new PaperTeams()
@@ -285,6 +302,7 @@ class TeamsRecordingToolsTest {
                 (command, dir, timeout) -> FakeProcesses.version("ffmpeg"),
                 (url, into) -> 0L, message -> { }, name -> binary);
         SceneFrames frames = new SceneFrames(toolchain, new FakeProcesses().succeedingWith(List.of()));
-        return new MomentsWorker(new MomentsJobStore(folder), frames, (workspaceId, image) -> "img-1");
+        return new MomentsWorker(new MomentsJobStore(folder), frames, (workspaceId, image) -> "img-1",
+                momentsPool);
     }
 }

@@ -124,8 +124,13 @@ class ClientMailDepositIntegrationTest {
         return mvc.perform(req);
     }
 
+    /** La file est PARTAGÉE par toutes les classes du même contexte Spring : des travaux laissés en attente par
+     *  d'autres tests passent avant ceux de ce test (plus anciens). On prend donc toute la file, jamais « 50 »
+     *  — instable sur la CI GitHub, où l'ordre des classes diffère du poste (F-286). */
+    private static final int WHOLE_QUEUE = 10_000;
+
     private void runJobs() {
-        for (AsyncJobQueue.Job job : queue.claim(ClientMailDepositService.JOB_KIND, 50, "test")) {
+        for (AsyncJobQueue.Job job : queue.claim(ClientMailDepositService.JOB_KIND, WHOLE_QUEUE, "test")) {
             handler.handle(job);
             queue.complete(job.id(), "test", 1, java.math.BigDecimal.ZERO);
         }
@@ -162,7 +167,7 @@ class ClientMailDepositIntegrationTest {
     @DisplayName(".msg : lu par POI, même pipeline")
     void msgAccepted() throws Exception {
         deposit("tok-alice", "Fortec.msg", OutlookMsgReaderTest.simple("<msg-" + UUID.randomUUID() + "@x>",
-                "RE: Alarme Fortec")).andExpect(jsonPath("$.outcome").value("ACCEPTED"));
+                "RE: Alarme Fortec", java.time.Instant.now().minusSeconds(3600))).andExpect(jsonPath("$.outcome").value("ACCEPTED"));
         assertThat(depositedOf(alice)).hasSize(1);
     }
 
@@ -175,7 +180,7 @@ class ClientMailDepositIntegrationTest {
         deposit("tok-alice", "b.eml", eml("<dup@edenred.com>", "Sujet (copie)", OffsetDateTime.now().minusMinutes(1)))
                 .andExpect(jsonPath("$.outcome").value("DUPLICATE"));
         assertThat(depositedOf(alice)).hasSize(1);
-        assertThat(queue.claim(ClientMailDepositService.JOB_KIND, 50, "dup").stream()
+        assertThat(queue.claim(ClientMailDepositService.JOB_KIND, WHOLE_QUEUE, "dup").stream()
                 .filter(j -> j.userId().equals(alice.getId()))).hasSize(1);
     }
 

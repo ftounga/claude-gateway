@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import fr.claudegateway.atelier.AtelierAccessService;
 import fr.claudegateway.auth.CurrentUser;
 import fr.claudegateway.shared.error.ErrorResponse;
@@ -45,6 +47,7 @@ public class HostCommandController {
     }
 
     /** Corps d'un dépôt. Délais en secondes. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
     public record SubmitRequest(String command, String shell, UUID projectId, Integer timeoutSeconds,
             Integer queueTimeoutSeconds, String clientLabel) {
     }

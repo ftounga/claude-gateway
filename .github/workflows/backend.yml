@@ -1,8 +1,8 @@
-name: Backend CI/CD
+name: Backend — déploiement manuel
 
-# Auto-trigger sur push désactivé pendant la vague de dev V1 : le CI recrée backend-secrets
-# depuis des GitHub Secrets non encore configurés (dont APP_JWT_SECRET). Déploiement staging
-# manuel (kustomize) en fin de vague. Réactiver le bloc push: une fois les GitHub Secrets en place.
+# DÉPLOIEMENT MANUEL UNIQUEMENT (workflow_dispatch). Ne jamais ajouter de déclencheur push / pull_request :
+# les tests automatiques sur PR et sur main vivent dans ci.yml (F-286). Historique : le CI recrée backend-secrets
+# depuis des GitHub Secrets (dont APP_JWT_SECRET) ; le déploiement courant passe par deploy2.sh.
 on:
   workflow_dispatch:
 
@@ -17,30 +17,11 @@ env:
   EKS_CLUSTER_NAME: ${{ secrets.EKS_CLUSTER_NAME }}
 
 jobs:
+  # F-286 — Les tests sont définis UNE fois, dans ci.yml (joué aussi sur chaque PR et chaque push sur
+  # main). Ce workflow ne fait que DÉPLOYER, et seulement à la main (workflow_dispatch).
   test:
     name: Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-          cache: maven
-
-      - name: Run tests (unitaires + intégration)
-        run: cd backend && ./mvnw verify -q
-
-      # F-81 / SF-81-01 — Tests de contrat runner ↔ gateway. `backend/` et `runner/` sont deux
-      # projets Maven distincts qui ne se voient pas : le 2026-09-10, un champ renommé d'un seul
-      # côté a paralysé tout appairage de machine neuve pendant DEUX JOURS sans qu'aucune
-      # compilation, aucun test, aucune image ne bronche. Sans cette étape, le garde-fou ne joue
-      # qu'en local — et ce qui ne tourne qu'en local ne garde rien de ce qui part en production.
-      # Le script impose l'ordre d'installation que le module ne peut pas imposer lui-même.
-      - name: Tests de contrat (runner ↔ gateway)
-        run: ./scripts/contract-tests.sh
+    uses: ./.github/workflows/ci.yml
 
   build-and-deploy:
     name: Build & Deploy
