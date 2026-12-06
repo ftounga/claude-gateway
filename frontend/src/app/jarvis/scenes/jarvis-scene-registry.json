@@ -35,6 +35,7 @@
     "email_me": { "scene": "S1", "cible": "S1", "libelle": "Courriel pour vous" },
     "capturer_preuves": { "scene": "S1", "cible": "S1", "libelle": "Preuves capturées" },
     "galerie_images": { "scene": "S1", "cible": "S1", "libelle": "Galerie d'images", "pluriel": "{n} galeries d'images" },
+    "teams_conversation_ouverte": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Lecture de la conversation Teams ouverte" },
     "page_publish": { "scene": "S7", "cible": "S7", "libelle": "Page publiée" },
     "page_pdf": { "scene": "S7", "cible": "S7", "libelle": "PDF d'une page" },
     "page_lire": { "scene": "S7", "cible": "S7", "libelle": "Lecture d'une page" },
