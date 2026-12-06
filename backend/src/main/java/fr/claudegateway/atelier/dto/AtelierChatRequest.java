@@ -50,7 +50,23 @@ public record AtelierChatRequest(
         @Size(max = 2000, message = "La part entendue est trop longue.")
         String heardBeforeCut,
 
-        Boolean presentation) {
+        Boolean presentation,
+
+        Boolean continuation) {
+
+    /** Forme d'avant F-282 / SF-282-04 : envoi non marqué « suite ». */
+    public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,
+            Integer chantier, Boolean split, String via, String heardBeforeCut, Boolean presentation) {
+        this(message, mode, force, attachedDepositIds, chantier, split, via, heardBeforeCut, presentation, null);
+    }
+
+    /**
+     * F-282 / SF-282-04 — l'utilisateur a marqué cet envoi « suite de la réponse précédente » (bouton « ↪ Suite » du
+     * composer) : absent ⇒ non, l'envoi est une demande indépendante, quel que soit le délai depuis la réponse.
+     */
+    public boolean continuationOrDefault() {
+        return Boolean.TRUE.equals(continuation);
+    }
 
     /** Forme d'avant F-241 / SF-241-03 : pas de mode présentation transmis. */
     public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,

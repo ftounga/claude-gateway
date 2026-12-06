@@ -55,6 +55,7 @@ arrivent ; il refait une capture et obtient une deuxième analyse complète du m
 |---|---|---|
 | SF-282-01 | Backend : la capture d'une précision est consommée et rattachée à la précision ; doctrine « suite du même fil » ; marqueur « juste après une réponse » | 1 j |
 | SF-282-02 | Frontend : la bulle de la précision montre sa capture et dit « ajoutée à l'analyse en cours » | 0,5 j |
+| SF-282-04 | **Amendement PO du 06/12** : le bouton « ↪ Suite » est finalement retenu — c'est l'utilisateur qui dit la suite ; la note « message N s après ta réponse » (fenêtre 300 s) est supprimée | 1 j |
 
 ## Préoccupations transversales
 Aucune (ni auth, ni tenant, ni plans/limites, ni routage).

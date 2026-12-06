@@ -244,6 +244,46 @@ class AtelierChatControllerSteerTest {
 
     // ------------------------------------------------------------------ outillage
 
+    /**
+     * F-282 / SF-282-04 — la « suite » indiquée par l'utilisateur voyage avec le texte : le tour neuf la reçoit, la
+     * précision qui rouvre un tour de suite aussi ; l'écran, lui, ne voit jamais la marque.
+     */
+    @Test
+    void laSuiteIndiqueeVoyageAvecLeTexteJusquAuServiceEtJamaisALEcran() {
+        RecordingEmitter ecran = emitter();
+        AtomicInteger appels = new AtomicInteger();
+        when(chatService.chatStreaming(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenAnswer(invocation -> {
+            if (appels.incrementAndGet() == 1) {
+                controller().steer(PROJET, new AtelierChatRequest("il a répondu", null, null, null, null, null, null,
+                        null, null, Boolean.TRUE));
+                return result("premier");
+            }
+            return result("suite");
+        });
+
+        controller().stream(PROJET, new AtelierChatRequest("analyse ce fil", null, null, null, null, null, null, null,
+                null, Boolean.TRUE));
+
+        String mark = ComplementFollowUp.CONTINUATION_MARK;
+        verify(chatService).chatStreaming(eq(ALICE), eq(PROJET), org.mockito.ArgumentMatchers.isNull(),
+                eq(mark + "analyse ce fil"), any(), any(), anyBoolean(), any());
+        verify(chatService).chatStreaming(eq(ALICE), eq(PROJET), org.mockito.ArgumentMatchers.isNull(),
+                eq(mark + "il a répondu"), any(), any(), anyBoolean(), any());
+        assertThat(ecran.payloads()).noneMatch(p -> p.contains(mark));
+    }
+
+    @Test
+    void sansLeBoutonAucuneMarqueNePartMemeSiLeTexteEnContenait() {
+        emitter();
+        when(chatService.chatStreaming(any(), any(), any(), any(), any(), any(), anyBoolean(), any()))
+                .thenReturn(result("ok"));
+
+        controller().stream(PROJET, new AtelierChatRequest(ComplementFollowUp.CONTINUATION_MARK + "question neuve"));
+
+        verify(chatService).chatStreaming(eq(ALICE), eq(PROJET), org.mockito.ArgumentMatchers.isNull(),
+                eq("question neuve"), any(), any(), anyBoolean(), any());
+    }
+
     private RecordingEmitter emitter() {
         RecordingEmitter emitter = new RecordingEmitter();
         emitters.addLast(emitter);

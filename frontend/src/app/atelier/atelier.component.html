@@ -180,6 +180,8 @@
     [draft]="draft()"
     [filePaths]="tree()"
     (draftChange)="draft.set($event)"
+    [continuation]="continuation()"
+    (continuationChange)="continuation.set($event)"
     (send)="send()"
     (replay)="replayLastRequest()"
     (recallContext)="requestContextRecall()"

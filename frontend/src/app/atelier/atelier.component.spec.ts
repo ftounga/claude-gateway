@@ -282,6 +282,61 @@ describe('AtelierComponent', () => {
     });
   });
 
+  describe('« ↪ Suite » : c’est l’utilisateur qui dit la suite (F-282 / SF-282-04)', () => {
+    it('éteint par défaut : le nouveau tour part SANS indicateur', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+
+      expect(component.continuation()).toBeFalse();
+      component.draft.set('quelle heure à Montréal ?');
+      component.send();
+
+      expect(service.streamChat).toHaveBeenCalledTimes(1);
+      expect(service.streamChat.calls.mostRecent().args[11]).toBeFalse();
+      expect(component.messages().at(-1)?.continuation).toBeUndefined();
+    });
+
+    it('allumé : le tour part avec l’indicateur, la bulle dit « suite », puis le bouton se rééteint', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+
+      component.continuation.set(true);
+      component.draft.set('il vient de répondre ceci');
+      component.send();
+
+      expect(service.streamChat.calls.mostRecent().args[11]).toBeTrue();
+      expect(component.messages().at(-1)?.continuation).toBeTrue();
+      expect(component.continuation()).toBeFalse();
+    });
+
+    it('pendant un tour : la précision marquée part avec l’indicateur sur /steer, puis le bouton se rééteint', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+      service.steerChat.and.returnValue(of({ steerId: 's1' }) as never);
+      component.draft.set('analyse ce fil');
+      component.send();
+
+      component.continuation.set(true);
+      component.draft.set('entre temps il a écrit ça');
+      component.send();
+
+      expect(service.steerChat).toHaveBeenCalledTimes(1);
+      expect(service.steerChat.calls.mostRecent().args[3]).toBeTrue();
+      expect(component.messages().at(-1)?.continuation).toBeTrue();
+      expect(component.continuation()).toBeFalse();
+
+      component.draft.set('et une question à part');
+      component.send();
+      expect(service.steerChat.calls.mostRecent().args[3]).toBeFalse();
+    });
+  });
+
   describe('alerte d\'onglet en fin de tour (F-185 / SF-185-05)', () => {
     function finish(planSubmitted: boolean): { plan: jasmine.Spy; done: jasmine.Spy } {
       setup();
@@ -1086,7 +1141,9 @@ describe('AtelierComponent', () => {
         // L'avant-dernier argument est « demander quand même » (F-161 / SF-161-01) : un rejeu ordinaire
         // ne force RIEN — il repasse par la porte du runner comme le tour d'origine.
         // F-169 / SF-169-02 : dernier argument = pièces jointes désignées (vide pour un rejeu).
+        // F-282 / SF-282-04 : un rejeu n'est jamais marqué « suite » (dernier argument).
         'w1', 'Analyse le dépôt', jasmine.anything(), jasmine.anything(), false, [], null, false,
+        null, null, false, false,
       );
       expect(component.unanswered()).toBeFalse();
       expect(component.submitting()).toBeTrue();
@@ -2407,7 +2464,8 @@ describe('AtelierComponent', () => {
     // F-120 / SF-120-02 : le mode du tour est passé en 4e argument (défaut ACT).
     // F-169 / SF-169-02 : 6e argument = pièces jointes désignées (vide sans pièce jointe).
     expect(service.streamChat)
-      .toHaveBeenCalledWith('w1', 'Modifie main.ts', jasmine.anything(), 'ACT', false, [], null, false);
+      .toHaveBeenCalledWith('w1', 'Modifie main.ts', jasmine.anything(), 'ACT', false, [], null, false,
+        null, null, false, false);
     const messages = component.messages();
     expect(messages.length).toBe(2);
     expect(messages[0].role).toBe('USER');
@@ -5139,7 +5197,7 @@ describe('AtelierComponent', () => {
 
     component.send();
 
-    expect(service.steerChat).toHaveBeenCalledWith('w1', 'en fait, saute les tests', null);
+    expect(service.steerChat).toHaveBeenCalledWith('w1', 'en fait, saute les tests', null, false);
     // Aucun second tour n'est ouvert : c'est une précision, pas une nouvelle demande.
     expect(service.streamChat).not.toHaveBeenCalled();
     // Et elle apparaît tout de suite dans le fil : l'utilisateur doit voir ce qu'il vient de dire.

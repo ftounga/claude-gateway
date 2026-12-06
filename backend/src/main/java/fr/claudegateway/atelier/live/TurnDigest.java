@@ -58,7 +58,9 @@ public final class TurnDigest {
         if (text == null || text.isBlank()) {
             return;
         }
-        this.demand = truncate(text.strip().replaceAll("\\s+", " "), MAX_DEMAND_CHARS);
+        // F-282 / SF-282-04 : la marque « suite » qui voyage avec le texte n'entre pas dans le résumé.
+        this.demand = truncate(fr.claudegateway.atelier.ComplementFollowUp.withoutMark(text).strip()
+                .replaceAll("\\s+", " "), MAX_DEMAND_CHARS);
     }
 
     /** Lit un événement publié par le tour. Une charge utile inattendue est ignorée, jamais fatale. */

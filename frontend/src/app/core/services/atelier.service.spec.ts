@@ -345,6 +345,23 @@ describe('AtelierService', () => {
     expect(common.chantier).toBeUndefined();
   });
 
+  it('F-282 / SF-282-04 : `continuation` ne voyage que si l’utilisateur a marqué la suite', async () => {
+    const fetchSpy = spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(null, { status: 500 })));
+    const handlers = { onAction: () => undefined, onText: () => undefined, onDone: () => undefined,
+      onError: () => undefined };
+    await service.streamChat('w1', 'go', handlers);
+    expect(JSON.parse((fetchSpy.calls.mostRecent().args[1] as RequestInit).body as string).continuation)
+      .toBeUndefined();
+    await service.streamChat('w1', 'go', handlers, 'ACT', false, [], null, false, null, null, false, true);
+    expect(JSON.parse((fetchSpy.calls.mostRecent().args[1] as RequestInit).body as string).continuation)
+      .toBeTrue();
+
+    service.steerChat('w1', 'il a écrit', null, true).subscribe();
+    const marked = httpMock.expectOne('/api/workspaces/w1/chat/steer');
+    expect(marked.request.body).toEqual({ message: 'il a écrit', continuation: true });
+    marked.flush({ steerId: 's1', turnId: 't1' });
+  });
+
   it('POSTs a manual compaction to /api/workspaces/{id}/chat/compact (F-162 / SF-162-04)', () => {
     let received: { compacted: boolean; summarizedTurns: number } | undefined;
     service.compactThread('w1').subscribe((r) => (received = r));

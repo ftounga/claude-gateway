@@ -581,6 +581,11 @@ export interface AtelierMessage {
   chantier?: number | null;
   /** F-245 / SF-245-03 — la cible d'une ligne-lien (`role = LINK`) ; absent ou `null` pour tout autre message. */
   link?: AtelierMessageLink | null;
+  /**
+   * F-282 / SF-282-04 — `true` si l'utilisateur a marqué ce message « suite de la réponse précédente » (bouton
+   * « ↪ Suite ») ; absent sinon (et pour tout message d'avant).
+   */
+  continuation?: boolean | null;
 }
 
 /** Action de fichier réalisée par l'agent pendant un tour : `type` = `read` ou `write`. */
@@ -606,6 +611,11 @@ export interface AtelierChatRequest {
    * historique (F-115), rétrocompat stricte.
    */
   attachedDepositIds?: string[];
+  /**
+   * F-282 / SF-282-04 — l'utilisateur dit que cet envoi est la SUITE de la réponse précédente. Absent ⇒ demande
+   * indépendante, quel que soit le délai depuis la réponse.
+   */
+  continuation?: boolean;
 }
 
 /** Réponse de `POST /api/workspaces/{id}/chat`. */

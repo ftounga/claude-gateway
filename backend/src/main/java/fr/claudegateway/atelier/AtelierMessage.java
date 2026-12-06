@@ -145,6 +145,14 @@ public class AtelierMessage {
     @Column(name = "link_status", length = 16)
     private String linkStatus;
 
+    /**
+     * F-282 / SF-282-04 — {@code TRUE} si l'utilisateur a marqué ce message (ou cette précision) « suite de la réponse
+     * précédente » ; {@code null} sinon (et pour tout ce qui précède). Donnée d'<b>affichage</b> : la mention « suite »
+     * de la bulle au rechargement.
+     */
+    @Column(name = "continuation")
+    private Boolean continuation;
+
     /** Vrai si le message est une ligne-lien du fil Jarvis. */
     public boolean isLink() {
         return ROLE_LINK.equals(role);

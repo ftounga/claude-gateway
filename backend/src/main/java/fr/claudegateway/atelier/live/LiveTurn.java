@@ -395,7 +395,9 @@ public final class LiveTurn {
                 steer = new Steer(UUID.randomUUID().toString(), trimmed, System.currentTimeMillis());
             }
             steers.addLast(steer);
-            publish(STEER_QUEUED, new SteerQueued(steer.steerId(), steer.text(), steer.queuedAtMs()));
+            // F-282 / SF-282-04 : l'écran voit le texte de l'utilisateur, jamais la marque « suite » qui voyage avec.
+            publish(STEER_QUEUED, new SteerQueued(steer.steerId(),
+                    fr.claudegateway.atelier.ComplementFollowUp.withoutMark(steer.text()), steer.queuedAtMs()));
             return new SteerReceipt(SteerReceipt.Status.ACCEPTED, steer.steerId(), turnId);
         } finally {
             lock.unlock();
