@@ -157,7 +157,7 @@ jobs:
 
       # Configuration Karma du projet (karma.conf.js) : ChromeHeadlessNoSandbox, 1440 × 900.
       - name: Tests frontend
-        run: cd frontend && npm test -- --watch=false
+        run: cd frontend && npm test -- --watch=false --reporters=dots
 
   frontend-build:
     name: Frontend (build)

@@ -8,7 +8,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,6 +40,16 @@ class TeamsMomentsToolsTest {
 
     @TempDir
     Path home;
+
+    /** Le travail tourne hors du fil de l'appel et écrit dans {@code home} : l'attendre avant que JUnit
+     *  efface le dossier (même course que TeamsRecordingToolsTest sur la CI GitHub, F-286). */
+    private final ExecutorService momentsPool = Executors.newSingleThreadExecutor();
+
+    @AfterEach
+    void waitForMoments() throws InterruptedException {
+        momentsPool.shutdown();
+        assertTrue(momentsPool.awaitTermination(30, TimeUnit.SECONDS), "travail des moments non terminé");
+    }
 
     @Test
     void loutil_rend_la_main_tout_de_suite_et_diffuse_ses_etapes() throws Exception {
@@ -207,7 +221,7 @@ class TeamsMomentsToolsTest {
         // suffit ici — les moments eux-mêmes sont éprouvés par MomentsWorkerTest.
         SceneFrames frames = new SceneFrames(toolchain, new FakeProcesses().succeedingWith(List.of()));
         MomentsWorker worker = new MomentsWorker(new MomentsJobStore(folder), frames,
-                (workspaceId, image) -> "img-1");
+                (workspaceId, image) -> "img-1", momentsPool);
         return new PaperTeams().tools().withMoments(worker);
     }
 }

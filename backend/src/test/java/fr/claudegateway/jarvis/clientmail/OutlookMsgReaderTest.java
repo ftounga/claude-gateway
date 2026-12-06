@@ -16,6 +16,12 @@ class OutlookMsgReaderTest {
     static final Instant SENT = Instant.parse("2026-11-06T16:42:00Z");
 
     static byte[] simple(String messageId, String subject) throws Exception {
+        return simple(messageId, subject, SENT);
+    }
+
+    /** Date de remise choisie : un dépôt refuse les courriers de plus de 30 jours, une date FIXE finit
+     *  donc par tomber hors fenêtre (ce fut le cas le 2026-12-06, 30 jours après {@link #SENT}). */
+    static byte[] simple(String messageId, String subject, Instant sent) throws Exception {
         return new MsgFixture()
                 .string(OutlookMsgReader.MESSAGE_CLASS, "IPM.Note")
                 .string(OutlookMsgReader.SUBJECT, subject)
@@ -25,7 +31,7 @@ class OutlookMsgReaderTest {
                 .string(OutlookMsgReader.INTERNET_MESSAGE_ID, messageId)
                 .string(OutlookMsgReader.IN_REPLY_TO, "<prev-1@edenred.com>")
                 .string(OutlookMsgReader.BODY, "Bonjour Franck,\r\n\r\n\r\nL'alarme Fortec est corrigée en recette.\r\n")
-                .time(OutlookMsgReader.DELIVERY_TIME, SENT)
+                .time(OutlookMsgReader.DELIVERY_TIME, sent)
                 .recipient("franck.tounga@edenred.com", "Franck", 1)
                 .recipient("chef@edenred.com", "Chef", 2)
                 .bytes();

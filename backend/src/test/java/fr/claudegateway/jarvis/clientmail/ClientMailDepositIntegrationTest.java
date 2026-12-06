@@ -162,7 +162,7 @@ class ClientMailDepositIntegrationTest {
     @DisplayName(".msg : lu par POI, même pipeline")
     void msgAccepted() throws Exception {
         deposit("tok-alice", "Fortec.msg", OutlookMsgReaderTest.simple("<msg-" + UUID.randomUUID() + "@x>",
-                "RE: Alarme Fortec")).andExpect(jsonPath("$.outcome").value("ACCEPTED"));
+                "RE: Alarme Fortec", java.time.Instant.now().minusSeconds(3600))).andExpect(jsonPath("$.outcome").value("ACCEPTED"));
         assertThat(depositedOf(alice)).hasSize(1);
     }
 

@@ -100,8 +100,12 @@ class ClientMailIgnoreIntegrationTest {
                 .shell("posix").elevated(false).build());
     }
 
-    private void deposit(String token, String from, String subject, boolean bulk) throws Exception {
-        String eml = "From: " + from + "\r\nSubject: " + subject + "\r\nMessage-ID: <" + UUID.randomUUID() + "@x>\r\n"
+    /** Rend le Message-ID déposé : les dates RFC 1123 sont à la SECONDE, plusieurs dépôts tombent dans la même
+     *  et l'ordre « plus récent d'abord » n'est alors pas déterminé — on retrouve un courrier par son identifiant
+     *  (instable sur la CI GitHub, plus rapide que le poste, F-286). */
+    private String deposit(String token, String from, String subject, boolean bulk) throws Exception {
+        String messageId = "<" + UUID.randomUUID() + "@x>";
+        String eml = "From: " + from + "\r\nSubject: " + subject + "\r\nMessage-ID: " + messageId + "\r\n"
                 + (bulk ? "List-Unsubscribe: <mailto:u@x>\r\n" : "")
                 + "Date: " + DateTimeFormatter.RFC_1123_DATE_TIME.withLocale(Locale.ENGLISH).format(OffsetDateTime.now())
                 + "\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\ncorps " + UUID.randomUUID();
@@ -112,6 +116,13 @@ class ClientMailIgnoreIntegrationTest {
             handler.handle(job);
             queue.complete(job.id(), "t", 1, java.math.BigDecimal.ZERO);
         }
+        return messageId;
+    }
+
+    private JarvisMailItem byMessageId(RunnerHost h, String messageId) {
+        String bare = messageId.substring(1, messageId.length() - 1);
+        return of(h).stream().filter(i -> i.getMessageId() != null && i.getMessageId().contains(bare))
+                .findFirst().orElseThrow();
     }
 
     private List<JarvisMailItem> of(RunnerHost h) {
@@ -146,13 +157,13 @@ class ClientMailIgnoreIntegrationTest {
                 && i.getTriageReason().equals(ClientMailIgnoreService.RULE_REASON))).hasSize(4);
 
         clearInvocations(agentProvider);
-        deposit("tok-e", "alertes@monitoring.edenred.com", "[PROD] Job 2000 KO", false);
+        String job2000 = deposit("tok-e", "alertes@monitoring.edenred.com", "[PROD] Job 2000 KO", false);
         verify(agentProvider, never()).nextTurn(any(AgentTurnRequest.class));
-        assertThat(of(edenred).get(0).getTriage()).isEqualTo(JarvisMailItem.Triage.A_IGNORER);
+        assertThat(byMessageId(edenred, job2000).getTriage()).isEqualTo(JarvisMailItem.Triage.A_IGNORER);
 
         // Une règle d'EDENRED ne touche pas CAGIP.
-        deposit("tok-c", "alertes@monitoring.edenred.com", "[PROD] Job 3000 KO", false);
-        assertThat(of(cagip).get(0).getTriageReason()).isNotEqualTo(ClientMailIgnoreService.RULE_REASON);
+        String job3000 = deposit("tok-c", "alertes@monitoring.edenred.com", "[PROD] Job 3000 KO", false);
+        assertThat(byMessageId(cagip, job3000).getTriageReason()).isNotEqualTo(ClientMailIgnoreService.RULE_REASON);
 
         String rules = mvc.perform(get("/jarvis/client-mail").header("Authorization", a))
                 .andReturn().getResponse().getContentAsString();

@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
 import { TerminalJourneyChipComponent } from './terminal-journey-chip.component';
-import { TerminalJourneyStripComponent } from './terminal-journey-strip.component';
+import { LOW_SCREEN_MEDIA, TerminalJourneyStripComponent } from './terminal-journey-strip.component';
 import { JourneyService } from '../../core/services/journey.service';
 import { SubjectJourney, journeyLabel } from '../../core/models/journey.models';
 
@@ -16,7 +16,10 @@ const libre: SubjectJourney = { mode: 'LIBRE', phase: null, phaseLabel: null, ph
 describe('F-176 — le parcours du sujet', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(), provideHttpClientTesting(), provideNoopAnimations()],
+      // Écran « haut » fixé : sans ce fournisseur, le plan se replie selon la hauteur RÉELLE de la fenêtre
+      // de test (SF-223-03) — vert sur le poste, rouge sur la CI GitHub (F-286).
+      providers: [provideHttpClient(), provideHttpClientTesting(), provideNoopAnimations(),
+        { provide: LOW_SCREEN_MEDIA, useValue: null }],
     });
   });
 
