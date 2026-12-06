@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-285 / SF-285-01 - VOIR ET VALIDER CE QUI PART DE TEAMS.
+
+      teams_uia_collections : une lecture de la conversation Teams ouverte, gardee telle qu'elle a ete montree
+      (apercu) puis envoyee. PREVIEW (bouton du sujet), PENDING (raccourci du poste, a valider), SENT, CANCELLED.
+      Les messages ne sont retenus comme envoyes (teams_uia_sent_messages) qu'a l'envoi. Toute lecture filtre
+      user_id + workspace_id. Purge des collectes non envoyees de plus de 7 jours.
+
+      atelier_messages.teams_collection_id : la collecte rendue en carte dans le fil (donnee d'affichage ; le texte
+      envoye au modele reste le bloc du message). Colonne additive nullable.
+
+      Index (user_id, conversation_key, sent_at) : le sujet ou une conversation est partie en dernier (garde-fou D3).
+
+      Rollback : table, colonne et index se retirent.
+    -->
+
+    <changeSet id="285-01-teams-uia-collections" author="claude-gateway">
+        <createTable tableName="teams_uia_collections">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="conversation_key" type="varchar(300)"><constraints nullable="false"/></column>
+            <column name="title" type="varchar(500)"><constraints nullable="false"/></column>
+            <column name="origin" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="status" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="include_all" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="new_count" type="int"><constraints nullable="false"/></column>
+            <column name="total_count" type="int"><constraints nullable="false"/></column>
+            <column name="image_notice" type="varchar(500)"/>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="sent_at" type="timestamp with time zone"/>
+        </createTable>
+        <createIndex tableName="teams_uia_collections" indexName="idx_teams_uia_coll_user_ws_status">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+            <column name="status"/>
+        </createIndex>
+        <createIndex tableName="teams_uia_collections" indexName="idx_teams_uia_coll_created">
+            <column name="created_at"/>
+        </createIndex>
+        <addColumn tableName="atelier_messages">
+            <column name="teams_collection_id" type="uuid"/>
+        </addColumn>
+        <createIndex tableName="teams_uia_sent_messages" indexName="idx_teams_uia_sent_user_key_at">
+            <column name="user_id"/>
+            <column name="conversation_key"/>
+            <column name="sent_at"/>
+        </createIndex>
+        <rollback>
+            <dropIndex tableName="teams_uia_sent_messages" indexName="idx_teams_uia_sent_user_key_at"/>
+            <dropColumn tableName="atelier_messages" columnName="teams_collection_id"/>
+            <dropTable tableName="teams_uia_collections"/>
+        </rollback>
+    </changeSet>
+
+    <!-- Textes longs : text sous PostgreSQL, varchar(1000000) sous H2 (validation Hibernate, patron de 041). -->
+    <changeSet id="285-01-teams-uia-collections-texts-postgresql" author="claude-gateway" dbms="postgresql">
+        <addColumn tableName="teams_uia_collections">
+            <column name="messages_json" type="text" defaultValue="[]"><constraints nullable="false"/></column>
+            <column name="block" type="text"/>
+            <column name="deposits_json" type="text"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="teams_uia_collections" columnName="deposits_json"/>
+            <dropColumn tableName="teams_uia_collections" columnName="block"/>
+            <dropColumn tableName="teams_uia_collections" columnName="messages_json"/>
+        </rollback>
+    </changeSet>
+
+    <changeSet id="285-01-teams-uia-collections-texts-h2" author="claude-gateway" dbms="h2">
+        <addColumn tableName="teams_uia_collections">
+            <column name="messages_json" type="varchar(1000000)" defaultValue="[]"><constraints nullable="false"/></column>
+            <column name="block" type="varchar(1000000)"/>
+            <column name="deposits_json" type="varchar(1000000)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="teams_uia_collections" columnName="deposits_json"/>
+            <dropColumn tableName="teams_uia_collections" columnName="block"/>
+            <dropColumn tableName="teams_uia_collections" columnName="messages_json"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

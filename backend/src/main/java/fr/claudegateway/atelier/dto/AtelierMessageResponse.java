@@ -25,7 +25,22 @@ import fr.claudegateway.quota.TurnCostView;
  */
 public record AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt,
         JsonNode terminal, List<AttachedFile> files, Integer chantier, String via, String brain, LinkView link,
-        Boolean continuation) {
+        Boolean continuation, fr.claudegateway.teamsuia.TeamsUiaCard teams) {
+
+    /** Compatibilité des appels d'avant F-285 / SF-285-01 : message sans carte Teams. */
+    public AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt, JsonNode terminal,
+            List<AttachedFile> files, Integer chantier, String via, String brain, LinkView link, Boolean continuation) {
+        this(id, role, content, createdAt, terminal, files, chantier, via, brain, link, continuation, null);
+    }
+
+    /**
+     * F-285 / SF-285-01 — la même vue, avec la <b>carte Teams</b> du message (rendu seul ; {@code content} reste le
+     * texte envoyé). {@code null} ⇒ aucune carte (champ absent du JSON d'un client qui l'ignore).
+     */
+    public AtelierMessageResponse withTeams(fr.claudegateway.teamsuia.TeamsUiaCard card) {
+        return card == null ? this : new AtelierMessageResponse(id, role, content, createdAt, terminal, files,
+                chantier, via, brain, link, continuation, card);
+    }
 
     /** Compatibilité des appels d'avant F-282 / SF-282-04 : message non marqué « suite ». */
     public AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt, JsonNode terminal,

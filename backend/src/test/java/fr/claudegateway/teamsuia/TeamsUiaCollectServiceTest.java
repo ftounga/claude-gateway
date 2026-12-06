@@ -11,40 +11,77 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.OffsetDateTime;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceExecutionTarget;
+import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.WorkspaceService;
+import fr.claudegateway.atelier.deposit.DepositConsumptionService;
 import fr.claudegateway.atelier.deposit.DepositResponse;
 import fr.claudegateway.atelier.deposit.WorkspaceDepositService;
+import fr.claudegateway.runner.host.RunnerHostService;
 
-/** F-283 / SF-283-03 — messages nouveaux, mémoire, capture, bloc. */
+/**
+ * F-283 / SF-283-03 puis F-285 / SF-285-01 — aperçu sans consommation, sélection, capture, sujet habituel, envoi qui
+ * consomme, annulation, carte.
+ */
 class TeamsUiaCollectServiceTest {
 
     private final UUID userId = UUID.randomUUID();
     private final UUID workspaceId = UUID.randomUUID();
     private final UUID hostId = UUID.randomUUID();
     private WorkspaceService workspaces;
+    private WorkspaceRepository workspaceRepository;
     private TeamsUiaService teamsUia;
     private TeamsUiaSentMessageRepository sent;
+    private TeamsUiaCollectionRepository collections;
     private WorkspaceDepositService deposits;
+    private DepositConsumptionService consumption;
     private TeamsUiaCollectService service;
+    private final Map<UUID, TeamsUiaCollection> stored = new HashMap<>();
 
     @BeforeEach
     void setUp() {
         workspaces = mock(WorkspaceService.class);
+        workspaceRepository = mock(WorkspaceRepository.class);
         teamsUia = mock(TeamsUiaService.class);
         sent = mock(TeamsUiaSentMessageRepository.class);
+        collections = mock(TeamsUiaCollectionRepository.class);
         deposits = mock(WorkspaceDepositService.class);
-        service = new TeamsUiaCollectService(workspaces, teamsUia, sent, deposits);
+        consumption = mock(DepositConsumptionService.class);
+        service = new TeamsUiaCollectService(workspaces, workspaceRepository, teamsUia, sent, collections, deposits,
+                consumption, mock(RunnerHostService.class), new ObjectMapper());
         when(workspaces.requireOwned(userId, workspaceId)).thenReturn(Workspace.builder().id(workspaceId)
                 .userId(userId).hostId(hostId).executionTarget(WorkspaceExecutionTarget.RUNNER).build());
+        when(collections.save(any(TeamsUiaCollection.class))).thenAnswer(inv -> {
+            TeamsUiaCollection row = inv.getArgument(0);
+            stored.put(row.getId(), row);
+            return row;
+        });
+        when(collections.findByIdAndUserIdAndWorkspaceId(any(), any(), any())).thenAnswer(inv -> Optional
+                .ofNullable(stored.get((UUID) inv.getArgument(0)))
+                .filter(r -> r.getUserId().equals(inv.getArgument(1)) && r.getWorkspaceId().equals(inv.getArgument(2))));
+        when(collections.markSent(any(), any(), any(), any())).thenAnswer(inv -> {
+            TeamsUiaCollection row = stored.get((UUID) inv.getArgument(0));
+            if (row == null || !row.isOpen() || !row.getUserId().equals(inv.getArgument(1))) {
+                return 0;
+            }
+            row.setStatus(TeamsUiaCollection.STATUS_SENT);
+            return 1;
+        });
+        when(sent.findFirstByUserIdAndConversationKeyOrderBySentAtDesc(any(), any())).thenReturn(Optional.empty());
     }
 
     private static TeamsUiaConversation.Message message(String id, String author, boolean mine, String text,
@@ -60,7 +97,7 @@ class TeamsUiaCollectServiceTest {
     }
 
     @Test
-    void neRendQueLesMessagesNouveauxEtLesRetient() {
+    void lApercuNeRendQueLesNouveauxEtNeConsommeRien() {
         conversation(message("1", "David Martin", false, "Ancien", false),
                 message("2", "David Martin", false, "Le ticket bloque.", false),
                 message("3", null, true, "Je regarde.", false));
@@ -68,35 +105,102 @@ class TeamsUiaCollectServiceTest {
 
         TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
 
+        assertThat(result.id()).isNotNull();
+        assertThat(result.status()).isEqualTo(TeamsUiaCollection.STATUS_PREVIEW);
         assertThat(result.newCount()).isEqualTo(2);
         assertThat(result.totalCount()).isEqualTo(3);
-        assertThat(result.block()).startsWith("Conversation Teams « David Martin » — 2 nouveaux messages")
-                .contains("— David Martin, 02/12 10:39 :\nLe ticket bloque.")
-                .contains("— Moi, 02/12 10:39 :\nJe regarde.")
-                .contains("Liens : https://x/ER1J-588483")
-                .doesNotContain("Ancien");
-        ArgumentCaptor<TeamsUiaSentMessage> saved = ArgumentCaptor.forClass(TeamsUiaSentMessage.class);
-        verify(sent, times(2)).save(saved.capture());
-        assertThat(saved.getAllValues()).extracting(TeamsUiaSentMessage::getMessageId).containsExactly("2", "3");
-        assertThat(saved.getAllValues()).allSatisfy(s -> {
-            assertThat(s.getUserId()).isEqualTo(userId);
-            assertThat(s.getWorkspaceId()).isEqualTo(workspaceId);
-        });
+        // D4 : le bloc reste celui de F-283, au caractère près.
+        assertThat(result.block()).isEqualTo("Conversation Teams « David Martin » — 2 nouveaux messages\n"
+                + "— David Martin, 02/12 10:39 :\nLe ticket bloque.\nLiens : https://x/ER1J-588483\n"
+                + "— Moi, 02/12 10:39 :\nJe regarde.\nLiens : https://x/ER1J-588483");
+        assertThat(result.messages()).extracting(TeamsUiaCollectService.PreviewMessage::id).containsExactly("2", "3");
+        assertThat(result.messages().get(1).mine()).isTrue();
+        assertThat(result.messages().get(0).time()).isEqualTo("02/12 10:39");
+        // D2 : rien n'est retenu à la lecture.
+        verify(sent, never()).save(any());
         verify(teamsUia, never()).capture(any(), any(), any());
     }
 
     @Test
-    void rienDeNouveau() {
+    void lEnvoiConsommeLesMessagesSelectionnes() {
+        conversation(message("1", "David Martin", false, "Ancien", false),
+                message("2", "David Martin", false, "Le ticket bloque.", false));
+        when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
+        UUID id = service.collect(userId, workspaceId, false, "sujet").id();
+
+        assertThat(service.commit(userId, workspaceId, id)).isTrue();
+
+        ArgumentCaptor<TeamsUiaSentMessage> saved = ArgumentCaptor.forClass(TeamsUiaSentMessage.class);
+        verify(sent, times(1)).save(saved.capture());
+        assertThat(saved.getValue().getMessageId()).isEqualTo("2");
+        assertThat(saved.getValue().getUserId()).isEqualTo(userId);
+        assertThat(saved.getValue().getWorkspaceId()).isEqualTo(workspaceId);
+        assertThat(stored.get(id).getStatus()).isEqualTo(TeamsUiaCollection.STATUS_SENT);
+
+        // Renvoyé (précision refusée puis message) : la carte suit, rien n'est consommé deux fois.
+        assertThat(service.commit(userId, workspaceId, id)).isTrue();
+        verify(sent, times(1)).save(any());
+    }
+
+    @Test
+    void uneReferenceDAutruiOuAnnuleeEstIgnoree() {
+        conversation(message("2", "David Martin", false, "Le ticket bloque.", false));
+        UUID id = service.collect(userId, workspaceId, false, "sujet").id();
+
+        assertThat(service.commit(UUID.randomUUID(), workspaceId, id)).isFalse();
+        assertThat(service.commit(userId, UUID.randomUUID(), id)).isFalse();
+        assertThat(service.commit(userId, workspaceId, UUID.randomUUID())).isFalse();
+        assertThat(service.commit(userId, workspaceId, null)).isFalse();
+
+        service.cancel(userId, workspaceId, id);
+        assertThat(service.commit(userId, workspaceId, id)).isFalse();
+        verify(sent, never()).save(any());
+    }
+
+    @Test
+    void annulerNeConsommeRienEtEcarteLaCapture() {
+        conversation(message("9", "David Martin", false, "Regarde ça", true));
+        when(teamsUia.capture(userId, hostId, "sujet"))
+                .thenReturn(new TeamsUiaService.Capture("image/jpeg", 1600, 900, new byte[] { 1, 2 }));
+        DepositResponse.DepositedFile file = new DepositResponse.DepositedFile(UUID.randomUUID(),
+                ".atelier/entrees/teams-capture.jpg", 2, "RUNNER");
+        when(deposits.deposit(eq(userId), eq(workspaceId), anyList())).thenReturn(new DepositResponse(List.of(file)));
+        UUID id = service.collect(userId, workspaceId, false, "sujet").id();
+
+        service.cancel(userId, workspaceId, id);
+
+        assertThat(stored.get(id).getStatus()).isEqualTo(TeamsUiaCollection.STATUS_CANCELLED);
+        verify(consumption).consumeForMessage(userId, workspaceId, List.of(file.id()));
+        verify(sent, never()).save(any());
+        assertThatThrownBy(() -> service.cancel(userId, workspaceId, id)).isInstanceOf(TeamsUiaException.class)
+                .hasMessage(TeamsUiaCollectService.CLOSED);
+        assertThatThrownBy(() -> service.cancel(userId, workspaceId, UUID.randomUUID()))
+                .isInstanceOf(TeamsUiaCollectionNotFoundException.class);
+    }
+
+    @Test
+    void rienDeNouveauPuisToutInclure() {
         conversation(message("1", "David Martin", false, "Ancien", false));
         when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
         TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
         assertThat(result.newCount()).isZero();
         assertThat(result.block()).isNull();
+        assertThat(result.messages()).isEmpty();
+
+        TeamsUiaCollectService.CollectResult all = service.includeAll(userId, workspaceId, result.id());
+        assertThat(all.includeAll()).isTrue();
+        assertThat(all.newCount()).isEqualTo(1);
+        assertThat(all.block()).contains("— 1 message").contains("Ancien");
+        // Tout inclure ne relit pas Teams.
+        verify(teamsUia, times(1)).read(any(), any(), any());
+
+        // Le message était déjà retenu pour ce sujet : l'envoi ne le duplique pas.
+        assertThat(service.commit(userId, workspaceId, result.id())).isTrue();
         verify(sent, never()).save(any());
     }
 
     @Test
-    void toutInsererPasseOutreLaMemoire() {
+    void toutInsererDEmbleePasseOutreLaMemoire() {
         conversation(message("1", "David Martin", false, "Ancien", false));
         when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
         TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, true, "sujet");
@@ -117,6 +221,7 @@ class TeamsUiaCollectServiceTest {
         assertThat(result.deposits()).containsExactly(file);
         assertThat(result.imageNotice()).isNull();
         assertThat(result.block()).contains("[image dans le message]");
+        assertThat(service.card(stored.get(result.id())).deposits()).containsExactly(file.path());
     }
 
     @Test
@@ -130,6 +235,33 @@ class TeamsUiaCollectServiceTest {
     }
 
     @Test
+    void leSujetHabituelEstDitQuandCEstUnAutre() {
+        UUID other = UUID.randomUUID();
+        when(sent.findFirstByUserIdAndConversationKeyOrderBySentAtDesc(userId, "david martin")).thenReturn(Optional.of(
+                TeamsUiaSentMessage.builder().userId(userId).workspaceId(other).conversationKey("david martin")
+                        .messageId("1").sentAt(OffsetDateTime.now()).build()));
+        when(workspaceRepository.findByIdAndUserId(other, userId))
+                .thenReturn(Optional.of(Workspace.builder().id(other).userId(userId).name("Facturation").build()));
+        conversation(message("2", "David Martin", false, "Le ticket bloque.", false));
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
+
+        assertThat(result.usualSubject()).isEqualTo(new TeamsUiaCollectService.UsualSubject(other, "Facturation"));
+        // Même sujet : pas d'avertissement.
+        assertThat(service.usualSubject(userId, "david martin", other)).isNull();
+    }
+
+    @Test
+    void sujetHabituelSupprimeOuDUnAutreCompteNEstJamaisDit() {
+        UUID other = UUID.randomUUID();
+        when(sent.findFirstByUserIdAndConversationKeyOrderBySentAtDesc(userId, "david martin")).thenReturn(Optional.of(
+                TeamsUiaSentMessage.builder().userId(userId).workspaceId(other).conversationKey("david martin")
+                        .messageId("1").sentAt(OffsetDateTime.now()).build()));
+        when(workspaceRepository.findByIdAndUserId(other, userId)).thenReturn(Optional.empty());
+        assertThat(service.usualSubject(userId, "david martin", workspaceId)).isNull();
+    }
+
+    @Test
     void sujetSansPoste() {
         UUID hosted = UUID.randomUUID();
         when(workspaces.requireOwned(userId, hosted)).thenReturn(Workspace.builder().id(hosted).userId(userId)
@@ -137,6 +269,26 @@ class TeamsUiaCollectServiceTest {
         assertThatThrownBy(() -> service.collect(userId, hosted, false, "sujet"))
                 .isInstanceOf(TeamsUiaException.class).hasMessage(TeamsUiaCollectService.NO_HOST);
         assertThat(service.availability(userId, hosted)).isNull();
+        assertThat(service.hostName(userId, hosted)).isNull();
+    }
+
+    @Test
+    void laCarteNeMontreQueLesMessagesEnvoyes() {
+        conversation(message("1", "David Martin", false, "Ancien", false),
+                message("2", "David Martin", false, "Le ticket bloque.", false));
+        when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
+        UUID id = service.collect(userId, workspaceId, false, "sujet").id();
+        when(collections.findByUserIdAndWorkspaceIdAndIdIn(userId, workspaceId, List.of(id)))
+                .thenReturn(List.of(stored.get(id)));
+
+        TeamsUiaCard card = service.cards(userId, workspaceId, List.of(id)).get(id);
+
+        assertThat(card.title()).isEqualTo("David Martin");
+        assertThat(card.origin()).isEqualTo(TeamsUiaCollection.ORIGIN_SUBJECT);
+        assertThat(card.messages()).extracting(TeamsUiaCollectService.PreviewMessage::text)
+                .containsExactly("Le ticket bloque.");
+        assertThat(card.block()).startsWith("Conversation Teams « David Martin » — 1 nouveau message");
+        assertThat(service.cards(userId, workspaceId, List.of())).isEmpty();
     }
 
     @Test

@@ -153,6 +153,13 @@ public class AtelierMessage {
     @Column(name = "continuation")
     private Boolean continuation;
 
+    /**
+     * F-285 / SF-285-01 — la collecte Teams que ce message (ou cette précision) a envoyée, rendue en <b>carte</b> dans
+     * le fil ; {@code null} sinon. Donnée d'affichage : le contenu reste le bloc envoyé au modèle.
+     */
+    @Column(name = "teams_collection_id")
+    private UUID teamsCollectionId;
+
     /** Vrai si le message est une ligne-lien du fil Jarvis. */
     public boolean isLink() {
         return ROLE_LINK.equals(role);

@@ -1,6 +1,7 @@
 package fr.claudegateway.teamsuia;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -18,6 +19,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import fr.claudegateway.atelier.AtelierMessage;
+import fr.claudegateway.atelier.AtelierMessageRepository;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceExecutionTarget;
 import fr.claudegateway.atelier.WorkspaceRepository;
@@ -44,12 +47,16 @@ class TeamsUiaCollectApiIntegrationTest {
     @Autowired private WorkspaceRepository workspaceRepository;
     @Autowired private TeamsUiaSentMessageRepository sentRepository;
     @Autowired private JwtService jwtService;
+    @Autowired private TeamsUiaCollectionRepository collectionRepository;
+    @Autowired private TeamsUiaCollectService collectService;
+    @Autowired private AtelierMessageRepository messageRepository;
 
     private User ada;
     private String adaToken;
     private Workspace subject;
     private Workspace sandbox;
     private String bobToken;
+    private User bob;
 
     @BeforeEach
     void setUp() {
@@ -63,7 +70,8 @@ class TeamsUiaCollectApiIntegrationTest {
                 .projectPath("er1j").executionTarget(WorkspaceExecutionTarget.RUNNER).build());
         sandbox = workspaceRepository.save(Workspace.builder().userId(ada.getId()).name("bac")
                 .executionTarget(WorkspaceExecutionTarget.SANDBOX).build());
-        bobToken = jwtService.generateToken(seedUser("bob-" + UUID.randomUUID() + "@example.com"));
+        bob = seedUser("bob-" + UUID.randomUUID() + "@example.com");
+        bobToken = jwtService.generateToken(bob);
     }
 
     @Test
@@ -95,6 +103,82 @@ class TeamsUiaCollectApiIntegrationTest {
         assertThat(sentRepository.findMessageIds(ada.getId(), subject.getId(), "david martin")).containsExactly("17");
         assertThat(sentRepository.findMessageIds(UUID.randomUUID(), subject.getId(), "david martin")).isEmpty();
         assertThat(sentRepository.findMessageIds(ada.getId(), sandbox.getId(), "david martin")).isEmpty();
+    }
+
+    /** F-285 / SF-285-01 — une collecte n'est atteinte que par son compte et dans son sujet ; envoyée, elle se ferme. */
+    @Test
+    void collecteCloisonneeEtFermeeApresEnvoi() throws Exception {
+        TeamsUiaCollection row = seedCollection(ada.getId(), subject.getId());
+        String cancel = url(subject, "/collections/" + row.getId());
+        mockMvc.perform(as(delete(cancel), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(post(cancel + "/include-all"), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(delete(url(sandbox, "/collections/" + row.getId())), adaToken))
+                .andExpect(status().isNotFound());
+
+        // L'envoi (réel, en base) consomme les messages sélectionnés et ferme la collecte.
+        assertThat(collectService.commit(bob.getId(), subject.getId(), row.getId())).isFalse();
+        assertThat(collectService.commit(ada.getId(), subject.getId(), row.getId())).isTrue();
+        assertThat(collectionRepository.findById(row.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamsUiaCollection.STATUS_SENT);
+        assertThat(sentRepository.findMessageIds(ada.getId(), subject.getId(), "david martin"))
+                .containsExactly("m2");
+        mockMvc.perform(as(delete(cancel), adaToken)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaCollectService.CLOSED));
+
+        // Une autre collecte s'annule : rien n'est consommé.
+        TeamsUiaCollection other = seedCollection(ada.getId(), subject.getId());
+        mockMvc.perform(as(delete(url(subject, "/collections/" + other.getId())), adaToken))
+                .andExpect(status().isNoContent());
+        assertThat(collectionRepository.findById(other.getId()).orElseThrow().getStatus())
+                .isEqualTo(TeamsUiaCollection.STATUS_CANCELLED);
+    }
+
+    /** F-285 / SF-285-01 (D3) — le sujet habituel d'une conversation ne sort jamais du compte. */
+    @Test
+    void sujetHabituelCloisonneParCompte() {
+        Workspace facturation = workspaceRepository.save(Workspace.builder().userId(ada.getId()).name("Facturation")
+                .hostId(subject.getHostId()).projectPath("fact").executionTarget(WorkspaceExecutionTarget.RUNNER)
+                .build());
+        sentRepository.save(TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(ada.getId())
+                .workspaceId(facturation.getId()).conversationKey("naima k").messageId("1")
+                .sentAt(OffsetDateTime.now()).build());
+        assertThat(collectService.usualSubject(ada.getId(), "naima k", subject.getId()))
+                .isEqualTo(new TeamsUiaCollectService.UsualSubject(facturation.getId(), "Facturation"));
+        assertThat(collectService.usualSubject(ada.getId(), "naima k", facturation.getId())).isNull();
+        assertThat(collectService.usualSubject(bob.getId(), "naima k", subject.getId())).isNull();
+    }
+
+    /** F-285 / SF-285-01 (D4) — l'historique du fil rend la carte du message ; un autre compte n'y lit rien. */
+    @Test
+    void lHistoriqueRendLaCarteDuMessage() throws Exception {
+        TeamsUiaCollection row = seedCollection(ada.getId(), subject.getId());
+        collectService.commit(ada.getId(), subject.getId(), row.getId());
+        messageRepository.save(AtelierMessage.builder().workspaceId(subject.getId()).userId(ada.getId())
+                .role("USER").content(row.getBlock()).teamsCollectionId(row.getId()).build());
+
+        mockMvc.perform(as(get("/api/workspaces/" + subject.getId() + "/chat"), adaToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].content").value(row.getBlock()))
+                .andExpect(jsonPath("$[0].teams.title").value("David Martin"))
+                .andExpect(jsonPath("$[0].teams.messages.length()").value(1))
+                .andExpect(jsonPath("$[0].teams.messages[0].text").value("Le ticket bloque."));
+        mockMvc.perform(as(get("/api/workspaces/" + subject.getId() + "/chat"), bobToken))
+                .andExpect(status().isNotFound());
+        assertThat(collectService.cards(bob.getId(), subject.getId(), java.util.List.of(row.getId()))).isEmpty();
+    }
+
+    private TeamsUiaCollection seedCollection(UUID userId, UUID workspaceId) {
+        String messages = "[{\"id\":\"m1\",\"author\":\"David Martin\",\"mine\":false,\"text\":\"Ancien\","
+                + "\"links\":[],\"hasImage\":false,\"fresh\":false},"
+                + "{\"id\":\"m2\",\"author\":\"David Martin\",\"mine\":false,\"time\":\"02/12 10:39\","
+                + "\"text\":\"Le ticket bloque.\",\"links\":[],\"hasImage\":false,\"fresh\":true}]";
+        return collectionRepository.save(TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey("david martin").title("David Martin")
+                .origin(TeamsUiaCollection.ORIGIN_SUBJECT).status(TeamsUiaCollection.STATUS_PREVIEW)
+                .newCount(1).totalCount(2).messagesJson(messages)
+                .block("Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\n"
+                        + "Le ticket bloque.")
+                .createdAt(OffsetDateTime.now()).build());
     }
 
     private User seedUser(String email) {

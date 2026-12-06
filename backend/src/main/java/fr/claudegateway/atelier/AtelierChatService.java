@@ -3663,6 +3663,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-282 / SF-282-04 : la marque « suite » posée par le contrôleur est lue puis retirée ICI, avant tout usage du
         // texte — elle ne part jamais au modèle ni en base.
         boolean continuation = ComplementFollowUp.isContinuation(rawMessage);
+        // F-285 / SF-285-01 : la carte Teams validée à l'envoi — lue ici, retirée avec la marque « suite ».
+        UUID teamsCollectionId = TeamsCardRef.idIn(rawMessage);
         String userText = ComplementFollowUp.withoutMark(rawMessage).trim();
 
         // Compaction automatique du fil (F-117 / SF-117-01), AVANT de bâtir la requête : si le texte
@@ -3886,6 +3888,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .workspaceId(workspaceId).userId(userId).role("USER").content(userText)
                 .chantierNumber(workspace.getTurnChantier())
                 .continuation(continuation ? Boolean.TRUE : null)
+                .teamsCollectionId(teamsCollectionId)
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .brain(delegated ? AtelierMessage.BRAIN_DELEGATED : null).build());
         // F-242 / SF-242-06 (D9 c) — LE « OUI » VÉRIFIÉ CÔTÉ SERVEUR : dans le fil Jarvis, le message PERSISTÉ de
@@ -5394,12 +5397,15 @@ public class AtelierChatService implements RelayInterruptTarget {
         for (AtelierProgressListener.AtelierSteer steer : taken) {
             // F-282 / SF-282-04 : la marque « suite » de la précision est lue puis retirée avant tout usage.
             boolean continuation = ComplementFollowUp.isContinuation(steer.text());
+            // F-285 / SF-285-01 : la carte Teams de la précision (marque lue, puis retirée avec la marque « suite »).
+            UUID teamsCollectionId = TeamsCardRef.idIn(steer.text());
             String text = steer.text() == null ? "" : ComplementFollowUp.withoutMark(steer.text()).trim();
             if (!text.isEmpty()) {
                 AtelierMessage savedSteer = messageRepository.save(AtelierMessage.builder()
                         .workspaceId(workspaceId).userId(userId).role("USER").content(text)
                         .chantierNumber(workspace.getTurnChantier())
                         .continuation(continuation ? Boolean.TRUE : null)
+                        .teamsCollectionId(teamsCollectionId)
                         .build());
                 // F-162 / SF-162-06 : les précisions sont aussi de la parole de l'utilisateur — embeddées
                 // pour le rappel sémantique, best-effort (NONE par défaut ⇒ ne fait rien).
