@@ -182,11 +182,18 @@ class JarvisFastBrainApiIntegrationTest {
                         .content("{\"subjectId\":\"" + secret + "\",\"turn\":true,\"presentation\":false}"))
                 .andExpect(status().isNoContent());
         org.mockito.ArgumentCaptor<AgentTurnRequest> sent = org.mockito.ArgumentCaptor.forClass(AgentTurnRequest.class);
-        org.mockito.Mockito.verify(agentProvider, org.mockito.Mockito.timeout(5_000)).nextTurn(sent.capture());
-        AgentTurnRequest warm = sent.getValue();
-        assertThat(warm.shape().maxTokens()).isZero();
+        // Le mock est partagé par le contexte : un appel de fond d'un test précédent (1 500 jetons) peut arriver dans
+        // la même fenêtre et devenir la « dernière valeur » capturée (vu sur la CI GitHub, F-287). On cherche donc
+        // l'appel de pré-chauffage parmi tous les appels, et on vérifie l'isolation sur TOUS.
+        org.mockito.Mockito.verify(agentProvider, org.mockito.Mockito.timeout(5_000).atLeastOnce())
+                .nextTurn(org.mockito.ArgumentMatchers.argThat(r -> r != null && r.shape().maxTokens() == 0));
+        org.mockito.Mockito.verify(agentProvider, org.mockito.Mockito.atLeastOnce()).nextTurn(sent.capture());
+        AgentTurnRequest warm = sent.getAllValues().stream().filter(r -> r.shape().maxTokens() == 0).findFirst()
+                .orElseThrow();
         assertThat(warm.reasoning().adaptive()).isTrue();
-        assertThat(warm.system() + warm.messages()).doesNotContain("Zorglub").doesNotContain("zorglub");
+        for (AgentTurnRequest r : sent.getAllValues()) {
+            assertThat(r.system() + r.messages()).doesNotContain("Zorglub").doesNotContain("zorglub");
+        }
     }
 
     @Test

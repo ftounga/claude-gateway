@@ -154,14 +154,28 @@ class AsyncJobQueueIntegrationTest {
         worker.drain(h);
         assertThat(ranOn.get(5, java.util.concurrent.TimeUnit.SECONDS)).isNotEqualTo(callerThread).startsWith("job-");
         await(() -> "DONE".equals(status(a)));
+        // Le statut DONE est écrit AVANT que le fil ne rende sa place (finally) : un drain lancé juste après peut
+        // trouver la place encore prise et ne rien prendre. On relance donc le drain tant que le travail n'a pas
+        // été pris — jamais au-delà (instable sur la CI GitHub, F-287).
         UUID b = queue.enqueue(AsyncJobQueue.Request.of(user, kind, null)).orElseThrow();
-        worker.drain(h);
-        await(() -> "DROPPED".equals(status(b)));
+        await(() -> {
+            if (attempts(b) == 0) {
+                worker.drain(h);
+            }
+            return "DROPPED".equals(status(b));
+        });
         UUID c = queue.enqueue(AsyncJobQueue.Request.of(user, kind, null)).orElseThrow();
-        worker.drain(h);
-        await(() -> "PENDING".equals(status(c)) && jdbc.queryForObject(
-                "SELECT attempts FROM async_jobs WHERE id = ?", Integer.class, c) == 1);
+        await(() -> {
+            if (attempts(c) == 0) {
+                worker.drain(h);
+            }
+            return "PENDING".equals(status(c)) && attempts(c) == 1;
+        });
         worker.stop();
+    }
+
+    private int attempts(UUID id) {
+        return jdbc.queryForObject("SELECT attempts FROM async_jobs WHERE id = ?", Integer.class, id);
     }
 
     private static void await(java.util.function.BooleanSupplier ok) throws InterruptedException {
