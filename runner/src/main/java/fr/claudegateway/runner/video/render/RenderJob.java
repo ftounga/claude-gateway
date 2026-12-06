@@ -250,7 +250,10 @@ public final class RenderJob {
             Path tmp = dir.resolve(FILE_NAME + ".tmp");
             Files.writeString(tmp, MAPPER.writerWithDefaultPrettyPrinter().writeValueAsString(root),
                     StandardCharsets.UTF_8);
-            Files.move(tmp, dir.resolve(FILE_NAME), StandardCopyOption.REPLACE_EXISTING);
+            // F-286 / SF-286-03 — ATOMIC_MOVE (comme VideoJob) : sans lui, la cible est effacée avant le renommage
+            // et une relecture concurrente la trouve absente.
+            Files.move(tmp, dir.resolve(FILE_NAME), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException ignored) {
             // Le suivi en mémoire continue ; seul le redémarrage du runner perdrait la trace.
         }

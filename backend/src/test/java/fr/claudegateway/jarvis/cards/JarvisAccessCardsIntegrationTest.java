@@ -204,6 +204,12 @@ class JarvisAccessCardsIntegrationTest {
         assertThat(JarvisAccessCards.validity(LocalDate.parse("2026-11-08"), now)).isEqualTo("expire dans 3 j");
         assertThat(JarvisAccessCards.validity(LocalDate.parse("2026-12-08"), now)).isEqualTo("valide");
         assertThat(JarvisAccessCards.validity(LocalDate.parse("2026-11-04"), now)).isEqualTo("expiré");
+        // F-286 / SF-286-03 — la nuit (23:30 UTC = 00:30 à Paris le lendemain), une échéance horodatée à +3 j reste
+        // « expire dans 3 j » : son jour est pris à Paris, comme « aujourd'hui ».
+        OffsetDateTime night = OffsetDateTime.parse("2026-12-06T23:30:00Z");
+        assertThat(JarvisAccessCards.validity(JarvisAccessCards.parisDay(night.plusDays(3)), night))
+                .isEqualTo("expire dans 3 j");
+        assertThat(JarvisAccessCards.validity(night.plusDays(3).toLocalDate(), night)).isEqualTo("expire dans 2 j");
         assertThat(JarvisAccessCards.scope("https://www.googleapis.com/auth/calendar.readonly openid"))
                 .isEqualTo("calendar.readonly, openid");
         assertThat(JarvisCardTemplates.fields("ACCES", Map.of("value", "x", "token", "y"))).isEmpty();

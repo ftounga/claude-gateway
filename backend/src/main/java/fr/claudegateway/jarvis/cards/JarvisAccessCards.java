@@ -142,8 +142,8 @@ public class JarvisAccessCards {
                     .filter(t -> t.getRevokedAt() == null).findFirst().ifPresent((RunnerToken t) -> {
                         OffsetDateTime exp = t.getExpiresAt();
                         out.add(access("runner." + h.getId(), "Jeton du poste " + h.getName(), h.getName(),
-                                "jeton du runner", exp == null ? null : day(exp.toLocalDate()),
-                                validity(exp == null ? null : exp.toLocalDate(), now), null, now, "direct"));
+                                "jeton du runner", exp == null ? null : day(parisDay(exp)),
+                                validity(exp == null ? null : parisDay(exp), now), null, now, "direct"));
                     });
         }
     }
@@ -165,6 +165,15 @@ public class JarvisAccessCards {
                         null, a.getCreatedAt(), "direct"));
             }
         }
+    }
+
+    /**
+     * F-286 / SF-286-03 — le jour d'une échéance horodatée, À PARIS comme « aujourd'hui » dans {@link #validity}.
+     * {@code toLocalDate()} gardait le décalage lu en base (UTC) : chaque nuit entre minuit à Paris et minuit UTC,
+     * un jeton expirant dans 3 j était dit « expire dans 2 j » (CI rouge à 23 h UTC).
+     */
+    static LocalDate parisDay(OffsetDateTime at) {
+        return at.atZoneSameInstant(ZONE).toLocalDate();
     }
 
     /** « valide », « expire dans 3 j », « expiré » (heure de Paris). */
