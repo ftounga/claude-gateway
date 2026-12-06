@@ -1,0 +1,25 @@
+package fr.claudegateway.teamsuia;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
+
+/** Mémoire des messages Teams envoyés à un sujet (F-283 / SF-283-03). Toute lecture filtre {@code user_id}. */
+public interface TeamsUiaSentMessageRepository extends JpaRepository<TeamsUiaSentMessage, UUID> {
+
+    @Query("select s.messageId from TeamsUiaSentMessage s where s.userId = :userId"
+            + " and s.workspaceId = :workspaceId and s.conversationKey = :conversationKey")
+    List<String> findMessageIds(@Param("userId") UUID userId, @Param("workspaceId") UUID workspaceId,
+            @Param("conversationKey") String conversationKey);
+
+    @Modifying
+    @Transactional
+    @Query("delete from TeamsUiaSentMessage s where s.sentAt < :before")
+    int deleteOlderThan(@Param("before") OffsetDateTime before);
+}

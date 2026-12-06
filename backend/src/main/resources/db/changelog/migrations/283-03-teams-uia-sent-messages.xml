@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-283 / SF-283-03 - LES MESSAGES TEAMS DEJA ENVOYES A UN SUJET.
+
+      Une ligne par (sujet, conversation Teams, identifiant de message) : le bouton "Teams" du sujet
+      n'envoie que les messages nouveaux. Cle de conversation = titre normalise. Toute lecture filtre
+      user_id + workspace_id. Purge des lignes de plus de 90 jours.
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="283-03-teams-uia-sent-messages" author="claude-gateway">
+        <createTable tableName="teams_uia_sent_messages">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="conversation_key" type="varchar(300)"><constraints nullable="false"/></column>
+            <column name="message_id" type="varchar(200)"><constraints nullable="false"/></column>
+            <column name="sent_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="teams_uia_sent_messages"
+                             columnNames="workspace_id, conversation_key, message_id"
+                             constraintName="uq_teams_uia_sent_messages"/>
+        <createIndex tableName="teams_uia_sent_messages" indexName="idx_teams_uia_sent_user_ws">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+            <column name="conversation_key"/>
+        </createIndex>
+        <createIndex tableName="teams_uia_sent_messages" indexName="idx_teams_uia_sent_at">
+            <column name="sent_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="teams_uia_sent_messages"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

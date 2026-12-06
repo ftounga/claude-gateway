@@ -20,6 +20,16 @@ export interface TeamsUiaTestResult {
   message: string;
 }
 
+/** Ce que rend le bouton « Teams » du sujet (F-283 / SF-283-03). `block` est nul si rien n'est nouveau. */
+export interface TeamsUiaCollectResult {
+  title: string;
+  newCount: number;
+  totalCount: number;
+  block: string | null;
+  deposits: { id: string; path: string; size: number; target: string }[];
+  imageNotice: string | null;
+}
+
 /** Lire la conversation Teams ouverte sur un poste, par l'accessibilité Windows (F-283). */
 @Injectable({ providedIn: 'root' })
 export class TeamsUiaService {
@@ -35,5 +45,17 @@ export class TeamsUiaService {
 
   test(hostId: string): Observable<TeamsUiaTestResult> {
     return this.http.post<TeamsUiaTestResult>(`${this.base(hostId)}/test`, null);
+  }
+
+  /** État du bouton « Teams » d'un sujet (F-283 / SF-283-03) ; `NO_HOST` pour un sujet sans poste. */
+  subjectState(workspaceId: string): Observable<{ state: TeamsUiaState | 'NO_HOST'; message: string }> {
+    return this.http.get<{ state: TeamsUiaState | 'NO_HOST'; message: string }>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia`);
+  }
+
+  /** Lit la conversation ouverte et rend les messages nouveaux pour ce sujet (`all` : tous). */
+  collect(workspaceId: string, all = false): Observable<TeamsUiaCollectResult> {
+    return this.http.post<TeamsUiaCollectResult>(
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/collect${all ? '?all=true' : ''}`, null);
   }
 }

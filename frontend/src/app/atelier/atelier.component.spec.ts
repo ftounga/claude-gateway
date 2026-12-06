@@ -24,6 +24,7 @@ import { AtelierComponent, delayLabel, toThreadItem } from './atelier.component'
 import { AtelierThreadItem } from './atelier.types';
 import { QuickAction } from '../core/services/quick-actions.service';
 import { AtelierService } from '../core/services/atelier.service';
+import { TeamsUiaCollectResult, TeamsUiaService } from '../core/services/teams-uia.service';
 import { ApiKeyService } from '../core/services/api-key.service';
 import { LiveTerminalService } from '../core/services/live-terminal.service';
 import { HostPresenceService } from '../core/services/host-presence.service';
@@ -644,6 +645,62 @@ describe('AtelierComponent', () => {
   });
 
   // F-115 / SF-115-02 — dépôt de fichiers depuis le terminal (le conteneur fait l'appel).
+  describe('bouton Teams du sujet (F-283 / SF-283-03)', () => {
+    function collectReturns(result: Partial<TeamsUiaCollectResult>): jasmine.Spy {
+      const teams = TestBed.inject(TeamsUiaService);
+      return spyOn(teams, 'collect').and.returnValue(of({
+        title: 'David Martin', newCount: 0, totalCount: 3, block: null, deposits: [], imageNotice: null, ...result,
+      } as TeamsUiaCollectResult));
+    }
+
+    it('insère au curseur le bloc des nouveaux messages puis les marqueurs des captures', () => {
+      setup();
+      component.activeWorkspaceId.set('w1');
+      const collect = collectReturns({
+        newCount: 1,
+        block: 'Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\nSalut',
+        deposits: [{ id: 'd1', path: '.atelier/entrees/teams-capture.jpg', size: 10, target: 'RUNNER' }],
+      });
+      component.draft.set('regarde');
+
+      component.onFilesCaret(7);
+      component.onTeamsUiaRead();
+
+      expect(collect).toHaveBeenCalledWith('w1', false);
+      expect(component.draft()).toBe(
+        'regarde Conversation Teams « David Martin » — 1 nouveau message\n— David Martin, 02/12 10:39 :\nSalut\n[Image #1]');
+      expect(component.depositNotices().map((n) => n.depositId)).toEqual(['d1']);
+      expect(component.teamsUiaBusy()).toBeFalse();
+    });
+
+    it('rien de nouveau : le dit et propose « Tout insérer »', () => {
+      setup();
+      component.activeWorkspaceId.set('w1');
+      const collect = collectReturns({});
+      const action = new Subject<void>();
+      snackBar.open.and.returnValue({ onAction: () => action.asObservable() } as never);
+      component.draft.set('x');
+
+      component.onTeamsUiaRead();
+      expect(component.draft()).toBe('x');
+      expect(snackBar.open).toHaveBeenCalledWith('Aucun nouveau message dans « David Martin ».', 'Tout insérer',
+        jasmine.any(Object));
+
+      action.next();
+      expect(collect).toHaveBeenCalledWith('w1', true);
+    });
+
+    it('montre le bouton sauf sujet sans poste ou poste non Windows', () => {
+      setup();
+      component.teamsUiaState.set('NO_HOST');
+      expect(component.teamsUiaShown()).toBeFalse();
+      component.teamsUiaState.set('NOT_WINDOWS');
+      expect(component.teamsUiaShown()).toBeFalse();
+      component.teamsUiaState.set('OFFLINE');
+      expect(component.teamsUiaShown()).toBeTrue();
+    });
+  });
+
   describe('dépôt de fichiers (F-115 / SF-115-02)', () => {
     it('dépose les fichiers choisis et pousse un bloc « fichier déposé » dans le fil', () => {
       setup();

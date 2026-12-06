@@ -1993,6 +1993,21 @@
       >
         <mat-icon>attach_file</mat-icon>
       </button>
+      <!-- F-283 / SF-283-03 — TEAMS : insère les messages NOUVEAUX de la conversation Teams ouverte sur le
+           poste du sujet (lecture seule, à la demande). Pendant un tour, l'envoi devient une précision (F-282). -->
+      @if (teamsUiaShown && !readOnly) {
+        <button
+          mat-icon-button
+          type="button"
+          class="terminal-teams-uia"
+          (click)="readTeams()"
+          [disabled]="teamsUiaBusy || depositing"
+          aria-label="Insérer les nouveaux messages de la conversation Teams ouverte"
+          matTooltip="Teams : insérer les nouveaux messages de la conversation ouverte"
+        >
+          <mat-icon>{{ teamsUiaBusy ? 'hourglass_top' : 'forum' }}</mat-icon>
+        </button>
+      }
       <!-- F-145 / SF-145-01 — DICTER sa demande. La barre d'espace seule sert à écrire : le micro
            s'ouvre au maintien du bouton, ou de Ctrl/⌘ + Espace. La dictée ÉCRIT, elle n'envoie
            pas : le texte rejoint le brouillon et se corrige avant l'envoi. -->

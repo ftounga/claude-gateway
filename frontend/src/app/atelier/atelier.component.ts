@@ -21,6 +21,7 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { TeamsUiaCollectResult, TeamsUiaService } from '../core/services/teams-uia.service';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
 import {
@@ -297,6 +298,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
   /** Le client courant de toute l'application (F-199 / SF-199-01), que le terminal ouvert impose. */
   private readonly currentClient = inject(CurrentClientService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly teamsUia = inject(TeamsUiaService);
   private readonly quickActionsApi = inject(QuickActionsService);
   /** F-214 / SF-214-02 : la galerie (autre onglet) propose les retours d'une vidéo à la saisie de ce terminal. */
   private readonly draftBridge = inject(TerminalDraftBridge);
@@ -754,6 +756,14 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * type, remise à zéro à l'envoi (jamais après un retrait, sinon deux pièces porteraient le même n°).
    */
   private mediaCounters: MediaCounters = emptyCounters();
+  /** F-283 / SF-283-03 — État du bouton « Teams » du sujet ouvert (`null` : inconnu). */
+  readonly teamsUiaState = signal<string | null>(null);
+  readonly teamsUiaBusy = signal(false);
+  /** Montré sauf sujet sans poste ou poste non Windows ; les autres refus se disent au clic. */
+  readonly teamsUiaShown = computed(() => {
+    const state = this.teamsUiaState();
+    return !!state && state !== 'NO_HOST' && state !== 'NOT_WINDOWS';
+  });
   /** Position du curseur au moment du collage / glisser / choix : là où les marqueurs se posent. */
   private mediaCaret: number | null = null;
 
@@ -1878,6 +1888,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * repli, pas une seconde règle.</p>
    */
   private loadEngine(detail: WorkspaceDetail): void {
+    this.loadTeamsUia(detail.id);
     this.engine.set(engineFromTarget(detail));
     this.atelier.getEngine(detail.id).subscribe({
       next: (status) => {
@@ -3756,6 +3767,71 @@ export class AtelierComponent implements OnInit, OnDestroy {
         this.finishDeposit();
       },
     });
+  }
+
+  /** F-283 / SF-283-03 — Relève l'état du bouton « Teams » du sujet (silencieux en cas d'échec). */
+  private loadTeamsUia(id: string): void {
+    this.teamsUiaState.set(null);
+    this.teamsUia.subjectState(id).subscribe({
+      next: (state) => {
+        if (this.activeWorkspaceId() === id) {
+          this.teamsUiaState.set(state.state);
+        }
+      },
+      error: () => this.teamsUiaState.set(null),
+    });
+  }
+
+  /**
+   * F-283 / SF-283-03 — Le bouton « Teams » : lit la conversation ouverte sur le poste du sujet et insère au
+   * curseur le bloc des messages NOUVEAUX, puis les marqueurs des captures (pièces jointes comme un dépôt).
+   * Rien de nouveau ⇒ « Tout insérer » propose tous les messages visibles.
+   */
+  onTeamsUiaRead(all = false): void {
+    const id = this.activeWorkspaceId();
+    if (!id || this.teamsUiaBusy()) {
+      return;
+    }
+    this.teamsUiaBusy.set(true);
+    this.teamsUia.collect(id, all).subscribe({
+      next: (result) => {
+        this.teamsUiaBusy.set(false);
+        if (this.activeWorkspaceId() !== id) {
+          return;
+        }
+        this.insertTeamsBlock(result);
+      },
+      error: (err: unknown) => {
+        this.teamsUiaBusy.set(false);
+        this.notifyError(httpErrorMessage(err, "La conversation Teams n'a pas pu être lue."));
+      },
+    });
+  }
+
+  private insertTeamsBlock(result: TeamsUiaCollectResult): void {
+    if (!result.block || result.newCount === 0) {
+      this.snackBar.open(`Aucun nouveau message dans « ${result.title} ».`, 'Tout insérer', { duration: 6000 })
+        .onAction().subscribe(() => this.onTeamsUiaRead(true));
+      return;
+    }
+    const markers: string[] = [];
+    for (const file of result.deposits ?? []) {
+      const next = nextMarker(this.mediaCounters, mediaKindOf(file.path));
+      this.mediaCounters = next.counters;
+      markers.push(next.marker);
+      this.pushDepositNotice({
+        marker: next.marker,
+        id: this.depositNoticeId(),
+        path: file.path,
+        sizeLabel: humanFileSize(file.size),
+        depositId: file.id,
+        size: file.size,
+      });
+    }
+    const text = markers.length > 0 ? `${result.block}\n${markers.join(' ')}` : result.block;
+    const inserted = insertAtCaret(this.draft(), this.mediaCaret, text);
+    this.draft.set(inserted.draft);
+    this.mediaCaret = inserted.caret;
   }
 
   /** Annule le dépôt en cours : la requête est interrompue et un bloc « annulé » est posé. */
