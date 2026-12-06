@@ -147,7 +147,13 @@ public enum PushEvent {
      * F-249 / SF-249-04 — une réunion (agenda lu ou invitation d'un client) commence dans le délai réglé. Corps neutre :
      * ni titre, ni client ; émis même terminal regardé.
      */
-    MEETING_SOON("Une réunion commence bientôt", "Ouvrez Jarvis pour la voir.", true);
+    MEETING_SOON("Une réunion commence bientôt", "Ouvrez Jarvis pour la voir.", true),
+    /**
+     * F-285 / SF-285-03 (D5) — le raccourci Teams du poste a déposé une carte à valider dans un sujet. Ni nom ni
+     * contenu (D4 de F-153) : le détail est sur le poste (bulle) et dans le sujet (carte).
+     */
+    TEAMS_AWAITING_VALIDATION("Des messages Teams attendent votre validation",
+            "Ouvrez le sujet pour les voir et les envoyer.", true);
 
     private final String title;
     private final String body;
@@ -177,7 +183,8 @@ public enum PushEvent {
      * et part en urgence haute.
      */
     public boolean requiresAction() {
-        return critical() || this == PLAN_AWAITING || this == VALIDATION_AWAITING || this == AUTONOMY_STOPPED;
+        return critical() || this == PLAN_AWAITING || this == VALIDATION_AWAITING || this == AUTONOMY_STOPPED
+                || this == TEAMS_AWAITING_VALIDATION;
     }
 
     /** Émis même si le terminal est regardé (D7 ne s'applique pas). */

@@ -39,6 +39,10 @@ public class TeamsUiaHotkey {
     @Column(name = "workspace_id")
     private UUID workspaceId;
 
+    /** F-285 / SF-285-03 : allumé, l'appui envoie directement ; éteint (défaut), il dépose une carte à valider. */
+    @Column(name = "send_without_confirm", nullable = false)
+    private boolean sendWithoutConfirm;
+
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 }

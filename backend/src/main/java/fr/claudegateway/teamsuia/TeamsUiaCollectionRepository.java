@@ -17,6 +17,9 @@ public interface TeamsUiaCollectionRepository extends JpaRepository<TeamsUiaColl
 
     Optional<TeamsUiaCollection> findByIdAndUserIdAndWorkspaceId(UUID id, UUID userId, UUID workspaceId);
 
+    /** F-285 / SF-285-03 : une collecte du compte, quel que soit le sujet (validation depuis le poste). */
+    Optional<TeamsUiaCollection> findByIdAndUserId(UUID id, UUID userId);
+
     List<TeamsUiaCollection> findByUserIdAndWorkspaceIdAndIdIn(UUID userId, UUID workspaceId, Collection<UUID> ids);
 
     List<TeamsUiaCollection> findByUserIdAndWorkspaceIdAndStatusOrderByCreatedAtAsc(UUID userId, UUID workspaceId,

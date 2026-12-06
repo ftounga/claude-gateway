@@ -171,8 +171,53 @@ public class TeamsUiaCollectService {
                 .status(status).includeAll(all).totalCount(conversation.messages().size())
                 .messagesJson(write(visible)).createdAt(OffsetDateTime.now()).build();
         select(row, workspace, visible, origin);
+        if (TeamsUiaCollection.STATUS_PENDING.equals(status)) {
+            supersedePending(userId, workspaceId, key);
+        }
         collectionRepository.save(row);
         return view(row, workspaceId);
+    }
+
+    /**
+     * F-285 / SF-285-03 — un nouvel appui sur la même conversation remplace la carte encore en attente : deux cartes
+     * ne doivent pas faire partir deux fois les mêmes messages. L'ancienne est écartée (rien consommé).
+     */
+    private void supersedePending(UUID userId, UUID workspaceId, String conversationKey) {
+        for (TeamsUiaCollection older : collectionRepository.findByUserIdAndWorkspaceIdAndStatusOrderByCreatedAtAsc(
+                userId, workspaceId, TeamsUiaCollection.STATUS_PENDING)) {
+            if (conversationKey.equals(older.getConversationKey())) {
+                discard(userId, workspaceId, older);
+            }
+        }
+    }
+
+    /**
+     * F-285 / SF-285-03 — les cartes du raccourci en attente de validation dans ce sujet (les plus anciennes
+     * d'abord). Sujet d'autrui : 404 (comme partout).
+     */
+    public List<CollectResult> pending(UUID userId, UUID workspaceId) {
+        workspaceService.requireOwned(userId, workspaceId);
+        return collectionRepository.findByUserIdAndWorkspaceIdAndStatusOrderByCreatedAtAsc(userId, workspaceId,
+                        TeamsUiaCollection.STATUS_PENDING).stream()
+                .filter(row -> row.getNewCount() > 0 && row.getBlock() != null)
+                .map(row -> view(row, workspaceId)).toList();
+    }
+
+    /** F-285 / SF-285-03 — une carte en attente de ce compte et de ce sujet, sinon 404 / 409. */
+    public CollectResult requirePending(UUID userId, UUID workspaceId, UUID collectionId) {
+        workspaceService.requireOwned(userId, workspaceId);
+        TeamsUiaCollection row = requireOpen(userId, workspaceId, collectionId);
+        if (!TeamsUiaCollection.STATUS_PENDING.equals(row.getStatus())) {
+            throw new TeamsUiaException("closed", CLOSED);
+        }
+        return view(row, workspaceId);
+    }
+
+    /** F-285 / SF-285-03 — le sujet d'une collecte du compte (validation depuis le poste), sinon 404. */
+    public UUID workspaceOf(UUID userId, UUID collectionId) {
+        return collectionRepository.findByIdAndUserId(collectionId, userId)
+                .map(TeamsUiaCollection::getWorkspaceId)
+                .orElseThrow(() -> new TeamsUiaCollectionNotFoundException(NOT_FOUND));
     }
 
     /**
@@ -193,7 +238,11 @@ public class TeamsUiaCollectService {
     /** Annule un aperçu : rien n'est consommé ; ses captures ne repartiront pas au tour suivant. */
     public void cancel(UUID userId, UUID workspaceId, UUID collectionId) {
         workspaceService.requireOwned(userId, workspaceId);
-        TeamsUiaCollection row = requireOpen(userId, workspaceId, collectionId);
+        discard(userId, workspaceId, requireOpen(userId, workspaceId, collectionId));
+    }
+
+    /** Écarte une collecte ouverte : statut annulé, captures consommées (elles ne repartiront pas au tour suivant). */
+    private void discard(UUID userId, UUID workspaceId, TeamsUiaCollection row) {
         row.setStatus(TeamsUiaCollection.STATUS_CANCELLED);
         collectionRepository.save(row);
         List<UUID> captures = readDeposits(row).stream().map(DepositResponse.DepositedFile::id).toList();

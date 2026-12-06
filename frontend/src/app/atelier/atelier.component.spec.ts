@@ -792,6 +792,47 @@ describe('AtelierComponent', () => {
       expect(snackBar.open).toHaveBeenCalled();
     });
 
+    // F-285 / SF-285-03 — les cartes du raccourci en attente de validation.
+    it('liste les cartes en attente, Valider envoie et se rebranche, Écarter annule', () => {
+      setup();
+      component.selectWorkspace(summary);
+      const teams = TestBed.inject(TeamsUiaService);
+      const card = { id: 'p1', title: 'Naïma Kherbouche', newCount: 1, totalCount: 1, block: BLOCK, deposits: [],
+        imageNotice: null, messages: [], usualSubject: null, includeAll: false, status: 'PENDING',
+        origin: 'RACCOURCI' } as TeamsUiaCollectResult;
+      spyOn(teams, 'pending').and.returnValue(of([card, { ...card, id: 'p2' }]));
+      const validate = spyOn(teams, 'validate').and.returnValue(of({ sent: true, message: '1 message envoyé.' }));
+      const cancel = spyOn(teams, 'cancel').and.returnValue(of(undefined));
+      (component as unknown as { loadTeamsPending(id: string): void }).loadTeamsPending('w1');
+      expect(component.teamsPendingCards().map((c) => c.id)).toEqual(['p1', 'p2']);
+
+      component.onTeamsPendingValidate('p1');
+      expect(validate).toHaveBeenCalledWith('w1', 'p1');
+      expect(component.teamsPendingCards().map((c) => c.id)).toEqual(['p2']);
+      // Rien ne part du composer : la gateway envoie elle-même.
+      expect(service.streamChat).not.toHaveBeenCalled();
+
+      component.onTeamsPendingDismiss('p2');
+      expect(cancel).toHaveBeenCalledWith('w1', 'p2');
+      expect(component.teamsPendingCards()).toEqual([]);
+    });
+
+    it('une validation refusée garde la carte et le dit', () => {
+      setup();
+      component.selectWorkspace(summary);
+      const teams = TestBed.inject(TeamsUiaService);
+      const card = { id: 'p1', title: 'X', newCount: 1, totalCount: 1, block: BLOCK, deposits: [], imageNotice: null,
+        messages: [], usualSubject: null, includeAll: false } as TeamsUiaCollectResult;
+      spyOn(teams, 'pending').and.returnValue(of([card]));
+      spyOn(teams, 'validate').and.returnValue(of({ sent: false, message: 'File pleine : réessayez.' }));
+      (component as unknown as { loadTeamsPending(id: string): void }).loadTeamsPending('w1');
+
+      component.onTeamsPendingValidate('p1');
+
+      expect(component.teamsPendingCards().length).toBe(1);
+      expect(snackBar.open).toHaveBeenCalled();
+    });
+
     it('montre le bouton sauf sujet sans poste ou poste non Windows', () => {
       setup();
       component.teamsUiaState.set('NO_HOST');

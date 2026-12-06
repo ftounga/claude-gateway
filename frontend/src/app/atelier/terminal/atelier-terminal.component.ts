@@ -2118,6 +2118,12 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() teamsOpenSubject = new EventEmitter<string>();
   @Output() teamsOpenCapture = new EventEmitter<TeamsCaptureRef>();
   @Output() teamsAttachedRemove = new EventEmitter<void>();
+  /** F-285 / SF-285-03 — les cartes du raccourci en attente de validation (au-dessus de la saisie). */
+  @Input() teamsPending: TeamsUiaCollectResult[] = [];
+  /** F-285 / SF-285-03 — la carte en cours de validation. */
+  @Input() teamsPendingBusy: string | null = null;
+  @Output() teamsPendingValidate = new EventEmitter<string>();
+  @Output() teamsPendingDismiss = new EventEmitter<string>();
   /**
    * F-169 / SF-169-01 — Retrait d'une pièce jointe avant l'envoi (croix de la puce). On émet l'`id`
    * de la notice ; le parent retire la référence de son état front (aucun endpoint backend de
