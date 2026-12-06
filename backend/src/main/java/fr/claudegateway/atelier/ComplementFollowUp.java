@@ -83,8 +83,11 @@ public final class ComplementFollowUp {
         return text != null && text.contains(CONTINUATION_MARK);
     }
 
-    /** Le texte sans aucune marque ({@code null} reste {@code null}). */
+    /**
+     * Le texte sans aucune marque ({@code null} reste {@code null}) : ni la marque « suite », ni la marque de carte
+     * Teams (F-285 / SF-285-01, {@link TeamsCardRef}) — tous les chemins qui retirent l'une retirent l'autre.
+     */
     public static String withoutMark(String text) {
-        return text == null ? null : text.replace(CONTINUATION_MARK, "");
+        return text == null ? null : TeamsCardRef.strip(text.replace(CONTINUATION_MARK, ""));
     }
 }

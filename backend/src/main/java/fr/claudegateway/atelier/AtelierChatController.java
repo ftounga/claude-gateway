@@ -136,8 +136,11 @@ public class AtelierChatController {
                     request.heardBeforeCutOrNull());
         }
         // F-282 / SF-282-04 : la « suite » indiquée par l'utilisateur voyage avec le texte (marque retirée au service).
+        // F-285 / SF-285-01 : la collecte Teams validée est consommée ICI (l'envoi) et sa carte voyage avec le texte.
         AtelierChatResult result = atelierChatService.chat(currentUser.requireId(), id, request.chantier(),
-                ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault()),
+                withTeamsCard(currentUser.requireId(), id,
+                        ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault()),
+                        request.teamsCollectionId()),
                 request.modeOrDefault(), request.forceOrDefault(),
                 request.attachedDepositIdsOrEmpty());
         return new AtelierChatResponse(result.reply(), result.actions(), result.messageId(),
@@ -189,7 +192,10 @@ public class AtelierChatController {
         }
         // F-282 / SF-282-04 : la « suite » indiquée par l'utilisateur voyage AVEC le texte — qu'il ouvre un tour, qu'il
         // devienne une précision (ici ou chez le pod pair) ou qu'il rouvre un tour de suite. Retirée au service.
-        String message = ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault());
+        String transported = ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault());
+        // F-285 / SF-285-01 : l'envoi consomme la collecte Teams validée ; sa carte voyage avec le texte (marque
+        // retirée au service). Sans droit Forge, rien n'est consommé : le flux refusera l'envoi.
+        String message = hasAccess ? withTeamsCard(userId, id, transported, request.teamsCollectionId()) : transported;
         SseEmitter emitter = newEmitter();
         fr.claudegateway.chat.SseStreamDispatch.submit(chatStreamExecutor, emitter,
                 () -> relay(emitter, userId, id, chantier, message, mode, hasAccess, admin, force,
@@ -383,8 +389,9 @@ public class AtelierChatController {
         Integer fil = lane(request.chantier() != null ? request.chantier() : chantier);
         SteerReceipt receipt = new TurnSteering(liveTurns, remoteTurns)
                 // F-282 / SF-282-04 : une précision marquée « suite » porte la marque (lue puis retirée au service).
-                .steer(userId, id, fil,
-                        ComplementFollowUp.forTransport(request.message().trim(), request.continuationOrDefault()))
+                .steer(userId, id, fil, withTeamsCard(userId, id,
+                        ComplementFollowUp.forTransport(request.message().trim(), request.continuationOrDefault()),
+                        request.teamsCollectionId()))
                 .orElseThrow(() -> new NoLiveTurnException(
                         "Le tour vient de se terminer : envoyez ce message comme une nouvelle demande."));
         if (!receipt.accepted()) {
@@ -580,10 +587,44 @@ public class AtelierChatController {
         java.util.Map<UUID, List<fr.claudegateway.atelier.deposit.AtelierAttachedFile>> filesByMessage =
                 atelierChatService.attachedFilesByMessage(userId, id,
                         messages.stream().map(fr.claudegateway.atelier.AtelierMessage::getId).toList());
+        // F-285 / SF-285-01 : les cartes Teams des messages qui en portent une, en UN lot, filtrées (user_id, sujet).
+        java.util.Map<UUID, fr.claudegateway.teamsuia.TeamsUiaCard> cards = teamsCollect == null ? java.util.Map.of()
+                : teamsCollect.cards(userId, id, messages.stream()
+                        .map(fr.claudegateway.atelier.AtelierMessage::getTeamsCollectionId)
+                        .filter(java.util.Objects::nonNull).distinct().toList());
         return messages.stream()
                 .map(message -> AtelierMessageResponse.from(message, turnCostView,
-                        filesByMessage.get(message.getId())))
+                        filesByMessage.get(message.getId()))
+                        .withTeams(message.getTeamsCollectionId() == null ? null
+                                : cards.get(message.getTeamsCollectionId())))
                 .toList();
+    }
+
+    /** Les collectes Teams (F-285 / SF-285-01) ; absent dans les tests qui construisent le contrôleur à la main. */
+    private fr.claudegateway.teamsuia.TeamsUiaCollectService teamsCollect;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setTeamsCollectService(fr.claudegateway.teamsuia.TeamsUiaCollectService teamsCollect) {
+        this.teamsCollect = teamsCollect;
+    }
+
+    /**
+     * F-285 / SF-285-01 — <b>l'envoi consomme</b> la collecte Teams validée (aperçu du composer ou carte en attente) et
+     * pose sa marque dans le texte transporté ; une collecte d'autrui, d'un autre sujet, annulée ou inconnue est
+     * ignorée : le message part, sans carte. Best-effort : un échec ne bloque jamais l'envoi.
+     */
+    private String withTeamsCard(UUID userId, UUID workspaceId, String text, UUID collectionId) {
+        if (collectionId == null || teamsCollect == null) {
+            return text;
+        }
+        try {
+            if (teamsCollect.commit(userId, workspaceId, collectionId)) {
+                return TeamsCardRef.attach(text, collectionId);
+            }
+        } catch (RuntimeException ex) {
+            log.warn("Collecte Teams non consommée (sujet={}) : {}", workspaceId, ex.getMessage());
+        }
+        return text;
     }
 
     /**

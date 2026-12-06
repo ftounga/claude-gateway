@@ -295,6 +295,53 @@ class AtelierChatControllerSteerTest {
     }
 
     /** Contrôleur synchrone ; chaque flux ouvert prend l'émetteur suivant de la file. */
+    /**
+     * F-285 / SF-285-01 — l'envoi consomme la collecte Teams validée et sa marque voyage avec le texte (tour comme
+     * précision) ; une collecte que le service refuse (autrui, annulée, inconnue) laisse le texte intact.
+     */
+    @Test
+    void uneCollecteTeamsValideeEstConsommeeALEnvoiEtVoyageAvecLeTexte() {
+        UUID collecte = UUID.randomUUID();
+        UUID refusee = UUID.randomUUID();
+        UUID precision = UUID.randomUUID();
+        fr.claudegateway.teamsuia.TeamsUiaCollectService teams =
+                Mockito.mock(fr.claudegateway.teamsuia.TeamsUiaCollectService.class);
+        when(teams.commit(ALICE, PROJET, collecte)).thenReturn(true);
+        when(teams.commit(ALICE, PROJET, precision)).thenReturn(true);
+        when(teams.commit(ALICE, PROJET, refusee)).thenReturn(false);
+        AtomicReference<List<AtelierSteer>> lues = new AtomicReference<>();
+        emitter();
+        when(chatService.chatStreaming(any(), any(), any(), any(), any(), any(), anyBoolean(), any())).thenAnswer(invocation -> {
+            AtelierProgressListener listener = invocation.getArgument(5);
+            AtelierChatController pendant = controller();
+            pendant.setTeamsCollectService(teams);
+            pendant.steer(PROJET, teamsRequest("Conversation Teams B", precision), null);
+            lues.set(listener.takeSteers());
+            return result("fait");
+        });
+        AtelierChatController c = controller();
+        c.setTeamsCollectService(teams);
+
+        c.stream(PROJET, teamsRequest("Conversation Teams A", collecte));
+
+        verify(teams).commit(ALICE, PROJET, collecte);
+        verify(chatService).chatStreaming(eq(ALICE), eq(PROJET), org.mockito.ArgumentMatchers.isNull(),
+                eq(TeamsCardRef.attach("Conversation Teams A", collecte)), any(), any(), anyBoolean(), any());
+        assertThat(lues.get()).extracting(AtelierSteer::text)
+                .containsExactly(TeamsCardRef.attach("Conversation Teams B", precision));
+
+        emitter();
+        Mockito.doReturn(result("fait")).when(chatService)
+                .chatStreaming(any(), any(), any(), any(), any(), any(), anyBoolean(), any());
+        c.stream(PROJET, teamsRequest("texte", refusee));
+        verify(chatService).chatStreaming(eq(ALICE), eq(PROJET), org.mockito.ArgumentMatchers.isNull(), eq("texte"),
+                any(), any(), anyBoolean(), any());
+    }
+
+    private static AtelierChatRequest teamsRequest(String message, UUID collectionId) {
+        return new AtelierChatRequest(message, null, null, null, null, null, null, null, null, null, collectionId);
+    }
+
     private AtelierChatController controller() {
         return new AtelierChatController(chatService, threadService, currentUser, access,
                 Runnable::run, Runnable::run, liveTurns, RelayTurnSource.disabled(),
