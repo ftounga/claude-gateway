@@ -11,6 +11,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -33,6 +34,7 @@ import fr.claudegateway.user.UserRole;
 
 /** F-247 / SF-247-07 — la garde du relevé (Z4, capacité, réglage, désarmement) et les instantanés devenus faits. */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class JarvisReleveIntegrationTest {
 

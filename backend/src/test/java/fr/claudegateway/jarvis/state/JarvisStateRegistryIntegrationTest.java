@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -25,6 +26,7 @@ import fr.claudegateway.user.UserRole;
 
 /** F-247 / SF-247-02 — le registre : upsert en place (Z11), règles, isolation, coupure qui purge, bornes. */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class JarvisStateRegistryIntegrationTest {
 

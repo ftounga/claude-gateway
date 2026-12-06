@@ -8,6 +8,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -23,6 +24,7 @@ import fr.claudegateway.user.UserRole;
 
 /** {@code page_publish} range réellement : v1, v2, et jamais sur la page d'un autre (F-109 / SF-109-02). */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class PageToolPublishIntegrationTest {
 

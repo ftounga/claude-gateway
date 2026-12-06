@@ -15,12 +15,14 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 /** F-247 / SF-247-03 — la file durable sous H2 (repli conditionnel) : prise, bail, recul, faucheur, plafond, purge. */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class AsyncJobQueueIntegrationTest {
 
