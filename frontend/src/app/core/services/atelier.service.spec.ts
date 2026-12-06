@@ -362,6 +362,23 @@ describe('AtelierService', () => {
     marked.flush({ steerId: 's1', turnId: 't1' });
   });
 
+  it('F-285 / SF-285-02 : `teamsCollectionId` ne voyage que si une carte Teams part', async () => {
+    const fetchSpy = spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(null, { status: 500 })));
+    const handlers = { onAction: () => undefined, onText: () => undefined, onDone: () => undefined,
+      onError: () => undefined };
+    await service.streamChat('w1', 'go', handlers);
+    expect(JSON.parse((fetchSpy.calls.mostRecent().args[1] as RequestInit).body as string).teamsCollectionId)
+      .toBeUndefined();
+    await service.streamChat('w1', 'go', handlers, 'ACT', false, [], null, false, null, null, false, false, 'c1');
+    expect(JSON.parse((fetchSpy.calls.mostRecent().args[1] as RequestInit).body as string).teamsCollectionId)
+      .toBe('c1');
+
+    service.steerChat('w1', 'bloc', null, false, 'c1').subscribe();
+    const steer = httpMock.expectOne('/api/workspaces/w1/chat/steer');
+    expect(steer.request.body).toEqual({ message: 'bloc', teamsCollectionId: 'c1' });
+    steer.flush({ steerId: 's1', turnId: 't1' });
+  });
+
   it('POSTs a manual compaction to /api/workspaces/{id}/chat/compact (F-162 / SF-162-04)', () => {
     let received: { compacted: boolean; summarizedTurns: number } | undefined;
     service.compactThread('w1').subscribe((r) => (received = r));

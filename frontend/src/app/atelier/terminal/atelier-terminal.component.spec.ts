@@ -221,6 +221,47 @@ describe('AtelierTerminalComponent', () => {
     expect(chip.querySelector('.terminal-attachment__remove')).toBeNull();
   });
 
+  // F-285 / SF-285-02 (D4) — la carte Teams remplace le bloc texte dans la bulle ; la saisie reste.
+  it('rend la carte Teams du message à la place du bloc texte (F-285 / SF-285-02)', () => {
+    const block = 'Conversation Teams « Naïma Kherbouche » — 1 nouveau message\n— Naïma Kherbouche, 02/12 10:39 :\nLe lot 4';
+    component.messages = [{
+      id: 'u1', role: 'USER', content: `relis ça\n\n${block}`, actions: [],
+      teams: { id: 'c1', title: 'Naïma Kherbouche', origin: 'SUJET', newCount: 1, block, messages: [
+        { id: 'm1', author: 'Naïma Kherbouche', mine: false, timestamp: null, timestampIso: null, time: '02/12 10:39',
+          text: 'Le lot 4', links: [], hasImage: false }] },
+    }];
+    fixture.detectChanges();
+
+    const bubble = fixture.nativeElement.querySelector('.terminal-question') as HTMLElement;
+    expect(bubble.querySelector('.terminal-request')?.textContent?.trim()).toBe('relis ça');
+    const card = bubble.querySelector('app-teams-card') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.querySelector('.tb__text')?.textContent).toBe('Le lot 4');
+    expect(bubble.textContent).not.toContain('Conversation Teams «');
+  });
+
+  // F-285 / SF-285-02 (D6) — ce que l'agent a lu dans Teams, en carte ; le texte reçu reste dépliable.
+  it('rend en carte la lecture de Teams par l\'agent (F-285 / SF-285-02)', () => {
+    component.messages = [{
+      id: 'a1', role: 'ASSISTANT', content: 'Lu.', actions: [],
+      terminal: [{
+        tool: 'teams_conversation_ouverte', command: undefined, toolUseId: 'tu_1', threadId: null,
+        output: 'Conversation Teams « Projet Alpha » — 1 message\n— Paul Martin, 02/12 10:39 :\nOn livre jeudi ?',
+        hasOutput: true, error: false, expanded: false,
+      }],
+    }];
+    fixture.detectChanges();
+
+    const card = fixture.nativeElement.querySelector('.terminal-block app-teams-card') as HTMLElement;
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain('Lu par l\'agent dans Teams');
+    expect(card.querySelector('.tb__text')?.textContent).toBe('On livre jeudi ?');
+    expect(fixture.nativeElement.querySelector('.terminal-block .terminal-output')).toBeNull();
+    (fixture.nativeElement.querySelector('.terminal-block .terminal-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.terminal-block .terminal-output')).not.toBeNull();
+  });
+
   it('ne rend aucune pièce jointe dans la bulle d\'un message sans fichier (F-169 / SF-169-03)', () => {
     component.messages = [{ id: 'u1', role: 'USER', content: 'bonjour', actions: [] }];
     fixture.detectChanges();
@@ -2784,6 +2825,32 @@ describe('AtelierTerminalComponent', () => {
       component.readOnly = true;
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('.terminal-teams-uia')).toBeNull();
+    });
+
+    // F-285 / SF-285-02 — l'aperçu au-dessus de la saisie, puis la puce de la carte ajoutée.
+    it('montre l\'aperçu Teams, puis la puce de la carte ajoutée qui suffit à envoyer', () => {
+      component.teamsPreview = { workspaceId: 'w1', loading: true, result: null };
+      component.teamsHostName = 'PORTABLE-01';
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('app-teams-preview')?.textContent)
+        .toContain('Lecture de Teams sur PORTABLE-01');
+
+      component.teamsPreview = null;
+      component.teamsAttached = { title: 'Naïma Kherbouche', count: 2 };
+      component.draft = '';
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('app-teams-preview')).toBeNull();
+      const chip = fixture.nativeElement.querySelector('.terminal-teams-chip') as HTMLElement;
+      expect(chip.textContent).toContain('Teams · Naïma Kherbouche');
+      expect(chip.textContent).toContain('2 messages');
+      const sent: void[] = [];
+      component.send.subscribe(() => sent.push(undefined));
+      component.submit();
+      expect(sent.length).toBe(1);
+      const removed: void[] = [];
+      component.teamsAttachedRemove.subscribe(() => removed.push(undefined));
+      (chip.querySelector('.terminal-attachment__remove') as HTMLButtonElement).click();
+      expect(removed.length).toBe(1);
     });
 
     it('rend une barre de progression annulable pendant un dépôt', () => {
