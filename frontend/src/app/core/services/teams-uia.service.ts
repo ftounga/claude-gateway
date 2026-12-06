@@ -30,6 +30,16 @@ export interface TeamsUiaCollectResult {
   imageNotice: string | null;
 }
 
+/** Réglage du raccourci clavier Teams d'un poste (F-283 / SF-283-04). */
+export interface TeamsHotkeySettings {
+  enabled: boolean;
+  combo: string;
+  workspaceId: string | null;
+  subjects: { id: string; name: string }[];
+  supported: boolean;
+  notice: string | null;
+}
+
 /** Lire la conversation Teams ouverte sur un poste, par l'accessibilité Windows (F-283). */
 @Injectable({ providedIn: 'root' })
 export class TeamsUiaService {
@@ -45,6 +55,16 @@ export class TeamsUiaService {
 
   test(hostId: string): Observable<TeamsUiaTestResult> {
     return this.http.post<TeamsUiaTestResult>(`${this.base(hostId)}/test`, null);
+  }
+
+  /** Réglage du raccourci clavier du poste (F-283 / SF-283-04). */
+  hotkey(hostId: string): Observable<TeamsHotkeySettings> {
+    return this.http.get<TeamsHotkeySettings>(`${this.base(hostId)}/hotkey`);
+  }
+
+  saveHotkey(hostId: string, body: { enabled: boolean; combo: string; workspaceId: string | null }):
+    Observable<TeamsHotkeySettings> {
+    return this.http.put<TeamsHotkeySettings>(`${this.base(hostId)}/hotkey`, body);
   }
 
   /** État du bouton « Teams » d'un sujet (F-283 / SF-283-03) ; `NO_HOST` pour un sujet sans poste. */

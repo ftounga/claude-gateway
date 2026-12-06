@@ -123,6 +123,28 @@ class TeamsUiaToolsTest {
     }
 
     @Test
+    void raccourciPousseParLaGateway() {
+        TeamsUiaTools withoutHotkey = tools(stdout(), null);
+        assertEquals(List.of(TeamsUiaTools.CAPABILITY), withoutHotkey.capabilities());
+        assertEquals("unsupported_tool",
+                withoutHotkey.execute(TeamsUiaTools.HOTKEY, MAPPER.createObjectNode(), null).errorCode());
+
+        TeamsUiaTools tools = tools(stdout(), null).withHotkey(new TeamsHotkey("powershell.exe",
+                command -> { throw new java.io.IOException("pas de processus dans ce test"); }, s -> { }));
+        assertTrue(TeamsUiaTools.handles(TeamsUiaTools.HOTKEY));
+        assertEquals(List.of(TeamsUiaTools.CAPABILITY, TeamsUiaTools.CAPABILITY_HOTKEY), tools.capabilities());
+
+        ToolOutcome off = tools.execute(TeamsUiaTools.HOTKEY,
+                MAPPER.createObjectNode().put("enabled", false).put("combo", "Ctrl+Alt+T"), null);
+        assertTrue(off.ok(), off.errorMessage());
+        assertTrue(off.content().contains("désactivé"));
+
+        ToolOutcome bad = tools.execute(TeamsUiaTools.HOTKEY,
+                MAPPER.createObjectNode().put("enabled", true).put("combo", "T"), null);
+        assertEquals("invalid_input", bad.errorCode());
+    }
+
+    @Test
     void scriptsEmbarques() throws Exception {
         assertTrue(TeamsUiaTools.script("teams-uia-read.ps1").contains("message")
                 || TeamsUiaTools.script("teams-uia-read.ps1").contains("CGUIA:"));

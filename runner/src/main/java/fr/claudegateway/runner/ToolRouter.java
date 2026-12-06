@@ -194,7 +194,7 @@ public final class ToolRouter implements ToolExecutor {
         // F-283 / SF-283-02 : `teams-uia` (Windows PowerShell joignable) ou `teams-uia-off` (poste non Windows).
         // Sans aucune des deux (runner ancien), l'écran dit « mettez à jour le runner ».
         if (teamsUia != null) {
-            capabilities.add(teamsUia.capability());
+            capabilities.addAll(teamsUia.capabilities());
         }
         return List.copyOf(capabilities);
     }
