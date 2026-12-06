@@ -87,16 +87,16 @@ jobs:
         include:
           - variante: reference
             argline: ''
-          - variante: xmx1g
-            argline: '-Xmx1g'
-          - variante: xmx1536m
-            argline: '-Xmx1536m'
-          - variante: xmx2g
-            argline: '-Xmx2g'
           - variante: xmx3g
             argline: '-Xmx3g'
-          - variante: cache16
-            argline: '-Dspring.test.context.cache.maxSize=16'
+          - variante: cache16-xmx2g
+            argline: '-Xmx2g -Dspring.test.context.cache.maxSize=16'
+          - variante: cache16-xmx1536m
+            argline: '-Xmx1536m -Dspring.test.context.cache.maxSize=16'
+          - variante: cache8-xmx1536m
+            argline: '-Xmx1536m -Dspring.test.context.cache.maxSize=8'
+          - variante: cache8-xmx1g
+            argline: '-Xmx1g -Dspring.test.context.cache.maxSize=8'
     steps:
       - uses: actions/checkout@v4
 
