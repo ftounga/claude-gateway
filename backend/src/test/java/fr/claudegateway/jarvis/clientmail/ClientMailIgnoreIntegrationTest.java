@@ -112,7 +112,7 @@ class ClientMailIgnoreIntegrationTest {
         mvc.perform(post("/runner/mail-deposit").contentType(MediaType.APPLICATION_OCTET_STREAM)
                 .content(eml.getBytes(StandardCharsets.UTF_8)).header("X-File-Name", "m.eml")
                 .header("X-Runner-Token", token)).andExpect(status().isOk());
-        for (AsyncJobQueue.Job job : queue.claim(ClientMailDepositService.JOB_KIND, 50, "t")) {
+        for (AsyncJobQueue.Job job : queue.claim(ClientMailDepositService.JOB_KIND, 10_000, "t")) { // toute la file partagée (F-286)
             handler.handle(job);
             queue.complete(job.id(), "t", 1, java.math.BigDecimal.ZERO);
         }
