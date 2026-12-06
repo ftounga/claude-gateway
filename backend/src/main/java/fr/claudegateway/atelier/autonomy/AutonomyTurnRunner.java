@@ -356,7 +356,9 @@ public class AutonomyTurnRunner {
                     turn.publish("done", done(result, false));
                     return end;
                 }
-                List<String> notes = turn.takeSteers().stream().map(LiveTurn.Steer::text).toList();
+                List<String> notes = turn.takeSteers().stream()
+                        // F-282 / SF-282-04 : la marque « suite » ne part jamais au modèle.
+                        .map(steer -> fr.claudegateway.atelier.ComplementFollowUp.withoutMark(steer.text())).toList();
                 turn.publish("done", done(result, true));
                 turn.publish("text", Map.of("text", "_Chantier " + number + " — tour " + (k + 1) + "/" + maxTurns
                         + " en autonome._\n"));

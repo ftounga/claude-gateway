@@ -315,7 +315,7 @@ export class AtelierService {
   async streamChat(id: string, message: string, handlers: AtelierStreamHandlers,
       mode: AtelierTurnMode = 'ACT', force = false, attachedDepositIds: string[] = [],
       chantier: number | null = null, split = false, via: 'JARVIS' | null = null,
-      heardBeforeCut: string | null = null, presentation = false): Promise<void> {
+      heardBeforeCut: string | null = null, presentation = false, continuation = false): Promise<void> {
     // F-131 / SF-131-01 : on retient si le tour s'est réellement CONCLU dans ce flux — un `done`
     // non-suite ou une erreur. Sinon, la fermeture du flux est un DÉTACHEMENT (le serveur a peut-être
     // fini, mais l'écran n'a rien reçu) : c'est ce cas qui laissait le spinner tourner sans fin.
@@ -364,6 +364,8 @@ export class AtelierService {
           ...(via && heardBeforeCut ? { heardBeforeCut } : {}),
           // F-241 / SF-241-03 (D17) : l'écran Jarvis est en présentation — ni portrait, ni élément personnel.
           ...(via && presentation ? { presentation: true } : {}),
+          // F-282 / SF-282-04 : l'utilisateur a marqué cet envoi « suite » — absent pour une demande indépendante.
+          ...(continuation ? { continuation: true } : {}),
         }),
       });
       if (!response.ok || !response.body) {
@@ -1106,9 +1108,11 @@ export class AtelierService {
    * <p>F-84 / SF-84-06 : rend l'identifiant de la précision, celui que portent les événements du
    * tour. `409 no_live_turn` : le tour vient de finir — l'écran l'envoie alors comme un message.</p>
    */
-  steerChat(id: string, message: string, chantier: number | null = null): Observable<AtelierSteerAccepted> {
+  steerChat(id: string, message: string, chantier: number | null = null,
+      continuation = false): Observable<AtelierSteerAccepted> {
+    // F-282 / SF-282-04 : `continuation` ne voyage que si l'utilisateur a marqué la précision « suite ».
     return this.http.post<AtelierSteerAccepted>(`/api/workspaces/${id}/chat/steer${laneQuery(chantier)}`,
-      { message });
+      continuation ? { message, continuation: true } : { message });
   }
 
   /**

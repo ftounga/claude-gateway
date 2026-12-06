@@ -41,6 +41,8 @@ export interface AtelierThreadItem {
   viaJarvis?: boolean;
   /** F-235 / SF-235-06 — `FAST` : réponse rapide de Jarvis ; `DELEGATED` : tour Opus lancé par Jarvis. */
   brain?: 'FAST' | 'DELEGATED';
+  /** F-282 / SF-282-04 — marqué « suite de la réponse précédente » par l'utilisateur : mention « ↪ suite ». */
+  continuation?: boolean;
   /**
    * Le fil du message relu (F-246 / SF-246-02) : chantier N, ou `null` pour le fil commun. ABSENT pour un message
    * pas encore relu (optimiste) — qui n'est donc jamais replié comme « passé commun ».

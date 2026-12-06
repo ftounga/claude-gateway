@@ -1741,17 +1741,24 @@ class AtelierChatServiceSystemPromptTest {
     }
 
     @Test
-    @DisplayName("SF-282-01 : un complément (capture, message, mail, texte, fichier) est une suite — seul le nouveau")
-    void theMultiSubjectDoctrineTreatsAFollowUpCaptureAsASuite() {
+    @DisplayName("SF-282-04 : seul un envoi MARQUÉ par l'utilisateur est une suite — le reste est indépendant")
+    void theMultiSubjectDoctrineTreatsOnlyAMarkedSendAsASuite() {
         String system = systemPromptOfRunnerProjectDeclaring("posix");
 
         assertThat(system).contains(AtelierChatService.MULTI_SUBJECT_DOCTRINE);
         assertThat(AtelierChatService.MULTI_SUBJECT_DOCTRINE)
+                .contains("Un envoi MARQUÉ par l'utilisateur comme suite")
+                .contains("« Suite de ta réponse précédente »")
+                .contains("« Complément de la demande en cours »")
                 .contains("COMPLÉMENT de ce que tu as déjà lu")
-                .contains("mail arrivé entre-temps, texte collé, fichier")
-                .contains("en interjection ou juste après ta réponse")
+                .contains("mail arrivé entre-temps, texte collé")
                 .contains("n'analyse QUE ce qui est nouveau")
-                .contains("« Suite du fil : »");
+                .contains("« Suite du fil : »")
+                .contains("Un message NON marqué, même envoyé juste après ta réponse, est une demande indépendante")
+                .doesNotContain("en interjection ou juste après ta réponse");
+        // Les notes jointes au message reprennent les mots que la doctrine désigne.
+        assertThat(ComplementFollowUp.CONTINUATION_NOTE).startsWith("[Suite de ta réponse précédente");
+        assertThat(ComplementFollowUp.STEER_CONTINUATION_NOTE).startsWith("[Complément de la demande en cours");
     }
 
     @Test

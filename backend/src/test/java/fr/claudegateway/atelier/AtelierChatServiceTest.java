@@ -1593,6 +1593,8 @@ class AtelierChatServiceTest {
         assertThat(agentProvider.messageSnapshots.get(1)).doesNotContain("Pièce(s) jointe(s)");
     }
 
+    // ------------------------------------- F-282 / SF-282-04 : la suite, c'est l'utilisateur qui la dit
+
     private void recentExchange(long replyAgeSeconds, String previousAsk) {
         java.time.OffsetDateTime now = java.time.OffsetDateTime.now();
         AtelierMessage reply = AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId)
@@ -1601,54 +1603,104 @@ class AtelierChatServiceTest {
         AtelierMessage ask = AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId)
                 .userId(userId).role("USER").content(previousAsk).build();
         ask.setCreatedAt(now.minusSeconds(replyAgeSeconds + 40));
-        when(messageRepository.findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(workspaceId, userId))
-                .thenReturn(List.of(reply, ask));
+        // Le fil rejoué finit par une réponse de l'agent vieille de `replyAgeSeconds` : le délai ne décide plus rien.
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenReturn(List.of(ask, reply));
     }
 
     @Test
-    void aCaptureSentJustAfterAReplyIsFlaggedAsAPossibleFollowUpInTheMessageOnly() {
+    void aSendMarkedAsSuiteCarriesTheAffirmativeNoteInTheMessageOnly() {
         stubHappyPath();
         recentExchange(120, "[Image #1 = .atelier/entrees/capture-20261204-121601.png] le lien");
         agentProvider.enqueueFinal("Suite du fil : un message nouveau.");
 
-        service.chat(userId, workspaceId, "entre temps [Image #2 = .atelier/entrees/capture-20261204-121915.png]");
+        service.chat(userId, workspaceId, ComplementFollowUp.forTransport(
+                "entre temps [Image #2 = .atelier/entrees/capture-20261204-121915.png]", true));
 
-        assertThat(agentProvider.messageSnapshots.get(0))
-                .contains("[Message envoyé 2 min 0 s après ta réponse précédente")
-                .contains("n'analyse que ce qui est nouveau");
+        String sent = agentProvider.messageSnapshots.get(0);
+        assertThat(sent).contains(ComplementFollowUp.CONTINUATION_NOTE)
+                .doesNotContain(ComplementFollowUp.CONTINUATION_MARK);
         ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
         verify(messageRepository, atLeastOnce()).save(saved.capture());
-        assertThat(saved.getAllValues()).noneSatisfy(m ->
-                assertThat(m.getContent()).contains("Message envoyé"));
+        AtelierMessage user = saved.getAllValues().stream().filter(m -> "USER".equals(m.getRole()))
+                .findFirst().orElseThrow();
+        // Persisté : la parole de l'utilisateur, sans note ni marque, et la mention « suite » pour l'écran.
+        assertThat(user.getContent()).isEqualTo("entre temps [Image #2 = .atelier/entrees/capture-20261204-121915.png]");
+        assertThat(user.getContinuation()).isTrue();
     }
 
     @Test
-    void aPastedMailOrTextJustAfterAReplyIsFlaggedToo() {
+    void anUnmarkedSendJustAfterAReplyIsAnIndependentRequestWithoutAnyNote() {
         stubHappyPath();
-        recentExchange(40, "que répondre à David ?");
-        agentProvider.enqueueFinal("Suite du fil : il ajoute un délai.");
+        recentExchange(10, "que répondre à David ?");
+        agentProvider.enqueueFinal("Une autre question, voici.");
 
-        service.chat(userId, workspaceId, "il vient d'envoyer ce mail : « Bonjour, je préciserais le délai… »");
+        service.chat(userId, workspaceId, "quelle heure est-il à Montréal ?");
 
-        assertThat(agentProvider.messageSnapshots.get(0)).contains("[Message envoyé 40 s après ta réponse précédente");
+        String sent = agentProvider.messageSnapshots.get(0);
+        assertThat(sent).doesNotContain("Suite de ta réponse précédente").doesNotContain("Message envoyé");
+        ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
+        verify(messageRepository, atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues()).filteredOn(m -> "USER".equals(m.getRole()))
+                .allSatisfy(m -> assertThat(m.getContinuation()).isNull());
     }
 
     @Test
-    void noFollowUpNoteWhenTheReplyIsOld() {
+    void anUnmarkedSendLongAfterAReplyHasNoNoteEither() {
         stubHappyPath();
         recentExchange(900, "[Image #1 = .atelier/entrees/a.png]");
         agentProvider.enqueueFinal("Vu.");
+
         service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
-        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Message envoyé");
+
+        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Suite de ta réponse précédente");
     }
 
     @Test
-    void noFollowUpNoteWhenTheWindowIsClosed() {
+    void aMarkedSendLongAfterAReplyIsStillASuite() {
         stubHappyPath();
-        service.setComplementFollowUpWindowS(0);
-        agentProvider.enqueueFinal("Vu.");
-        service.chat(userId, workspaceId, "[Image #1 = .atelier/entrees/b.png]");
-        assertThat(agentProvider.messageSnapshots.get(0)).doesNotContain("Message envoyé");
-        verify(messageRepository, never()).findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(any(), any());
+        recentExchange(3600, "analyse ce fil");
+        agentProvider.enqueueFinal("Suite du fil : rien de neuf.");
+
+        service.chat(userId, workspaceId, ComplementFollowUp.forTransport("il a encore écrit", true));
+
+        assertThat(agentProvider.messageSnapshots.get(0)).contains(ComplementFollowUp.CONTINUATION_NOTE);
+    }
+
+    @Test
+    void aSteerMarkedAsSuiteIsLabelledAsAComplementAndPersistedWithoutTheMark() {
+        stubHappyPath();
+        SteeringListener listener = new SteeringListener();
+        agentProvider.onTurn(() -> listener.deposit(ComplementFollowUp.forTransport("il vient d'ajouter un mail", true)));
+        agentProvider.enqueueToolCall("read_file", "path", "a.txt");
+        agentProvider.enqueueFinal("Suite du fil : un mail nouveau.");
+
+        service.chatStreaming(userId, workspaceId, "analyse ce fil", listener);
+
+        String step2 = agentProvider.messageSnapshots.get(1);
+        assertThat(step2).contains("[Interjection de l'utilisateur")
+                .contains(ComplementFollowUp.STEER_CONTINUATION_NOTE)
+                .doesNotContain(ComplementFollowUp.CONTINUATION_MARK);
+        ArgumentCaptor<AtelierMessage> saved = ArgumentCaptor.forClass(AtelierMessage.class);
+        verify(messageRepository, atLeastOnce()).save(saved.capture());
+        AtelierMessage precision = saved.getAllValues().stream()
+                .filter(m -> m.getContent() != null && m.getContent().startsWith("il vient"))
+                .findFirst().orElseThrow();
+        assertThat(precision.getContent()).isEqualTo("il vient d'ajouter un mail");
+        assertThat(precision.getContinuation()).isTrue();
+    }
+
+    @Test
+    void anUnmarkedSteerKeepsTheF195BehaviourWithoutTheComplementNote() {
+        stubHappyPath();
+        SteeringListener listener = new SteeringListener();
+        agentProvider.onTurn(() -> listener.deposit("et regarde aussi le README"));
+        agentProvider.enqueueToolCall("read_file", "path", "a.txt");
+        agentProvider.enqueueFinal("Fait.");
+
+        service.chatStreaming(userId, workspaceId, "analyse ce fil", listener);
+
+        assertThat(agentProvider.messageSnapshots.get(1)).contains("[Interjection de l'utilisateur")
+                .doesNotContain("Complément de la demande en cours");
     }
 }

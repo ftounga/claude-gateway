@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-282 / SF-282-04 - LA SUITE, C'EST L'UTILISATEUR QUI LA DIT.
+
+      atelier_messages.continuation : TRUE = message (ou precision) que l'utilisateur a marque "suite de la reponse
+      precedente" par le bouton du composer ; NULL = tout le reste (lignes existantes). Donnee d'affichage (mention
+      "suite" de la bulle au rechargement) : la note envoyee au modele ne depend que de la requete.
+      Colonne additive nullable : aucune donnee existante modifiee.
+
+      Rollback : la colonne se retire.
+    -->
+
+    <changeSet id="282-04-message-continuation" author="claude-gateway">
+        <addColumn tableName="atelier_messages">
+            <column name="continuation" type="boolean"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="atelier_messages" columnName="continuation"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

@@ -41,6 +41,21 @@ class LiveTurnSteerTest {
                 .contains("saute les tests");
     }
 
+    /** F-282 / SF-282-04 — la marque « suite » reste dans la file (pour le service), jamais dans l'annonce. */
+    @Test
+    void laMarqueSuiteVoyageDansLaFileMaisNestJamaisAnnoncee() {
+        LiveTurn turn = registry.open(ALICE, PROJET);
+        Recorder vue = new Recorder();
+        turn.attach(vue, LiveTurn.FROM_START);
+        String marked = fr.claudegateway.atelier.ComplementFollowUp.forTransport("il a répondu", true);
+
+        turn.offerSteer(marked);
+
+        assertThat(vue.jsons().get(0)).contains("\"text\":\"il a répondu\"")
+                .doesNotContain(fr.claudegateway.atelier.ComplementFollowUp.CONTINUATION_MARK);
+        assertThat(turn.takeSteers()).extracting(LiveTurn.Steer::text).containsExactly(marked);
+    }
+
     @Test
     void lesPrecisionsSontPrisesDansLOrdreEtUneSeuleFois() {
         LiveTurn turn = registry.open(ALICE, PROJET);

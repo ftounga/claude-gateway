@@ -135,8 +135,10 @@ public class AtelierChatController {
             atelierChatService.markVoiceTurn(currentUser.requireId(), id, request.chantier(),
                     request.heardBeforeCutOrNull());
         }
+        // F-282 / SF-282-04 : la « suite » indiquée par l'utilisateur voyage avec le texte (marque retirée au service).
         AtelierChatResult result = atelierChatService.chat(currentUser.requireId(), id, request.chantier(),
-                request.message(), request.modeOrDefault(), request.forceOrDefault(),
+                ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault()),
+                request.modeOrDefault(), request.forceOrDefault(),
                 request.attachedDepositIdsOrEmpty());
         return new AtelierChatResponse(result.reply(), result.actions(), result.messageId(),
                 result.inputTokens(), result.outputTokens(), result.activeSeconds(),
@@ -185,9 +187,12 @@ public class AtelierChatController {
             // F-241 / SF-241-03 (D17) : le mode présentation suit la marque « né à la voix ».
             atelierChatService.markPresentation(userId, id, chantier, request.presentationOrDefault());
         }
+        // F-282 / SF-282-04 : la « suite » indiquée par l'utilisateur voyage AVEC le texte — qu'il ouvre un tour, qu'il
+        // devienne une précision (ici ou chez le pod pair) ou qu'il rouvre un tour de suite. Retirée au service.
+        String message = ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault());
         SseEmitter emitter = newEmitter();
         fr.claudegateway.chat.SseStreamDispatch.submit(chatStreamExecutor, emitter,
-                () -> relay(emitter, userId, id, chantier, request.message(), mode, hasAccess, admin, force,
+                () -> relay(emitter, userId, id, chantier, message, mode, hasAccess, admin, force,
                         attachedDepositIds, request.viaJarvis(), request.heardBeforeCutOrNull()));
         return emitter;
     }
@@ -377,7 +382,9 @@ public class AtelierChatController {
         // F-221 / SF-221-01 : le fil de la précision — le corps ou le paramètre, le corps d'abord.
         Integer fil = lane(request.chantier() != null ? request.chantier() : chantier);
         SteerReceipt receipt = new TurnSteering(liveTurns, remoteTurns)
-                .steer(userId, id, fil, request.message().trim())
+                // F-282 / SF-282-04 : une précision marquée « suite » porte la marque (lue puis retirée au service).
+                .steer(userId, id, fil,
+                        ComplementFollowUp.forTransport(request.message().trim(), request.continuationOrDefault()))
                 .orElseThrow(() -> new NoLiveTurnException(
                         "Le tour vient de se terminer : envoyez ce message comme une nouvelle demande."));
         if (!receipt.accepted()) {

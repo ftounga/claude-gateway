@@ -494,13 +494,15 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "faisais ; si le nouveau sujet est indépendant, délègue-le en parallèle, sinon "
                     + "traite-le ensuite. Seule une consigne explicite (« arrête », « laisse tomber », "
                     + "« à la place ») remplace le travail en cours.\n"
-                    // F-282 / SF-282-01 : un complément de ce qui est déjà lu est une suite (littéral stable).
-                    + "- Un COMPLÉMENT de ce que tu as déjà lu — capture refaite, nouveau message de la même "
-                    + "personne, mail arrivé entre-temps, texte collé, fichier : ce qui aurait dû être dans la "
-                    + "première demande —, reçu en interjection ou juste après ta réponse, est une SUITE : repère "
-                    + "ce que tu as déjà lu, n'analyse QUE ce qui est nouveau, ne refais pas l'analyse complète. "
-                    + "Commence par « Suite du fil : » et dis ce que ça change, sans répéter ce que tu as déjà "
-                    + "dit. Ce qui porte sur un autre sujet se traite normalement.\n"
+                    // F-282 / SF-282-04 : la suite, c'est l'utilisateur qui la dit (littéral stable).
+                    + "- Un envoi MARQUÉ par l'utilisateur comme suite (note « Suite de ta réponse précédente » ou "
+                    + "« Complément de la demande en cours ») est un COMPLÉMENT de ce que tu as déjà lu — capture "
+                    + "refaite, nouveau message de la même personne, mail arrivé entre-temps, texte collé, "
+                    + "fichier : repère ce que tu as déjà lu, n'analyse QUE ce qui est nouveau, ne refais pas "
+                    + "l'analyse complète. Commence par « Suite du fil : » et dis ce que ça change, sans répéter "
+                    + "ce que tu as déjà dit. Un message NON marqué, même envoyé juste après ta réponse, est "
+                    + "une demande indépendante, traitée normalement ; une interjection non marquée suit la "
+                    + "règle ci-dessus.\n"
                     + "- Ta réponse finale couvre TOUTES les demandes du tour, sujet par sujet — la "
                     + "première comme celles arrivées en route. Un sujet non abouti est dit comme tel.\n\n";
     /**
@@ -3645,7 +3647,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-195 / SF-195-05 : le plafond d'étapes du tour, prolongé (comme `deadline`) par chaque
         // interjection prise en compte, sans jamais dépasser le plafond absolu.
         int iterationCap = maxIterations;
-        String userText = rawMessage.trim();
+        // F-282 / SF-282-04 : la marque « suite » posée par le contrôleur est lue puis retirée ICI, avant tout usage du
+        // texte — elle ne part jamais au modèle ni en base.
+        boolean continuation = ComplementFollowUp.isContinuation(rawMessage);
+        String userText = ComplementFollowUp.withoutMark(rawMessage).trim();
 
         // Compaction automatique du fil (F-117 / SF-117-01), AVANT de bâtir la requête : si le texte
         // rejoué dépasse le seuil de sécurité sous la fenêtre du modèle, les tours anciens sont
@@ -3708,12 +3713,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Même patron que F-115 / SF-115-03 : la consigne ENVOYÉE est augmentée, le message
         // PERSISTÉ reste la parole de l'utilisateur. Best-effort : un échec ne casse pas le tour.
         // F-177 / SF-177-03 — /nom-du-skill : le skill invoqué rejoint la consigne, de façon déterministe.
-        // F-282 / SF-282-01 — UN COMPLÉMENT JUSTE APRÈS UNE RÉPONSE (capture, message, mail, texte collé, fichier —
-        // générique) : si la réponse précédente du fil est toute fraîche, la note « c'est peut-être une suite » est
-        // jointe AU MESSAGE (jamais à la consigne système : elle dépend de l'instant). Message persisté inchangé.
-        String afterReply = afterReplyComplementNote(userId, workspace);
-        if (afterReply != null) {
-            consigne = afterReply + "\n\n" + consigne;
+        // F-282 / SF-282-04 — LA SUITE, C'EST L'UTILISATEUR QUI LA DIT (retour PO du 06/12) : seul un envoi marqué
+        // « ↪ Suite » reçoit la note, jointe AU MESSAGE (jamais à la consigne système : préfixe stable). Sans la
+        // marque, un envoi rapproché est une demande indépendante — aucun délai n'est plus deviné. Message persisté
+        // inchangé (la parole de l'utilisateur, marque retirée).
+        if (continuation) {
+            consigne = ComplementFollowUp.CONTINUATION_NOTE + "\n\n" + consigne;
         }
         consigne = withInvokedSkill(userId, workspace, userText, consigne);
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
@@ -3867,6 +3872,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         AtelierMessage savedUserMessage = messageRepository.save(AtelierMessage.builder()
                 .workspaceId(workspaceId).userId(userId).role("USER").content(userText)
                 .chantierNumber(workspace.getTurnChantier())
+                .continuation(continuation ? Boolean.TRUE : null)
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .brain(delegated ? AtelierMessage.BRAIN_DELEGATED : null).build());
         // F-242 / SF-242-06 (D9 c) — LE « OUI » VÉRIFIÉ CÔTÉ SERVEUR : dans le fil Jarvis, le message PERSISTÉ de
@@ -5369,11 +5375,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         StringBuilder joined = new StringBuilder();
         for (AtelierProgressListener.AtelierSteer steer : taken) {
-            String text = steer.text() == null ? "" : steer.text().trim();
+            // F-282 / SF-282-04 : la marque « suite » de la précision est lue puis retirée avant tout usage.
+            boolean continuation = ComplementFollowUp.isContinuation(steer.text());
+            String text = steer.text() == null ? "" : ComplementFollowUp.withoutMark(steer.text()).trim();
             if (!text.isEmpty()) {
                 AtelierMessage savedSteer = messageRepository.save(AtelierMessage.builder()
                         .workspaceId(workspaceId).userId(userId).role("USER").content(text)
                         .chantierNumber(workspace.getTurnChantier())
+                        .continuation(continuation ? Boolean.TRUE : null)
                         .build());
                 // F-162 / SF-162-06 : les précisions sont aussi de la parole de l'utilisateur — embeddées
                 // pour le rappel sémantique, best-effort (NONE par défaut ⇒ ne fait rien).
@@ -5386,6 +5395,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                     joined.append("\n\n");
                 }
                 joined.append(interjection(steer.queuedAtMs(), text));
+                if (continuation) {
+                    joined.append('\n').append(ComplementFollowUp.STEER_CONTINUATION_NOTE);
+                }
                 // F-282 / SF-282-01 : la capture collée pendant le tour REJOINT cette réponse — consommée et rattachée
                 // à la précision, elle n'est plus resservie au tour suivant par la fenêtre F-115.
                 String attachedNote = attachSteerDeposits(userId, workspaceId, text, savedSteer);
@@ -5396,52 +5408,6 @@ public class AtelierChatService implements RelayInterruptTarget {
             listener.onSteerApplied(steer, readAtStep);
         }
         return joined.length() == 0 ? null : joined.toString();
-    }
-
-    /**
-     * Fenêtre « juste après une réponse » (F-282 / SF-282-01), en secondes ; {@code 0} la ferme. Défaut 5 min : le
-     * cas mesuré du 04/12 (capture renvoyée 2 min après la réponse) y entre.
-     */
-    @org.springframework.beans.factory.annotation.Value("${app.atelier.complement-followup-window-s:300}")
-    private long captureFollowUpWindowS = 300;
-
-    /** Réglage de la fenêtre « juste après » pour les tests (F-282 / SF-282-01). */
-    void setComplementFollowUpWindowS(long seconds) {
-        this.captureFollowUpWindowS = seconds;
-    }
-
-    /**
-     * La note « message juste après ta réponse » (F-282 / SF-282-01), ou {@code null}. Générique (capture, message,
-     * mail, texte collé, fichier) : elle n'est due que si le dernier message du fil est une réponse de l'agent plus
-     * jeune que la fenêtre, à une demande de l'utilisateur. Jamais sur le fil Jarvis (conversation vocale : chaque
-     * réplique y suit la précédente, et ses prompts sont sous banc). Lecture filtrée {@code (workspace_id, user_id)} ;
-     * best-effort.
-     */
-    private String afterReplyComplementNote(UUID userId, Workspace workspace) {
-        if (captureFollowUpWindowS <= 0 || workspace.isJarvisThread()) {
-            return null;
-        }
-        try {
-            Integer lane = workspace.getTurnChantier();
-            List<AtelierMessage> recent = messageRepository
-                    .findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(workspace.getId(), userId).stream()
-                    .filter(m -> lane == null || java.util.Objects.equals(lane, m.getChantierNumber()))
-                    .toList();
-            if (recent.size() < 2 || !"ASSISTANT".equals(recent.get(0).getRole())
-                    || recent.get(0).getCreatedAt() == null) {
-                return null;
-            }
-            long seconds = java.time.Duration.between(recent.get(0).getCreatedAt(), java.time.OffsetDateTime.now())
-                    .getSeconds();
-            if (!ComplementFollowUp.withinWindow(seconds, captureFollowUpWindowS)) {
-                return null;
-            }
-            boolean answeredARequest = recent.stream().skip(1).anyMatch(m -> "USER".equals(m.getRole()));
-            return answeredARequest ? ComplementFollowUp.afterReplyNote(seconds) : null;
-        } catch (RuntimeException ex) {
-            log.debug("Note « message juste après » ignorée (best-effort) : {}", ex.getMessage());
-            return null;
-        }
     }
 
     /**

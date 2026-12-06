@@ -867,6 +867,10 @@
           <span class="terminal-qbody">
             <span class="terminal-qmeta">Votre question
               <!-- F-231 / SF-231-06 : née à la voix, dans l'écran Jarvis. Typographie seule, aucune couleur nouvelle. -->
+              <!-- F-282 / SF-282-04 : l'utilisateur a marqué cet envoi « suite ». Typographie seule. -->
+              @if (message.continuation) {
+                <span class="terminal-via-jarvis terminal-suite-mention">· ↪ suite</span>
+              }
               @if (message.viaJarvis) {
                 <span class="terminal-via-jarvis">· 🎙 via Jarvis</span>
                 <!-- F-235 / SF-235-06 : le cerveau qui a tenu l'échange. Typographie seule, aucune couleur nouvelle. -->
@@ -2112,6 +2116,23 @@
         matTooltip="Transformer votre phrase en demande détaillée, à relire avant l'envoi"
       >
         {{ plumeRunning() ? '✨ Enrichissement…' : '✨ Enrichir' }}
+      </button>
+      <!-- F-282 / SF-282-04 — « ↪ SUITE » : c'est l'utilisateur qui dit qu'un envoi prolonge la réponse précédente
+           (ou, pendant un tour, complète la demande en cours). Éteint par défaut, rééteint après l'envoi. Bouton
+           natif : Tab puis Espace/Entrée ; l'état se lit par `aria-pressed`. -->
+      <button
+        mat-button
+        type="button"
+        class="terminal-suite-btn"
+        [class.terminal-suite-btn--on]="continuation"
+        [attr.aria-pressed]="continuation"
+        [disabled]="publishing || liveLimitReached"
+        (click)="continuationChange.emit(!continuation)"
+        [matTooltip]="submitting && steerable
+          ? 'Complément de la demande en cours : seul le nouveau sera analysé'
+          : 'Suite de la réponse précédente : seul le nouveau sera analysé'"
+      >
+        ↪ Suite
       </button>
       <button
         mat-button

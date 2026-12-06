@@ -16,13 +16,6 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
     List<AtelierMessage> findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(UUID workspaceId, UUID userId);
 
     /**
-     * Les six derniers messages du fil, du plus récent au plus ancien (F-144 / SF-144-02) : la suite
-     * prédite n'a besoin que du dernier échange, et charger tout le fil pour le trouver serait payer
-     * des milliers de lignes pour deux. Filtrée {@code workspace_id} + {@code user_id}.
-     */
-    List<AtelierMessage> findTop6ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(UUID workspaceId, UUID userId);
-
-    /**
      * F-235 / SF-235-08 (D16) — les 60 dernières demandes du compte d'une origine donnée (les paroles dites à
      * Jarvis, pour le banc du cerveau rapide). Toujours sous {@code user_id}.
      */

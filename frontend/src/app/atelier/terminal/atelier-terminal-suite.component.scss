@@ -1,0 +1,50 @@
+/* « ↪ SUITE » DANS LA SAISIE (F-282 / SF-282-04).
+
+   Le bouton bascule qui dit « cet envoi prolonge la réponse précédente », et sa mention dans la bulle.
+   Feuille à part : le budget de 12 ko de la feuille principale du terminal fait ÉCHOUER le build.
+   Aucune couleur nouvelle : l'or de la charte (`--cg-accent`), comme « ✨ Enrichir ». Éteint, le bouton
+   garde l'encre des boutons de la saisie (jetons de chaque peau) et un filet ; allumé, il prend le fond
+   doré — l'état se lit aussi par `aria-pressed`. */
+
+.terminal-suite-btn {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--cg-accent) 45%, transparent);
+  border-radius: 8px;
+
+  &:hover:not([disabled]) {
+    background: color-mix(in srgb, var(--cg-accent) 12%, transparent);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--cg-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Sélecteur assez fort pour passer devant l'encre orange des boutons de la saisie (feuille principale). */
+.terminal-view .terminal-input button.terminal-suite-btn--on {
+  --mdc-text-button-label-text-color: var(--cg-accent);
+  background: color-mix(in srgb, var(--cg-accent) 22%, transparent);
+  border-color: var(--cg-accent);
+  font-weight: 600;
+
+  &:hover:not([disabled]) {
+    background: color-mix(in srgb, var(--cg-accent) 30%, transparent);
+  }
+}
+
+/* Peau « Papier » du terminal Teams : éteint, l'encre « Papier » de la peau (l'encre héritée tombait à 2,2:1,
+   balayage AA de F-126) ; allumé, le doré comme TEXTE sur surface claire prend l'or-encre (AA ≥ 4,5:1). */
+.terminal-view--teams .terminal-input button.terminal-suite-btn {
+  --mdc-text-button-label-text-color: var(--cg-terminal-teams-text);
+  color: var(--cg-terminal-teams-text);
+}
+
+.terminal-view--teams .terminal-input button.terminal-suite-btn.terminal-suite-btn--on {
+  color: var(--cg-gold-ink);
+  --mdc-text-button-label-text-color: var(--cg-gold-ink);
+}
+
+.terminal-suite-mention {
+  font-style: italic;
+}

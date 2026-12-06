@@ -813,6 +813,12 @@ export class AtelierComponent implements OnInit, OnDestroy {
 
   /** Saisie du composer (liaison bidirectionnelle simple, façon Claude Code). */
   readonly draft = signal('');
+  /**
+   * F-282 / SF-282-04 — « ↪ Suite » : l'utilisateur dit que le prochain envoi PROLONGE la réponse précédente. Éteint
+   * par défaut, rééteint après chaque envoi et au changement de sujet : un envoi rapproché non marqué est une demande
+   * indépendante — c'est l'utilisateur qui décide, jamais un délai.
+   */
+  readonly continuation = signal(false);
 
   /**
    * **D'où vient le sujet ouvert** (F-179 / SF-179-02) : le terminal du poste qui a passé la main. Le
@@ -2121,6 +2127,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
     this.execElapsedSeconds.set(0);
     this.cardsOfTurn = [];
     this.deferredPrecisions = [];
+    this.continuation.set(false);
     this.planAwaitingApproval.set(false);
     this.carriedPlan.set([]);
     this.compactingNow.set(false);
@@ -2312,6 +2319,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
       return;
     }
     this.lastSent = { id, content, at: now };
+    // F-282 / SF-282-04 : l'indicateur part avec CET envoi, puis le bouton se rééteint.
+    const continuation = this.continuation();
+    this.continuation.set(false);
     // F-121 / SF-121-24 : les @-mentions reconnues font LIRE leur fichier (lecture bornée, isolée
     // par `requireOwned` + cible du workspace) et APPOSENT leur contenu au message. Le champ fait
     // foi : un `@chemin` inconnu ou effacé n'entraîne aucune lecture (mémoire SF-146-01). Aucune
@@ -2319,19 +2329,21 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // contenu va dans le message utilisateur. Sans mention, le flux reste synchrone.
     const paths = mentionedPaths(content, this.tree());
     if (paths.length === 0) {
-      this.dispatchMessage(id, content);
+      this.dispatchMessage(id, content, continuation);
       return;
     }
     this.resolvingMentionsFor.add(id);
     this.resolveMentions(id, paths).subscribe({
       next: (files) => {
         this.resolvingMentionsFor.delete(id);
-        this.dispatchMessage(id, content + buildContextBlock(files));
+        this.dispatchMessage(id, content + buildContextBlock(files), continuation);
       },
       error: () => {
-        // Rien n'est parti : le message reste dans la saisie et peut être renvoyé tout de suite.
+        // Rien n'est parti : le message reste dans la saisie et peut être renvoyé tout de suite — avec la « suite »
+        // demandée toujours allumée (F-282 / SF-282-04).
         this.resolvingMentionsFor.delete(id);
         this.lastSent = null;
+        this.continuation.set(continuation);
         this.notifyError('Le message n\'a pas pu partir : réessayez.');
       },
     });
@@ -2353,7 +2365,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * F-84 / SF-84-06). L'agent la lira au début de son étape suivante ; rien ne s'arrête. Le bac à
    * sable hébergé n'a pas de précision : pendant un de ses tours, l'envoi reste refusé.</p>
    */
-  private dispatchMessage(id: string, content: string): void {
+  private dispatchMessage(id: string, content: string, continuation = false): void {
     if (this.submitting()) {
       if (this.localEngine()) {
         // F-169 / SF-169-01 : le message (précision) part → on purge les puces de pièces jointes.
@@ -2361,7 +2373,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
         // l'affichage ne change RIEN à la consommation des fichiers au tour suivant.
         // F-282 / SF-282-02 : la capture collée pendant le tour s'affiche DANS la bulle de la précision ; la
         // passerelle la rattache à la précision par son marqueur `[Image #N = chemin]` (SF-282-01).
-        this.steer(id, content, this.pendingAttachments().files);
+        this.steer(id, content, this.pendingAttachments().files, continuation);
         this.depositNotices.set([]);
         this.mediaCounters = emptyCounters();
         this.mediaCaret = null;
@@ -2376,7 +2388,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
     this.depositNotices.set([]);
     this.mediaCounters = emptyCounters();
     this.mediaCaret = null;
-    this.startTurn(id, content, false, attachments);
+    this.startTurn(id, content, false, attachments, continuation);
   }
 
   /**
@@ -2440,12 +2452,15 @@ export class AtelierComponent implements OnInit, OnDestroy {
 
   /** Lance un tour avec cette demande — depuis la saisie, ou pour une précision arrivée trop tard. */
   private startTurn(id: string, content: string, force = false,
-      attachments: { files: DepositedFileRef[]; ids: string[] } = { files: [], ids: [] }): void {
+      attachments: { files: DepositedFileRef[]; ids: string[] } = { files: [], ids: [] },
+      continuation = false): void {
     const userItem: AtelierThreadItem = {
       id: `local-user-${Date.now()}`,
       role: 'USER',
       content,
       actions: [],
+      // F-282 / SF-282-04 : la mention « ↪ suite » sur le message que l'utilisateur a marqué.
+      ...(continuation ? { continuation: true } : {}),
       // F-169 / SF-169-03 : les pièces jointes s'affichent DANS la bulle du message (elles défilent
       // avec le fil). Vide ⇒ champ absent, bulle sans bloc de fichiers.
       ...(attachments.files.length > 0 ? { files: attachments.files } : {}),
@@ -2809,7 +2824,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // F-169 / SF-169-02 : les dépôts joints à CE message (première demande du tour) partent avec la
     // requête ; le backend les associe exactement à ce message. Une précision (steer) n'en porte pas.
     void this.atelier.streamChat(id, content, handlers, this.mode(), force, attachments.ids,
-      this.chatLane(), this.splitPane() !== null);
+      this.chatLane(), this.splitPane() !== null, null, null, false, continuation);
     // Si la prise en main n'arrive pas, un proxy retient le flux : on suit le tour par fenêtres, EN
     // PLUS du flux d'origine — qui garde la fin du tour s'il est relâché le premier.
     this.armStreamProbe(id, handlers);
@@ -2941,7 +2956,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * Précisions refusées faute de tour vivant (`409 no_live_turn`) : le tour venait de rendre sa
    * réponse. Elles partent comme **un** message dès que l'écran voit la fin du tour — jamais perdues.
    */
-  private deferredPrecisions: { itemId: string; content: string }[] = [];
+  private deferredPrecisions: { itemId: string; content: string; continuation: boolean }[] = [];
 
   /** Numéro local des précisions : deux dépôts dans la même milliseconde restent distincts. */
   private precisionSeq = 0;
@@ -3082,7 +3097,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
     this.deferredPrecisions = [];
     const ids = new Set(deferred.map((d) => d.itemId));
     this.messages.update((current) => current.filter((m) => !ids.has(m.id)));
-    this.startTurn(id, deferred.map((d) => d.content).join('\n\n'));
+    // F-282 / SF-282-04 : une précision différée marquée « suite » repart comme message marqué.
+    this.startTurn(id, deferred.map((d) => d.content).join('\n\n'), false, undefined,
+      deferred.some((d) => d.continuation));
   }
 
   /**
@@ -4946,7 +4963,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * à sa place chronologique — l'utilisateur doit voir ce qu'il vient de dire, même si l'agent ne
    * le lira qu'à l'étape suivante.
    */
-  private steer(id: string, content: string, files: DepositedFileRef[] = []): void {
+  private steer(id: string, content: string, files: DepositedFileRef[] = [], continuation = false): void {
     this.draft.set('');
     this.precisionSeq += 1;
     const itemId = `local-steer-${Date.now()}-${this.precisionSeq}`;
@@ -4960,16 +4977,18 @@ export class AtelierComponent implements OnInit, OnDestroy {
         actions: [],
         steer: { steerId: null, status: 'pending' },
         ...(files.length > 0 ? { files } : {}),
+        // F-282 / SF-282-04 : la précision marquée « suite » le dit dans sa bulle.
+        ...(continuation ? { continuation: true } : {}),
       },
     ]);
-    this.atelier.steerChat(id, content, this.chatLane()).subscribe({
+    this.atelier.steerChat(id, content, this.chatLane(), continuation).subscribe({
       next: (accepted) => this.setPrecisionId(itemId, accepted.steerId),
       error: (err: unknown) => {
         // Le tour venait de rendre sa réponse : la précision partira comme un message dès que
         // l'écran en voit la fin — ou tout de suite, s'il l'a déjà vue.
         if (err instanceof HttpErrorResponse && err.status === 409
             && (err.error as { error?: string } | null)?.error === 'no_live_turn') {
-          this.deferredPrecisions.push({ itemId, content });
+          this.deferredPrecisions.push({ itemId, content, continuation });
           this.flushDeferredPrecisions(id);
           return;
         }

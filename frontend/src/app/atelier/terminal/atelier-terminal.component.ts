@@ -387,6 +387,9 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     // F-193 / SF-193-02 : le bouton « ✨ Enrichir » et la zone multiligne de Plume, à part pour la
     // même raison de budget de build (12 ko). Avant la feuille mobile, qui doit rester la dernière.
     './atelier-terminal-plume.component.scss',
+    // F-282 / SF-282-04 : le bouton « ↪ Suite » et sa mention dans la bulle, à part pour la même raison de budget de
+    // build (12 ko). Avant la feuille mobile.
+    './atelier-terminal-suite.component.scss',
     // F-200 / SF-200-01 : l'en-tête à paliers sur écran de portable (fil sur une ligne, rien ne se
     // chevauche), à part pour la même raison de budget de build. Avant la feuille mobile.
     './atelier-terminal-header.component.scss',
@@ -1854,6 +1857,12 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Input() draft = '';
 
   /**
+   * F-282 / SF-282-04 — « ↪ Suite » allumé : le prochain envoi prolonge la réponse précédente (ou, pendant un tour,
+   * complète la demande en cours). Le parent reste propriétaire de l'état et le rééteint après l'envoi.
+   */
+  @Input() continuation = false;
+
+  /**
    * Chemins relatifs des fichiers du projet (F-121 / SF-121-24) — la matière de l'autocomplétion
    * des @-mentions. Fournis par le parent (signal `tree()` / `WorkspaceDetail.files`), déjà chargés.
    */
@@ -1959,6 +1968,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() openAccessCode = new EventEmitter<void>();
 
   @Output() draftChange = new EventEmitter<string>();
+  /** F-282 / SF-282-04 — l'utilisateur bascule « ↪ Suite ». */
+  @Output() continuationChange = new EventEmitter<boolean>();
   @Output() send = new EventEmitter<void>();
   /** Rejoue la dernière requête utilisateur comme nouveau tour (F-131 / SF-131-01). */
   @Output() replay = new EventEmitter<void>();

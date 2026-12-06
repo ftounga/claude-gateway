@@ -26,6 +26,14 @@ class TurnDigestTest {
     }
 
     @Test
+    @DisplayName("SF-282-04 : la marque « suite » n'entre pas dans le résumé de la demande")
+    void continuationMarkNeverReachesTheDemand() {
+        turn.digest().demand(fr.claudegateway.atelier.ComplementFollowUp.forTransport("il a répondu", true));
+
+        assertThat(turn.summary().demand()).isEqualTo("il a répondu");
+    }
+
+    @Test
     @DisplayName("un tour neuf est en cours, sans plan ni outil, avec sa demande tronquée")
     void freshTurn() {
         turn.digest().demand("  " + "x".repeat(300) + "  ");

@@ -24,7 +24,14 @@ import fr.claudegateway.quota.TurnCostView;
  * <b>additif</b>, un client d'avant SF-169-03 l'ignore et se comporte comme avant.</p>
  */
 public record AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt,
-        JsonNode terminal, List<AttachedFile> files, Integer chantier, String via, String brain, LinkView link) {
+        JsonNode terminal, List<AttachedFile> files, Integer chantier, String via, String brain, LinkView link,
+        Boolean continuation) {
+
+    /** Compatibilité des appels d'avant F-282 / SF-282-04 : message non marqué « suite ». */
+    public AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt, JsonNode terminal,
+            List<AttachedFile> files, Integer chantier, String via, String brain, LinkView link) {
+        this(id, role, content, createdAt, terminal, files, chantier, via, brain, link, null);
+    }
 
     /** Compatibilité des appels d'avant F-235 : sans {@code brain}. */
     public AtelierMessageResponse(UUID id, String role, String content, OffsetDateTime createdAt, JsonNode terminal,
@@ -91,7 +98,9 @@ public record AtelierMessageResponse(UUID id, String role, String content, Offse
         return new AtelierMessageResponse(message.getId(), message.getRole(), message.getContent(),
                 message.getCreatedAt(),
                 withCost(parseTranscript(message.getTerminalJson()), costView), files,
-                message.getChantierNumber(), message.getVia(), message.getBrain(), LinkView.of(message));
+                message.getChantierNumber(), message.getVia(), message.getBrain(), LinkView.of(message),
+                // F-282 / SF-282-04 : la mention « suite » ; absente (null) pour un message non marqué.
+                Boolean.TRUE.equals(message.getContinuation()) ? Boolean.TRUE : null);
     }
 
     /**
