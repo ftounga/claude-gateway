@@ -2068,6 +2068,15 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() filesCaret = new EventEmitter<number>();
   /** Annulation du dépôt en cours. */
   @Output() depositCancel = new EventEmitter<void>();
+  /** F-283 / SF-283-03 — Le bouton « Teams » est montré (sujet sur un poste qui peut lire Teams). */
+  @Input() teamsUiaShown = false;
+  /** F-283 / SF-283-03 — Une lecture de Teams est en cours. */
+  @Input() teamsUiaBusy = false;
+  /**
+   * F-283 / SF-283-03 — Lire la conversation Teams ouverte sur le poste : le curseur part d'abord par
+   * {@link filesCaret}, le parent y insérera le bloc et les marqueurs des captures.
+   */
+  @Output() teamsUiaRead = new EventEmitter<void>();
   /**
    * F-169 / SF-169-01 — Retrait d'une pièce jointe avant l'envoi (croix de la puce). On émet l'`id`
    * de la notice ; le parent retire la référence de son état front (aucun endpoint backend de
@@ -2410,6 +2419,12 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   /** Ouvre le sélecteur de fichiers du trombone. */
   openFilePicker(): void {
     this.depositInput?.nativeElement.click();
+  }
+
+  /** F-283 / SF-283-03 — Le bouton « Teams » : le curseur, puis la demande de lecture. */
+  readTeams(): void {
+    this.filesCaret.emit(this.caretSelection().start);
+    this.teamsUiaRead.emit();
   }
 
   onFilePicked(event: Event): void {

@@ -2764,6 +2764,28 @@ describe('AtelierTerminalComponent', () => {
       expect(fixture.nativeElement.querySelector('.terminal-attach')).toBeNull();
     });
 
+    // F-283 / SF-283-03 — le bouton « Teams » : montré si le poste peut lire Teams, émet curseur puis lecture.
+    it('montre le bouton Teams quand le poste peut lire Teams, et émet le curseur puis la lecture', () => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.terminal-teams-uia')).toBeNull();
+
+      component.teamsUiaShown = true;
+      fixture.detectChanges();
+      const order: string[] = [];
+      component.filesCaret.subscribe(() => order.push('caret'));
+      component.teamsUiaRead.subscribe(() => order.push('read'));
+      (fixture.nativeElement.querySelector('.terminal-teams-uia') as HTMLButtonElement).click();
+      expect(order).toEqual(['caret', 'read']);
+
+      component.teamsUiaBusy = true;
+      fixture.detectChanges();
+      expect((fixture.nativeElement.querySelector('.terminal-teams-uia') as HTMLButtonElement).disabled).toBeTrue();
+
+      component.readOnly = true;
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.terminal-teams-uia')).toBeNull();
+    });
+
     it('rend une barre de progression annulable pendant un dépôt', () => {
       component.depositing = true;
       component.depositProgress = 40;
