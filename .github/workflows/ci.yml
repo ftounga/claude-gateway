@@ -90,8 +90,19 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # F-287 — chaque exécution mesure ce que coûte la suite : contextes Spring démarrés, temps de démarrage,
+      # mémoire maximale de chaque JVM de test. Bilan dans le résumé du run.
+      - name: Mesure — échantillonneur mémoire
+        run: ./scripts/mesure-tests.sh start "$RUNNER_TEMP/mesure"
+
       - name: Tests backend (unitaires + intégration)
-        run: cd backend && ./mvnw -B -ntp verify
+        # `shell: bash` = pipefail : sans lui, le `tee` masquerait un échec de Maven (le shell par défaut est `bash -e`).
+        shell: bash
+        run: cd backend && ./mvnw -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+
+      - name: Mesure — bilan
+        if: always()
+        run: ./scripts/mesure-tests.sh report "$RUNNER_TEMP/mesure" "$RUNNER_TEMP/backend-tests.log"
 
       # F-81 / SF-81-01 — Tests de contrat runner ↔ gateway : deux projets Maven distincts qui ne se
       # voient pas ; le 2026-09-10, un champ renommé d'un seul côté a paralysé tout appairage pendant
