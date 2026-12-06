@@ -164,4 +164,106 @@ class TeamsUiaTreeTest {
         assertNull(TeamsUiaTree.isoOf("Hier"));
         assertEquals("2026-08-15T08:05", TeamsUiaTree.isoOf("samedi 15 août 2026 08:05"));
     }
+
+    // ------------------------------------------------------------------ SF-283-06 (recalage sur le Teams réel)
+
+    /** Dimanche 6 décembre 2026. */
+    private static final java.time.LocalDate SUNDAY = java.time.LocalDate.of(2026, 12, 6);
+
+    @Test
+    void datesRelativesResoluesParRapportAuJourDuPoste() {
+        assertEquals("2026-12-06T14:12", TeamsUiaTree.isoOf("Aujourd'hui à 14:12", SUNDAY));
+        assertEquals("2026-12-06T14:12", TeamsUiaTree.isoOf("Aujourd’hui à 14:12", SUNDAY));
+        assertEquals("2026-12-05T08:56", TeamsUiaTree.isoOf("Hier à 08:56", SUNDAY));
+        assertEquals("2026-12-05T08:56", TeamsUiaTree.isoOf("Hier 08:56", SUNDAY));
+        assertEquals("2026-12-01T09:00", TeamsUiaTree.isoOf("mardi à 09:00", SUNDAY));
+        assertEquals("2026-11-29T18:30", TeamsUiaTree.isoOf("dimanche à 18:30", SUNDAY), "même jour ⇒ J-7");
+        assertEquals("2026-11-30T23:59", TeamsUiaTree.isoOf("Hier à 23:59", java.time.LocalDate.of(2026, 12, 1)),
+                "changement de mois");
+        assertNull(TeamsUiaTree.isoOf("Hier à 25:00", SUNDAY), "heure invalide");
+        assertEquals("2026-12-02T10:39", TeamsUiaTree.isoOf("mercredi 2 décembre 2026 10:39", SUNDAY),
+                "la date complète reste prioritaire");
+    }
+
+    @Test
+    void auteurDansLEnfantTexteEtRepliSurLeTitreDUnTeteATete() {
+        JsonNode raw = new Tree()
+                .node(0, "Window", "", "", "")
+                // reçu en haut d'écran : aucun auteur affiché
+                .node(1, "Group", "", "", "fui-ChatMessage")
+                .node(2, "Group", "Hier à 08:56.", "timestamp-1", "")
+                .node(2, "Group", "", "message-body-1", "")
+                .node(3, "Text", "bonjour", "", "")
+                // reçu suivant : auteur dans un Text enfant du groupe author-<id>
+                .node(1, "Group", "", "", "fui-ChatMessage")
+                .node(2, "Group", "", "", "fui-ChatMessage__author")
+                .node(3, "Group", "", "author-2", "fui-StyledText ___x")
+                .node(4, "Text", "Camille Durand", "", "")
+                .node(2, "Group", "", "message-body-2", "")
+                .node(3, "Text", "ça va ?", "", "")
+                .raw("Conversation | Camille Durand | Microsoft Teams");
+        JsonNode messages = TeamsUiaTree.structure(raw, MAPPER, SUNDAY).path("messages");
+        assertEquals("Camille Durand", messages.get(0).path("author").asText(), "repli sur le titre (1:1)");
+        assertEquals("2026-12-05T08:56", messages.get(0).path("timestampIso").asText());
+        assertEquals("Camille Durand", messages.get(1).path("author").asText(), "lu dans l'enfant Text");
+    }
+
+    @Test
+    void pasDeRepliSurLeTitreDUnGroupe() {
+        JsonNode raw = new Tree()
+                .node(0, "Window", "", "", "")
+                .node(1, "Group", "", "", "fui-ChatMessage")
+                .node(2, "Group", "", "message-body-1", "")
+                .node(3, "Text", "bonjour", "", "")
+                .node(1, "Group", "", "", "fui-ChatMessage")
+                .node(2, "Group", "", "author-2", "fui-StyledText")
+                .node(3, "Text", "Bruno Petit", "", "")
+                .node(2, "Group", "", "message-body-2", "")
+                .node(3, "Text", "salut", "", "")
+                .raw("Conversation | Projet Atlas | Microsoft Teams");
+        JsonNode messages = TeamsUiaTree.structure(raw, MAPPER, SUNDAY).path("messages");
+        assertNull(messages.get(0).path("author").textValue(), "un autre auteur lisible ⇒ pas un tête-à-tête");
+        assertEquals("Bruno Petit", messages.get(1).path("author").asText());
+
+        JsonNode several = new Tree()
+                .node(0, "Window", "", "", "")
+                .node(1, "Group", "", "message-body-1", "fui-ChatMessage")
+                .node(2, "Text", "bonjour", "", "")
+                .raw("Conversation | Bruno Petit, Camille Durand | Microsoft Teams");
+        assertNull(TeamsUiaTree.structure(several, MAPPER, SUNDAY).path("messages").get(0).path("author")
+                .textValue(), "titre à plusieurs noms");
+    }
+
+    @Test
+    void reactionsEtEmojisNeSontPasDesImages() {
+        JsonNode raw = new Tree()
+                .node(0, "Window", "", "", "")
+                // émoji en ligne + réaction
+                .node(1, "Group", "", "message-body-1", "fui-ChatMessage__body")
+                .node(2, "Group", "", "content-1", "")
+                .node(3, "Text", "merci", "", "")
+                .node(3, "Image", "🙂", "", "fui-Image")
+                .node(2, "Group", "", "", "fui-ChatMessage__reactions ___y")
+                .node(3, "Button", "1 réaction", "", "")
+                .node(4, "Image", "❤️", "", "fui-Image")
+                // réaction nommée en toutes lettres : ignorée aussi (sous __reactions)
+                .node(1, "Group", "", "message-body-2", "fui-ChatMyMessage__body")
+                .node(2, "Text", "ok", "", "")
+                .node(2, "Group", "", "", "fui-ChatMyMessage__reactions")
+                .node(3, "Image", "J'aime", "", "fui-Image")
+                // image sans nom : comptée (défensif)
+                .node(1, "Group", "", "message-body-3", "fui-ChatMessage__body")
+                .node(2, "Image", "", "", "fui-Image")
+                // image descriptive dans une carte citée
+                .node(1, "Group", "", "message-body-4", "fui-ChatMessage__body")
+                .node(2, "Group", "", "content-4", "")
+                .node(3, "Group", "", "", "fui-Card")
+                .node(4, "Image", "Capture du tableau de bord", "", "fui-Image")
+                .raw("Microsoft Teams");
+        JsonNode messages = TeamsUiaTree.structure(raw, MAPPER, SUNDAY).path("messages");
+        assertFalse(messages.get(0).path("hasImage").asBoolean(), "émoji en ligne et réaction");
+        assertFalse(messages.get(1).path("hasImage").asBoolean(), "réaction nommée");
+        assertTrue(messages.get(2).path("hasImage").asBoolean(), "image sans nom");
+        assertTrue(messages.get(3).path("hasImage").asBoolean(), "image descriptive citée");
+    }
 }

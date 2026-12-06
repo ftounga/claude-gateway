@@ -1,5 +1,7 @@
 package fr.claudegateway.runner.teamsuia;
 
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -55,6 +57,15 @@ public final class TeamsUiaTree {
             "(\\d{1,2})\\s+([a-zéûè]+)\\s+(\\d{4})\\D+?(\\d{1,2})[:h](\\d{2})");
     private static final Pattern NUMERIC_DATE = Pattern.compile(
             "(\\d{1,2})/(\\d{1,2})/(\\d{4})\\D+?(\\d{1,2})[:h](\\d{2})");
+    /** SF-283-06 : « Aujourd'hui à 14:12 », « Hier à 08:56 », « mardi à 09:00 » (messages de la semaine). */
+    private static final Pattern RELATIVE_DATE = Pattern.compile(
+            "^(aujourd['’]hui|hier|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\s+(?:à\\s+)?"
+                    + "(\\d{1,2})[:h](\\d{2})");
+    private static final Map<String, DayOfWeek> WEEKDAYS = Map.of("lundi", DayOfWeek.MONDAY, "mardi",
+            DayOfWeek.TUESDAY, "mercredi", DayOfWeek.WEDNESDAY, "jeudi", DayOfWeek.THURSDAY, "vendredi",
+            DayOfWeek.FRIDAY, "samedi", DayOfWeek.SATURDAY, "dimanche", DayOfWeek.SUNDAY);
+    /** Le titre de repli de {@link #titleOf(String)} : il ne nomme personne. */
+    private static final String DEFAULT_TITLE = "Conversation Teams";
 
     private TeamsUiaTree() {
     }
@@ -72,13 +83,19 @@ public final class TeamsUiaTree {
         }
     }
 
+    /** {@link #structure(JsonNode, ObjectMapper, LocalDate)} à la date du poste. */
+    public static ObjectNode structure(JsonNode raw, ObjectMapper mapper) {
+        return structure(raw, mapper, LocalDate.now());
+    }
+
     /**
      * @param raw    sortie décodée du script
      * @param mapper sérialiseur
+     * @param today  date du poste au moment de la lecture (résout « Hier à … », « Aujourd'hui à … »)
      * @return la conversation structurée
      * @throws NoConversationException si aucun {@code message-body-*} n'est lu
      */
-    public static ObjectNode structure(JsonNode raw, ObjectMapper mapper) {
+    public static ObjectNode structure(JsonNode raw, ObjectMapper mapper, LocalDate today) {
         List<Node> nodes = nodes(raw.path("nodes"));
         int[] parents = parents(nodes);
         Map<String, Integer> byKey = new HashMap<>();
@@ -97,8 +114,11 @@ public final class TeamsUiaTree {
         if (bodies.isEmpty()) {
             throw new NoConversationException();
         }
+        String window = raw.path("window").asText("");
+        String title = titleOf(window);
         ArrayNode messages = mapper.createArrayNode();
-        String lastOtherAuthor = null;
+        // Haut de l'écran : un reçu sans auteur lisible prend le titre d'un tête-à-tête (SF-283-06).
+        String lastOtherAuthor = directAuthorOf(title, nodes, parents, byKey, bodies);
         for (int body : bodies) {
             String id = KEYED.matcher(nodes.get(body).automationId()).replaceFirst("$2");
             Boolean mine = mineOf(nodes, parents, body);
@@ -108,7 +128,8 @@ public final class TeamsUiaTree {
             }
             boolean isMine = Boolean.TRUE.equals(mine);
             Integer authorIndex = byKey.get("author:" + id);
-            String author = authorIndex == null ? null : clean(nodes.get(authorIndex).name());
+            // Un message envoyé est toujours « Moi » : sur le Teams réel, son author-<id> porte le nom du titulaire.
+            String author = isMine || authorIndex == null ? null : authorName(nodes, authorIndex);
             if (author == null || author.isEmpty()) {
                 author = isMine ? "Moi" : lastOtherAuthor;
             }
@@ -123,7 +144,7 @@ public final class TeamsUiaTree {
             message.put("author", author);
             message.put("mine", isMine);
             message.put("timestamp", timestamp);
-            message.put("timestampIso", timestamp == null ? null : isoOf(timestamp));
+            message.put("timestampIso", timestamp == null ? null : isoOf(timestamp, today));
             message.put("text", textOf(nodes, parents, body, timestamp));
             ArrayNode links = message.putArray("links");
             linksOf(nodes, body).forEach(links::add);
@@ -133,8 +154,7 @@ public final class TeamsUiaTree {
             messages.remove(0);
         }
         ObjectNode out = mapper.createObjectNode();
-        String window = raw.path("window").asText("");
-        out.put("title", titleOf(window));
+        out.put("title", title);
         out.put("windowTitle", window);
         out.put("nodes", nodes.size());
         out.put("durationMs", raw.path("ms").asLong(0));
@@ -195,6 +215,55 @@ public final class TeamsUiaTree {
             }
         }
         return null;
+    }
+
+    // ------------------------------------------------------------------ auteur
+
+    /**
+     * Le nom de l'auteur (SF-283-06) : sur le Teams réel, le groupe {@code author-<id>} ({@code fui-StyledText})
+     * a un nom vide et porte le nom dans un {@code Text} enfant. Nom du groupe s'il est renseigné, sinon le premier
+     * {@code Text} non vide de son sous-arbre ; {@code null} si aucun.
+     */
+    static String authorName(List<Node> nodes, int authorIndex) {
+        String own = clean(nodes.get(authorIndex).name());
+        if (own != null && !own.isEmpty()) {
+            return own;
+        }
+        int end = subtreeEnd(nodes, authorIndex);
+        for (int k = authorIndex + 1; k < end; k++) {
+            Node node = nodes.get(k);
+            String name = clean(node.name());
+            if ("Text".equals(node.type()) && name != null && !name.isEmpty()) {
+                return name;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * L'auteur prêté aux messages reçus affichés avant tout auteur lisible (haut de l'écran) : le titre, si la
+     * conversation est un tête-à-tête — titre qui nomme quelqu'un, sans virgule ni « | », et aucun auteur reçu
+     * lisible à l'écran qui en diffère. Sinon {@code null} : on n'attribue jamais à tort un message de groupe.
+     */
+    static String directAuthorOf(String title, List<Node> nodes, int[] parents, Map<String, Integer> byKey,
+            List<Integer> bodies) {
+        if (title == null || title.isBlank() || DEFAULT_TITLE.equals(title) || title.contains(",")
+                || title.contains("|")) {
+            return null;
+        }
+        for (int body : bodies) {
+            String id = KEYED.matcher(nodes.get(body).automationId()).replaceFirst("$2");
+            Integer authorIndex = byKey.get("author:" + id);
+            if (authorIndex == null || Boolean.TRUE.equals(mineOf(nodes, parents, body))
+                    || Boolean.TRUE.equals(mineOf(nodes, parents, authorIndex))) {
+                continue;
+            }
+            String author = authorName(nodes, authorIndex);
+            if (author != null && !author.isEmpty() && !author.equalsIgnoreCase(title)) {
+                return null;
+            }
+        }
+        return title;
     }
 
     // ------------------------------------------------------------------ contenu
@@ -307,16 +376,42 @@ public final class TeamsUiaTree {
         return List.copyOf(links);
     }
 
+    /**
+     * Une vraie image dans le corps du message (SF-283-06, recalé sur le Teams réel) : on écarte les réactions
+     * (sous-arbre d'un nœud de classe {@code *__reactions}) et les émojis en ligne ({@code Image} dont le nom,
+     * non vide, n'a ni lettre ni chiffre). Une {@code Image} nommée « image », descriptive ou sans nom compte, y
+     * compris dans un message cité ({@code fui-Card}).
+     */
     static boolean hasImage(List<Node> nodes, int body) {
         int end = subtreeEnd(nodes, body);
         for (int k = body + 1; k < end; k++) {
             Node node = nodes.get(k);
+            if (isReactions(node)) {
+                k = subtreeEnd(nodes, k) - 1;
+                continue;
+            }
             String name = node.name() == null ? "" : node.name().strip().toLowerCase(Locale.ROOT);
-            if ("Image".equals(node.type()) || "image".equals(name) || name.startsWith("image ")) {
+            boolean image = "Image".equals(node.type()) ? !isEmoji(name)
+                    : "image".equals(name) || name.startsWith("image ");
+            if (image) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean isReactions(Node node) {
+        for (String token : node.className().split("\\s+")) {
+            if (token.endsWith("__reactions")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Un nom non vide sans lettre ni chiffre : un émoji (« 🙂 », « ❤️ »). */
+    static boolean isEmoji(String name) {
+        return !name.isEmpty() && name.codePoints().noneMatch(Character::isLetterOrDigit);
     }
 
     // ------------------------------------------------------------------ titre, date
@@ -334,11 +429,20 @@ public final class TeamsUiaTree {
             parts.remove(0);
         }
         String title = String.join(" | ", parts);
-        return title.isEmpty() ? "Conversation Teams" : title;
+        return title.isEmpty() ? DEFAULT_TITLE : title;
     }
 
-    /** « mercredi 2 décembre 2026 10:39 » ⇒ « 2026-12-02T10:39 » ; {@code null} si illisible. */
+    /** {@link #isoOf(String, LocalDate)} à la date du poste. */
     static String isoOf(String timestamp) {
+        return isoOf(timestamp, LocalDate.now());
+    }
+
+    /**
+     * « mercredi 2 décembre 2026 10:39 » ⇒ « 2026-12-02T10:39 » ; les dates relatives (« Aujourd'hui à 14:12 »,
+     * « Hier à 08:56 », « mardi à 09:00 ») sont résolues par rapport à {@code today} — un jour de semaine désigne
+     * son occurrence passée la plus récente, 1 à 7 jours avant. {@code null} si illisible.
+     */
+    static String isoOf(String timestamp, LocalDate today) {
         String lower = timestamp.toLowerCase(Locale.ROOT);
         Matcher m = FRENCH_DATE.matcher(lower);
         if (m.find()) {
@@ -350,6 +454,21 @@ public final class TeamsUiaTree {
         m = NUMERIC_DATE.matcher(lower);
         if (m.find()) {
             return iso(m.group(3), Integer.parseInt(m.group(2)), m.group(1), m.group(4), m.group(5));
+        }
+        m = RELATIVE_DATE.matcher(lower.strip());
+        if (m.find() && today != null) {
+            String word = m.group(1);
+            LocalDate day;
+            if (word.startsWith("aujourd")) {
+                day = today;
+            } else if ("hier".equals(word)) {
+                day = today.minusDays(1);
+            } else {
+                int back = (today.getDayOfWeek().getValue() - WEEKDAYS.get(word).getValue() + 7) % 7;
+                day = today.minusDays(back == 0 ? 7 : back);
+            }
+            return iso(String.valueOf(day.getYear()), day.getMonthValue(), String.valueOf(day.getDayOfMonth()),
+                    m.group(2), m.group(3));
         }
         return null;
     }
