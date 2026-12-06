@@ -11,7 +11,6 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 
-import fr.claudegateway.jarvis.stt.JarvisUtteranceProperties;
 import fr.claudegateway.speech.elevenlabs.ElevenLabsProperties;
 import fr.claudegateway.teams.meeting.stt.TranscriptionProviderUnavailableException;
 

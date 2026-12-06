@@ -1,4 +1,4 @@
-package fr.claudegateway.jarvis.stt;
+package fr.claudegateway.stt.utterance;
 
 import java.math.BigDecimal;
 import java.time.Duration;
