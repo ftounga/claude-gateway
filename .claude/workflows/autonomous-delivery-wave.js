@@ -107,11 +107,12 @@ for (const f of toDeliver) {
      Séquence CLAUDE.md par SF : cadrage cohérence → mini-spec (docs/features/${f.id}/) → readiness →
      dev (back//front si contrat API figé, worktrees isolés, UUID Liquibase + n° migration pré-assignés,
      isolation user_id sur tout accès données, provider via interface AIProvider jamais Anthropic direct) →
-     tests verts selon les règles V1→V8 de project-governance/playbooks/testing-strategy.md : pendant le dev
-     tests CIBLÉS seulement (-Dtest=… ; ng test --include=…), puis la suite complète UNE fois à la review, après
-     rebase sur origin/main ; toute commande lourde via scripts/build-slot.sh (ex. scripts/build-slot.sh ./mvnw -q test),
-     au PREMIER PLAN, jamais en tâche de fond →
-     review checklist → release checklist → gh pr create → gh pr merge --squash --delete-branch
+     tests verts selon les règles de project-governance/playbooks/testing-strategy.md (F-286) : en local tests CIBLÉS
+     seulement (-Dtest=… ; ng test --include=…), JAMAIS la suite complète sur le poste — elle tourne sur la CI GitHub de
+     la PR (check « CI ok ») ; commandes lourdes locales restantes via scripts/build-slot.sh, au PREMIER PLAN →
+     review checklist → release checklist → gh pr create → gh pr merge --squash --auto --delete-branch puis
+     gh pr checks --watch --fail-fast au premier plan (relancer s'il rend la main) ; rouge → corriger, pousser ;
+     vérifier MERGED avant de rendre la main
      (backend AVANT frontend ; secrets hors du code ; pas de clé loggée).
      RÈGLE GATE: sur un gate produit RÉVERSIBLE (🟠 cohérence écran, choix UX, nouvelle table simple),
      DÉCIDE par défaut, implémente, et TRACE l'arbitrage. Sur IRRÉVERSIBLE/sécurité/coûteux non réversible,

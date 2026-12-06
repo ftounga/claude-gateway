@@ -2,7 +2,10 @@
 #
 # build-slot.sh — gouvernance « vitesse de livraison » (2026-11-07)
 #
-# Exécute une commande lourde (suite Maven, ng test, build) dans l'un des CG_BUILD_SLOTS créneaux
+# F-286 (2026-12-06) : la suite complète ne passe plus ici — elle tourne sur la CI GitHub de la PR. Le script
+# reste pour les commandes lourdes LOCALES restantes (tests ciblés volumineux, build de paquet, banc, mesure).
+#
+# Exécute une commande lourde (tests Maven ciblés, ng test, build) dans l'un des CG_BUILD_SLOTS créneaux
 # du poste (2 par défaut). Au-delà, la commande ATTEND son tour au lieu de se partager le processeur :
 # mesuré le 2026-11-05, la suite backend passe de 18 à 31 min quand plusieurs agents la jouent
 # en même temps.

@@ -35,7 +35,9 @@ Les items marqués **BLOQUANT** empêchent le merge.
 - [ ] Tests unitaires présents sur la logique métier (**BLOQUANT** si absents)
 - [ ] Tests d'intégration présents sur les endpoints (**BLOQUANT** si absents)
 - [ ] Isolation workspace testée si la subfeature accède à des données (**BLOQUANT** si absente)
-- [ ] Tous les tests passent (**BLOQUANT** si échec)
+- [ ] Tous les tests passent (**BLOQUANT** si échec) — en local : les tests **ciblés** du code touché et de ses
+      voisins directs ; la suite complète est jugée par la CI de la PR (check « CI ok »), jamais rejouée sur le poste
+      (`playbooks/testing-strategy.md`, F-286)
 - [ ] Les cas d'erreur du plan de test sont couverts (**BLOQUANT** si manquants)
 
 ---
@@ -45,7 +47,8 @@ Les items marqués **BLOQUANT** empêchent le merge.
 - [ ] Aucune logique métier dans les controllers ou entités (**BLOQUANT**)
 - [ ] Migration Liquibase présente si changement de schéma (**BLOQUANT** si absente)
 - [ ] Aucun traitement IA synchrone (**BLOQUANT**)
-- [ ] Le build et la CI sont verts (**BLOQUANT**)
+- [ ] Le build et la CI sont verts (**BLOQUANT**) — « CI ok » vert sur la PR ; s'il est encore en cours, la PR part
+      au vert par `gh pr merge --squash --auto`
 - [ ] Si la PR ajoute un outil à l'agent (ou un nouveau `type` d'étape) : sa scène Jarvis est déclarée dans `frontend/src/app/jarvis/scenes/jarvis-scene-registry.json` — scène dédiée, ou `"scene": "GENERIQUE"` acceptée explicitement avec un `libelle` lisible (F-234, D17) (**BLOQUANT** si absente)
 - [ ] Si la PR ajoute une scène Jarvis (nouvel `id` au registre ou posé par le lecteur) : son rendu 3D est déclaré — fonction dans `SCENES_3D` (`frontend/src/app/jarvis/stage3d/scenes3d/index.ts`) ou repli explicite sur S-GEN 3D (`SGEN_3D_IDS`) ; la garde `jarvis-scenes3d.spec.ts` échoue sinon (F-236, SF-236-08) (**BLOQUANT** si absente)
 - [ ] Si la PR touche le rendu des schémas d'architecture (`diagram-renderer/cadre*.js`, `gardes.js`, `cloud.py --prepare`) : les gardes G1–G6 passent sur les schémas types (`cd diagram-renderer && npm test`) et les tests Python `test_cloud*.py` restent verts (F-238, cadrage §4.6) (**BLOQUANT** si rouge)
