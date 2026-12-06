@@ -1,7 +1,7 @@
-name: Frontend CI/CD
+name: Frontend — déploiement manuel
 
-# Auto-trigger sur push désactivé pendant la vague de dev V1 (déploiement staging manuel).
-# Réactiver le bloc push: une fois les GitHub Secrets CI configurés.
+# DÉPLOIEMENT MANUEL UNIQUEMENT (workflow_dispatch). Ne jamais ajouter de déclencheur push / pull_request :
+# les tests automatiques sur PR et sur main vivent dans ci.yml (F-286). Déploiement staging manuel.
 on:
   workflow_dispatch:
 
@@ -16,24 +16,11 @@ env:
   EKS_CLUSTER_NAME: ${{ secrets.EKS_CLUSTER_NAME }}
 
 jobs:
+  # F-286 — Les tests sont définis UNE fois, dans ci.yml (joué aussi sur chaque PR et chaque push sur
+  # main). Ce workflow ne fait que DÉPLOYER, et seulement à la main (workflow_dispatch).
   test:
     name: Tests
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up Node 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: cd frontend && npm ci
-
-      - name: Run tests
-        run: cd frontend && npm test -- --watch=false --browsers=ChromeHeadless
+    uses: ./.github/workflows/ci.yml
 
   build-and-deploy:
     name: Build & Deploy

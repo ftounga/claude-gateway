@@ -1,0 +1,204 @@
+name: CI
+
+# F-286 / SF-286-01 — La suite complète tourne sur GitHub, pas sur le poste.
+#
+# Le poste de développement (15 Go, 4 cœurs) subissait des arrêts forcés par manque de mémoire depuis
+# fin octobre 2026 : chaque subfeature y rejouait toute la suite, souvent à deux ou trois agents à la
+# fois. La suite complète est désormais jouée ICI, sur chaque PR vers `main` et chaque push sur `main` ;
+# en local, on ne joue que les tests ciblés (testing-strategy.md, règles V1→V8).
+#
+# CE WORKFLOW NE DÉPLOIE RIEN et ne lit aucun secret. Les déploiements restent dans backend.yml /
+# frontend.yml, déclenchés à la main seulement — ils appellent ce workflow pour leurs tests.
+#
+# Le filtre par zone est un JOB (« Changements ») et non un `on.paths` : un workflow filtré par chemins
+# ne produit aucun check sur une PR documentaire, et un check exigé qui n'arrive jamais bloque la PR
+# pour toujours. Le check à exiger dans la protection de `main` est l'agrégateur « CI ok ».
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  # Par PR : un nouveau push annule l'exécution précédente. Sur main, rien n'est annulé.
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changements
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.zones.outputs.backend }}
+      runner: ${{ steps.zones.outputs.runner }}
+      frontend: ${{ steps.zones.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Zones touchées
+        id: zones
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          tout() { printf 'backend=true\nrunner=true\nfrontend=true\n' >> "$GITHUB_OUTPUT"; echo "$1 : tout est joué."; exit 0; }
+          case "$EVENT" in
+            # Le checkout d'une PR est son commit de fusion : son premier parent est la base.
+            pull_request) fichiers="$(git diff --name-only HEAD^1 HEAD)" || tout "Diff de la PR illisible" ;;
+            push)
+              { [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+                && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; } || tout "Commit précédent absent"
+              fichiers="$(git diff --name-only "$BEFORE" "$SHA")" || tout "Diff du push illisible" ;;
+            # Déclenchement manuel ou appelé (déploiement) : on joue TOUT, jamais de saut par doute.
+            *) tout "Déclenchement $EVENT" ;;
+          esac
+          echo "$fichiers"
+          if echo "$fichiers" | grep -q '^\.github/workflows/ci\.yml$'; then
+            tout >> "$GITHUB_OUTPUT"; echo "ci.yml modifié : tout est joué."; exit 0
+          fi
+          a() { echo "$fichiers" | grep -Eq "$1" && echo true || echo false; }
+          {
+            # Le runner touché fait jouer le backend : les tests de contrat runner ↔ gateway y vivent.
+            echo "backend=$(a '^(backend/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
+            echo "runner=$(a '^runner/')"
+            echo "frontend=$(a '^frontend/')"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend (verify + contrats)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Tests backend (unitaires + intégration)
+        run: cd backend && ./mvnw -B -ntp verify
+
+      # F-81 / SF-81-01 — Tests de contrat runner ↔ gateway : deux projets Maven distincts qui ne se
+      # voient pas ; le 2026-09-10, un champ renommé d'un seul côté a paralysé tout appairage pendant
+      # deux jours. Le script impose l'ordre d'installation que le module ne peut pas imposer lui-même.
+      - name: Tests de contrat (runner ↔ gateway)
+        run: ./scripts/contract-tests.sh -B -ntp
+
+      - name: Rapports de tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-backend
+          path: |
+            backend/target/surefire-reports/
+            contract-tests/target/surefire-reports/
+          retention-days: 7
+
+  runner:
+    name: Runner
+    needs: changes
+    if: needs.changes.outputs.runner == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+
+      - name: Tests runner
+        run: cd runner && ./mvnw -B -ntp verify
+
+      - name: Rapports de tests
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rapports-runner
+          path: runner/target/surefire-reports/
+          retention-days: 7
+
+  frontend-test:
+    name: Frontend (tests)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: cd frontend && npm ci
+
+      # Configuration Karma du projet (karma.conf.js) : ChromeHeadlessNoSandbox, 1440 × 900.
+      - name: Tests frontend
+        run: cd frontend && npm test -- --watch=false
+
+  frontend-build:
+    name: Frontend (build)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: cd frontend && npm ci
+
+      # `npm run build` joue aussi ses gardes (prebuild : gabarits ; postbuild : budget Jarvis 3D).
+      - name: Build frontend
+        run: cd frontend && npm run build
+
+  ci-ok:
+    # LE check à exiger dans la protection de `main`. Vert si chaque job est vert ou sauté par le filtre.
+    name: CI ok
+    needs: [changes, backend, runner, frontend-test, frontend-build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verdict
+        env:
+          RESULTATS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Résultats : $RESULTATS"
+          for r in $RESULTATS; do
+            case "$r" in
+              success|skipped) ;;
+              *) echo "::error::Au moins un job n'est pas vert ($r)."; exit 1 ;;
+            esac
+          done
+          echo "Tout est vert (ou sans objet pour ce changement)."
