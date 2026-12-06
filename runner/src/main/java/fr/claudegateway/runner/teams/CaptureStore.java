@@ -110,7 +110,9 @@ public final class CaptureStore {
             Files.createDirectories(file.getParent());
             Path staging = Files.createTempFile(file.getParent(), "capture-", ".tmp");
             Files.writeString(staging, record.toJson(mapper).toString(), StandardCharsets.UTF_8);
-            Files.move(staging, file, StandardCopyOption.REPLACE_EXISTING);
+            // F-286 / SF-286-03 — ATOMIC_MOVE : sans lui, la JVM efface la cible AVANT de renommer, et une
+            // relecture concurrente trouve le fichier absent.
+            Files.move(staging, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         } catch (IOException e) {
             // Ne pas pouvoir écrire l'état n'arrête pas une capture en cours : elle perdrait
             // seulement sa mémoire. On n'interrompt pas un enregistrement de réunion pour un
