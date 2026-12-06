@@ -2,7 +2,9 @@ package fr.claudegateway.atelier.documents;
 
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -12,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import fr.claudegateway.atelier.Workspace;
+import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.storage.WorkspaceStorage;
 import fr.claudegateway.pages.PageService;
 
@@ -47,12 +51,14 @@ public class GeneratedDocumentService {
     private final GeneratedDocumentRepository documents;
     private final GeneratedDocumentVersionRepository versions;
     private final WorkspaceStorage storage;
+    private final WorkspaceRepository workspaces;
 
     public GeneratedDocumentService(GeneratedDocumentRepository documents, GeneratedDocumentVersionRepository versions,
-            WorkspaceStorage storage) {
+            WorkspaceStorage storage, WorkspaceRepository workspaces) {
         this.documents = documents;
         this.versions = versions;
         this.storage = storage;
+        this.workspaces = workspaces;
     }
 
     // ------------------------------------------------------------------ rangement
@@ -150,7 +156,39 @@ public class GeneratedDocumentService {
 
     /** Les documents d'un sujet du compte, le plus récent d'abord. */
     public List<Listed> list(UUID userId, UUID workspaceId) {
-        return documents.findByUserIdAndWorkspaceIdOrderByUpdatedAtDesc(userId, workspaceId).stream()
+        return listed(userId, documents.findByUserIdAndWorkspaceIdOrderByUpdatedAtDesc(userId, workspaceId));
+    }
+
+    /** Un document listé avec le sujet qui le porte (l'onglet Documents d'un poste, SF-281-03). */
+    public record HostListed(Listed listed, UUID workspaceId, String workspaceName) {
+    }
+
+    /**
+     * Les documents de tous les sujets d'un poste du compte, dans un espace (le terminal Teams = Vigie, les autres =
+     * Forge — la règle des pages et des présentations), le plus récent d'abord. Le sujet est relu sous
+     * {@code (user_id, host_id)} et le document sous {@code user_id} : un poste d'un autre compte ne rend rien.
+     */
+    public List<HostListed> listForHost(UUID userId, UUID hostId, boolean teamsTerminal) {
+        Map<UUID, Workspace> subjects = new HashMap<>();
+        for (Workspace workspace : workspaces.findByUserIdAndHostId(userId, hostId)) {
+            if (workspace.isTeamsTerminal() == teamsTerminal) {
+                subjects.put(workspace.getId(), workspace);
+            }
+        }
+        if (subjects.isEmpty()) {
+            return List.of();
+        }
+        return listed(userId, documents.findByUserIdAndWorkspaceIdInOrderByUpdatedAtDesc(userId, subjects.keySet()))
+                .stream()
+                .map(listed -> {
+                    Workspace subject = subjects.get(listed.document().getWorkspaceId());
+                    return new HostListed(listed, subject.getId(), subject.getName());
+                })
+                .toList();
+    }
+
+    private List<Listed> listed(UUID userId, List<GeneratedDocument> found) {
+        return found.stream()
                 .map(document -> {
                     List<GeneratedDocumentVersion> all = versions
                             .findByDocumentIdAndUserIdOrderByVersionDesc(document.getId(), userId);

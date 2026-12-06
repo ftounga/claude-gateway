@@ -17,9 +17,16 @@ describe('GeneratedDocumentsService', () => {
 
   afterEach(() => http.verify());
 
-  it('liste, versions, suppression', () => {
-    service.list('w1').subscribe();
-    http.expectOne({ method: 'GET', url: '/api/workspaces/w1/documents' }).flush([]);
+  it("SF-281-03 — la liste de l'onglet : par poste et par espace, sans identifiant de compte", () => {
+    service.listForHost('h1', 'VIGIE').subscribe();
+    const req = http.expectOne((r) => r.method === 'GET' && r.url === '/api/generated-documents');
+    expect(req.request.params.get('hostId')).toBe('h1');
+    expect(req.request.params.get('space')).toBe('VIGIE');
+    expect(req.request.params.keys().length).toBe(2);
+    req.flush([]);
+  });
+
+  it('versions, suppression : sous le sujet du document', () => {
     service.versions('w1', 'd1').subscribe();
     http.expectOne({ method: 'GET', url: '/api/workspaces/w1/documents/d1/versions' }).flush([]);
     service.remove('w1', 'd1').subscribe();

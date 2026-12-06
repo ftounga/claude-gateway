@@ -18,6 +18,15 @@ export interface GeneratedDocument {
   updatedAt: string;
 }
 
+/** L'espace d'un onglet Documents (F-281 / SF-281-03) : le poste (Forge) ou le client (Vigie, terminal Teams). */
+export type GeneratedDocumentSpace = 'FORGE' | 'VIGIE';
+
+/** Un document de l'onglet Documents d'un poste : celui du sujet, plus le sujet qui le porte (SF-281-03). */
+export interface HostGeneratedDocument extends GeneratedDocument {
+  workspaceId: string;
+  workspaceName: string | null;
+}
+
 /** Une version d'un document. */
 export interface GeneratedDocumentVersion {
   version: number;

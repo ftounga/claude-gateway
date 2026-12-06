@@ -22,6 +22,8 @@ describe('vigie-fleet', () => {
     expect(effectiveVigieTab('pages')).toBe('pages');
     // F-129 / SF-129-02 : l'onglet des présentations du client.
     expect(effectiveVigieTab('presentations')).toBe('presentations');
+    // F-281 / SF-281-03 : l'onglet des documents générés du client.
+    expect(effectiveVigieTab('documents')).toBe('documents');
     expect(effectiveVigieTab(null)).toBe('radar');
   });
 

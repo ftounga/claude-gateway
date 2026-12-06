@@ -21,9 +21,12 @@ describe('forge-tabs', () => {
     warnings: Array.from({ length: warnings }, (_, i) => ({ rule: 'r', target: `w${i}`, message: 'm' })),
   });
 
-  it('les onglets d\'une machine (Chantiers d\'abord, dont Présentations), Projets seul pour « Hébergé »', () => {
-    expect(tabsFor(machine))
-      .toEqual(['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations']);
+  it('les onglets d\'une machine (Chantiers d\'abord, dont Présentations et Documents), Projets seul pour « Hébergé »', () => {
+    expect(tabsFor(machine)).toEqual(
+      ['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations', 'documents']);
+    // F-281 / SF-281-03 : l'onglet Documents s'ouvre par ?onglet=documents.
+    expect(effectiveTab('documents', machine)).toBe('documents');
+    expect(effectiveTab('documents', hosted)).toBe('projets');
     expect(tabsFor(hosted)).toEqual(['projets']);
   });
 

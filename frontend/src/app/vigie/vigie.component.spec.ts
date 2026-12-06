@@ -16,6 +16,7 @@ import { MailService } from '../core/services/mail.service';
 import { EMPTY } from 'rxjs';
 import { VigieService } from '../core/services/vigie.service';
 import { PagesService } from '../core/services/pages.service';
+import { GeneratedDocumentsService } from '../core/services/generated-documents.service';
 import { ExportService } from '../core/services/export.service';
 import { TeamsLink, TeamsLinkService } from '../atelier/teams/teams-link.service';
 import { RunnerPairingDialogComponent } from '../atelier/runner/runner-pairing-dialog.component';
@@ -38,6 +39,7 @@ describe('VigieComponent', () => {
   let radar: jasmine.SpyObj<RadarService>;
   let exporter: jasmine.SpyObj<RadarExporter>;
   let pages: jasmine.SpyObj<PagesService>;
+  let docs: jasmine.SpyObj<GeneratedDocumentsService>;
   let router: Router;
   let params$: BehaviorSubject<ParamMap>;
   let query$: BehaviorSubject<ParamMap>;
@@ -103,6 +105,8 @@ describe('VigieComponent', () => {
     vigie.purgeRadar.and.returnValue(of({}));
     pages = jasmine.createSpyObj<PagesService>('PagesService', ['list', 'removePlace']);
     pages.list.and.returnValue(of([]));
+    docs = jasmine.createSpyObj<GeneratedDocumentsService>('GeneratedDocumentsService', ['listForHost']);
+    docs.listForHost.and.returnValue(of([]));
     pages.removePlace.and.returnValue(of(undefined));
     dialogResults = new Map();
     dialog = jasmine.createSpyObj<MatDialog>('MatDialog', ['open']);
@@ -137,6 +141,7 @@ describe('VigieComponent', () => {
         { provide: MailService, useValue: jasmine.createSpyObj<MailService>('MailService', { address: EMPTY }) },
         { provide: RadarExporter, useValue: exporter },
         { provide: PagesService, useValue: pages },
+        { provide: GeneratedDocumentsService, useValue: docs },
         { provide: ExportService, useValue: jasmine.createSpyObj<ExportService>('ExportService', ['triggerDownload']) },
         { provide: ActivatedRoute, useValue: { snapshot: {}, paramMap: params$, queryParamMap: query$ } },
       ],
@@ -255,7 +260,7 @@ describe('VigieComponent', () => {
     const root = build();
 
     expect(Array.from(root.querySelectorAll('.poste__tab')).map((t) => t.textContent?.trim()))
-      .toEqual(['Radar', 'Conversations', 'Réunions', 'Personnes', 'Pages', 'Présentations']);
+      .toEqual(['Radar', 'Conversations', 'Réunions', 'Personnes', 'Pages', 'Présentations', 'Documents']);
     expect(component.activeTab()).toBe('radar');
     expect(root.querySelector('.vigie__radar-empty')).toBeNull();
     expect(root.querySelector('app-radar-board')).not.toBeNull();
@@ -596,6 +601,14 @@ describe('VigieComponent', () => {
     expect(root.querySelector('[data-tab="pages"]')?.textContent).toContain('Pages');
     expect(root.querySelector('app-host-pages')).not.toBeNull();
     expect(pages.list).toHaveBeenCalledWith('h1', 'VIGIE');
+  });
+
+  it("F-281 / SF-281-03 — l'onglet Documents range les documents générés du client, en Vigie", () => {
+    const root = build({ tab: 'documents', hostRef: 'h1' });
+
+    expect(root.querySelector('[data-tab="documents"]')?.textContent).toContain('Documents');
+    expect(root.querySelector('app-generated-documents-panel')).not.toBeNull();
+    expect(docs.listForHost).toHaveBeenCalledWith('h1', 'VIGIE');
   });
 
   it('clôturer en cochant « ses pages » : leur purge part après la clôture confirmée, et seulement alors', () => {

@@ -10,7 +10,8 @@ import { GovernanceIntegrite, GovernanceMap } from '../core/models/governance.mo
  */
 
 export type ForgeTab =
-  'chantiers' | 'projets' | 'carte' | 'gouvernance' | 'activite' | 'pages' | 'videos' | 'presentations';
+  'chantiers' | 'projets' | 'carte' | 'gouvernance' | 'activite' | 'pages' | 'videos' | 'presentations'
+  | 'documents';
 
 export const FORGE_TAB_LABELS: Record<ForgeTab, string> = {
   // F-220 / SF-220-03 : le tableau du client — ce qui reste à faire, qui le débloque. Onglet d'ouverture.
@@ -25,10 +26,12 @@ export const FORGE_TAB_LABELS: Record<ForgeTab, string> = {
   videos: 'Vidéos',
   // F-129 / SF-129-02 : les présentations .pptx capturées depuis les projets de ce poste.
   presentations: 'Présentations',
+  // F-281 / SF-281-03 : les PDF, Word et Excel générés dans les sujets de ce poste, avec leurs versions.
+  documents: 'Documents',
 };
 
 const MACHINE_TABS: readonly ForgeTab[] =
-  ['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations'];
+  ['chantiers', 'projets', 'carte', 'gouvernance', 'activite', 'pages', 'videos', 'presentations', 'documents'];
 
 /**
  * Le poste « Hébergé » n'a pas de racine (F-71) : ni carte, ni gouvernance, ni activité de machine — et pas

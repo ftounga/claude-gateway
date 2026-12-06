@@ -272,14 +272,6 @@ export const routes: Routes = [
           import('./videos/video-gallery-page.component').then((m) => m.VideoGalleryPageComponent),
       },
       {
-        // F-281 / SF-281-02 — l'espace Documents d'un sujet (PDF, Word, Excel générés). Même parent que les vidéos.
-        path: 'atelier/:id/documents',
-        loadComponent: () =>
-          import('./atelier/documents/subject-documents-page.component').then(
-            (m) => m.SubjectDocumentsPageComponent,
-          ),
-      },
-      {
         path: 'documents',
         loadComponent: () =>
           import('./documents/documents.component').then((m) => m.DocumentsComponent),

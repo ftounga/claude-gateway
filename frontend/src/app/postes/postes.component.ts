@@ -48,6 +48,7 @@ import { LiveBadgeComponent } from '../shared/live-badge/live-badge.component';
 import { HostCommandsComponent } from '../shared/host-commands/host-commands.component';
 import { HostPagesComponent } from '../shared/pages/host-pages.component';
 import { PresentationsPanelComponent } from '../shared/presentations/presentations-panel.component';
+import { GeneratedDocumentsPanelComponent } from '../shared/generated-documents/generated-documents-panel.component';
 import { VideoGalleryComponent } from '../shared/videos/video-gallery.component';
 import { ARCHIVE_ACCEPT } from '../shared/file-selectors';
 import { HostTone, hostTone } from '../shared/host-identity';
@@ -214,6 +215,7 @@ const EMPTY_HOSTED: RunnerHostOverview = {
     HostPagesComponent,
     HostCommandsComponent,
     PresentationsPanelComponent,
+    GeneratedDocumentsPanelComponent,
     VideoGalleryComponent,
     ForgeMapComponent,
     ForgeRailComponent,
