@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  F-288 — Le backend en modules : le RÉACTEUR Maven du backend.
+
+  Il ne fait qu'agréger ; il n'est pas le parent des modules (chacun garde spring-boot-starter-parent) et
+  n'embarque ni le runner ni les tests de contrat, qui restent des projets séparés (scripts/contract-tests.sh).
+
+    backend/       claude-gateway-backend      le NOYAU (en place)
+    backend-app/   claude-gateway-backend-app  l'ASSEMBLAGE : LE jar Spring Boot déployé (même structure qu'avant)
+
+  Construire comme avant, depuis la racine :  ./mvnw -q package -DskipTests   → backend-app/target/*.jar
+  Cadrage : docs/features/F-288/CADRAGE-F-288-backend-en-modules.md
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<groupId>fr.claudegateway</groupId>
+	<artifactId>claude-gateway-backend-reactor</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<packaging>pom</packaging>
+	<name>claude-gateway-backend-reactor</name>
+
+	<modules>
+		<module>backend</module>
+		<module>backend-app</module>
+	</modules>
+</project>

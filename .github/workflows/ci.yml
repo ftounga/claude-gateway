@@ -69,7 +69,8 @@ jobs:
           a() { echo "$fichiers" | grep -Eq "$1" && echo true || echo false; }
           {
             # Le runner touché fait jouer le backend : les tests de contrat runner ↔ gateway y vivent.
-            echo "backend=$(a '^(backend/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
+            # F-288 : le réacteur Maven racine (pom.xml, mvnw, .mvn/) et l'assemblage backend-app/ sont du backend.
+            echo "backend=$(a '^(backend/|backend-app/|pom\.xml$|mvnw$|\.mvn/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
             echo "runner=$(a '^runner/')"
             echo "frontend=$(a '^frontend/')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -95,10 +96,12 @@ jobs:
       - name: Mesure — échantillonneur mémoire
         run: ./scripts/mesure-tests.sh start "$RUNNER_TEMP/mesure"
 
+      # F-288 : depuis la racine — le réacteur joue le noyau (backend/) puis assemble le jar déployé
+      # (backend-app/) : un assemblage cassé se voit ici, pas au déploiement.
       - name: Tests backend (unitaires + intégration)
         # `shell: bash` = pipefail : sans lui, le `tee` masquerait un échec de Maven (le shell par défaut est `bash -e`).
         shell: bash
-        run: cd backend && ./mvnw -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+        run: ./mvnw -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
 
       - name: Mesure — bilan
         if: always()

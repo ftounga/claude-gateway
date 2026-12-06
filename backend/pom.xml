@@ -335,6 +335,11 @@
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 				<configuration>
+					<!-- F-288 / SF-288-01 — le jar Spring Boot est produit À CÔTÉ du jar de bibliothèque
+					     (`-exec.jar`) : le jar principal reste une bibliothèque, compilable par les autres modules
+					     du réacteur et par les tests de contrat. Le jar déployé est assemblé par backend-app à
+					     partir de ce `-exec.jar` (même contenu, même ordre du chemin de classes). -->
+					<classifier>exec</classifier>
 					<excludes>
 						<exclude>
 							<groupId>org.projectlombok</groupId>
