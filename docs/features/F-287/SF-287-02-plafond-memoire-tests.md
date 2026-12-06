@@ -10,7 +10,7 @@
 
 ## Statut
 
-`in-progress`
+`done`
 
 ## Date de création
 
@@ -94,3 +94,38 @@ Aucune.
 ## Dépendances
 
 SF-287-01 mergée (mesure intégrée à la CI).
+
+---
+
+## Mesure (CI GitHub, `ubuntu-latest`, variantes jouées EN PARALLÈLE dans un même run)
+
+| Série / run | Variante (`argLine`) | Résultat | Durée `verify` | Contextes | Pic RSS / JVM |
+|---|---|---|---|---|---|
+| 1 / 47701769918 | référence (aucun plafond) | vert | 8 min 08 | 93 | 5 452 Mo |
+| 1 | `-Xmx1g` | **rouge** (OutOfMemoryError) | — | — | 2 110 Mo |
+| 1 | `-Xmx1536m` | **rouge** (OutOfMemoryError) | — | — | 2 671 Mo |
+| 1 | `-Xmx2g` | **rouge** (OutOfMemoryError, interrompu) | — | — | — |
+| 1 | `-Xmx3g` | vert | 8 min 54 (+9 %) | 93 | 4 637 Mo |
+| 1 | cache 16 seul | vert | 10 min 48 | 93 | 5 437 Mo |
+| 2 / 47703995300 | référence | vert | 10 min 09 | 92 | 5 451 Mo |
+| 2 | `-Xmx3g` | vert | 9 min 51 | 91 | 4 569 Mo |
+| 2 | cache 16 + `-Xmx2g` | vert | 6 min 46 | 92 | 3 432 Mo |
+| 2 | cache 16 + `-Xmx1536m` | vert | 10 min 29 | 95 | 3 028 Mo |
+| 2 | cache 8 + `-Xmx1536m` | vert | 9 min 40 | 93 | 2 679 Mo |
+| 2 | cache 8 + `-Xmx1g` | vert | 7 min 36 | 94 | 2 384 Mo |
+| 3 / 47705560295 | référence ×2 | vert | 7 min 20 / 8 min 01 | 90 / 92 | 5 305 / 5 564 Mo |
+| 3 | **cache 8 + `-Xmx1536m` ×2** | vert | **7 min 36 / 7 min 28** | 94 / 94 | **2 956 / 2 801 Mo** |
+| 3 | cache 8 + `-Xmx1g` ×2 | vert | 8 min 03 / 8 min 12 | 94 / 92 | 2 368 / 2 389 Mo |
+
+**Lecture** : le bruit d'un run GitHub à l'autre est grand (référence de 7 min 20 à 10 min 09) ; seule la
+comparaison DANS un même run est probante. Un plafond seul échoue (32 contextes en cache ne tiennent pas
+sous 2 Go) ; un plafond n'est sûr qu'avec un cache de contextes réduit. Réduire le cache à 8 ne recrée
+presque rien (+1 à +3 contextes, dans le bruit) : les classes d'une même configuration se suivent.
+
+## Décision
+
+**`-Xmx1536m -Dspring.test.context.cache.maxSize=8`** (propriété `argLine` de `backend/pom.xml`) :
+vert sur 3 exécutions, durée moyenne 8 min 15 contre 8 min 30 pour la référence sur les mêmes runs (pas de
+ralentissement), **pic par JVM divisé par deux (≈ 2,8 Go contre ≈ 5,4 Go)**. `-Xmx1g` fonctionne aussi mais
+sans marge (OOM sans cache réduit, pic à 2,4 Go déjà) : écarté pour la sécurité de la suite qui grandit.
+`forkCount=0.5C` / `reuseForks=true` inchangés.

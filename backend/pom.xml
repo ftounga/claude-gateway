@@ -37,6 +37,16 @@
 		     révision de protocole 2025-11-25 (négociée en repli vers 2025-06-18…2024-11-05). La révision
 		     2026-07-28 exige la ligne 2.x, non retenue pour la fondation — voir ADR-020. -->
 		<mcp.sdk.version>0.18.4</mcp.sdk.version>
+		<!-- F-287 / SF-287-02 — plafond mémoire de chaque JVM de test (fork surefire), fixé par la mesure du
+		     2026-12-06 sur la CI GitHub (3 séries, variantes jouées en parallèle dans un même run) :
+		       · sans plafond : pic RSS 5,3 à 5,6 Go par JVM, chaque JVM gardant jusqu'à 32 contextes Spring ;
+		       · -Xmx1g ou -Xmx1536m ou -Xmx2g SEULS : OutOfMemoryError (32 contextes ne tiennent pas) ;
+		       · cache de contextes à 8 + -Xmx1536m : vert, pic 2,7 à 3,0 Go (−47 %), durée égale à la
+		         référence (7 min 28 / 7 min 36 contre 7 min 20 / 8 min 01 dans le même run), contextes
+		         démarrés 93-94 contre 90-92 : les classes d'une même configuration se suivent (ordre des
+		         paquets), un cache de 8 les garde.
+		     Le parallélisme n'est pas touché (forkCount / reuseForks inchangés). Surchargeable : -DargLine=… -->
+		<argLine>-Xmx1536m -Dspring.test.context.cache.maxSize=8</argLine>
 	</properties>
 	<dependencyManagement>
 		<dependencies>

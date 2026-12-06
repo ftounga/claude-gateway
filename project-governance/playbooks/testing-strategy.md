@@ -233,6 +233,15 @@ le parallélisme des agents, lui, n'est **pas** bridé.
 | V2 bis | **Merge seulement sur checks verts** | `gh pr merge <n> --squash --auto --delete-branch` (la PR part toute seule au vert), puis attendre au premier plan : `gh pr checks <n> --watch --fail-fast` (relancer s'il rend la main sur délai d'outil) et **vérifier `MERGED`** avant de rendre la main. Protection de `main` : « CI ok » exigé — un merge sans vert est refusé. |
 | V3 | **Commande lourde locale restante → `scripts/build-slot.sh`** | Build de paquet, banc, mesure ponctuelle : `scripts/build-slot.sh <commande>`. Plus de suite complète locale à y faire passer. |
 
+**Mémoire des JVM de test (F-287, 2026-12-06)** : `backend/pom.xml` fixe `argLine` à
+`-Xmx1536m -Dspring.test.context.cache.maxSize=8` — pic par JVM ≈ 2,8 Go au lieu de ≈ 5,4 Go, sans
+ralentissement mesuré (`docs/features/F-287/SF-287-02-plafond-memoire-tests.md`). Chaque CI backend affiche
+son bilan (contextes Spring démarrés, démarrage cumulé, pic mémoire par JVM — `scripts/mesure-tests.sh`) :
+une PR qui fait bondir le nombre de contextes se voit. Une nouvelle classe de test **réutilise** une
+configuration existante (même jeu de `@MockitoBean`, `@Import` d'une configuration partagée comme
+`StubAiAgentProviderTestConfig`) plutôt que d'en créer une : chaque configuration distincte = un contexte
+Spring complet de plus.
+
 Ce qui ne change pas : V4 (premier plan), V5 (garde anti-calage), V6 (worktree supprimé), V7, V8, V9.
 Rebase / mise à jour sur `origin/main` avant le merge (`gh pr update-branch <n>` ou merge de
 `origin/main` dans la branche : **pas** de `push --force`) — la CI rejoue alors sur le code fusionné.
