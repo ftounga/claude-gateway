@@ -4,6 +4,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,8 +24,11 @@ import fr.claudegateway.shared.error.ErrorResponse;
 @RequestMapping("/workspaces/{workspaceId}/teams-uia")
 public class WorkspaceTeamsUiaController {
 
-    /** État du bouton ; {@code NO_HOST} pour un sujet sans poste. */
-    public record StateResponse(String state, String message) {
+    /**
+     * État du bouton ; {@code NO_HOST} pour un sujet sans poste. {@code hostName} (F-285 / SF-285-01) : le poste lu
+     * (« Lecture de Teams sur … »).
+     */
+    public record StateResponse(String state, String message, String hostName) {
     }
 
     private final TeamsUiaCollectService service;
@@ -42,9 +46,11 @@ public class WorkspaceTeamsUiaController {
     public StateResponse state(@PathVariable("workspaceId") UUID workspaceId) {
         atelierAccess.requireAccess();
         TeamsUiaService.Availability availability = service.availability(currentUser.requireId(), workspaceId);
+        UUID userId = currentUser.requireId();
         return availability == null
-                ? new StateResponse("NO_HOST", TeamsUiaCollectService.NO_HOST)
-                : new StateResponse(availability.state().name(), availability.message());
+                ? new StateResponse("NO_HOST", TeamsUiaCollectService.NO_HOST, null)
+                : new StateResponse(availability.state().name(), availability.message(),
+                        service.hostName(userId, workspaceId));
     }
 
     @PostMapping("/collect")
@@ -52,6 +58,28 @@ public class WorkspaceTeamsUiaController {
             @RequestParam(name = "all", required = false, defaultValue = "false") boolean all) {
         atelierAccess.requireAccess();
         return service.collect(currentUser.requireId(), workspaceId, all, "sujet");
+    }
+
+    /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */
+    @PostMapping("/collections/{collectionId}/include-all")
+    public TeamsUiaCollectService.CollectResult includeAll(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        return service.includeAll(currentUser.requireId(), workspaceId, collectionId);
+    }
+
+    /** Annuler l'aperçu (F-285 / SF-285-01) : rien n'est consommé. */
+    @DeleteMapping("/collections/{collectionId}")
+    public ResponseEntity<Void> cancel(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        service.cancel(currentUser.requireId(), workspaceId, collectionId);
+        return ResponseEntity.noContent().build();
+    }
+
+    @ExceptionHandler(TeamsUiaCollectionNotFoundException.class)
+    public ResponseEntity<ErrorResponse> notFound(TeamsUiaCollectionNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("not_found", ex.getMessage()));
     }
 
     @ExceptionHandler(TeamsUiaException.class)

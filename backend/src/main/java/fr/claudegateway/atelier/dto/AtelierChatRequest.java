@@ -27,6 +27,10 @@ import jakarta.validation.constraints.Size;
  * <p>{@code chantier} (F-221 / SF-221-01) est le <b>fil</b> de l'envoi : absent ⇒ fil commun du sujet
  * (comportement d'avant) ; sinon le tour relit et écrit le fil de ce chantier. {@code split} (F-221 /
  * SF-221-05) dit que ce fil est montré dans un volet du split : ses suites se limitent à son chantier.</p>
+ *
+ * <p>{@code teamsCollectionId} (F-285 / SF-285-01) : la collecte Teams validée que ce message envoie (aperçu du
+ * composer ou carte en attente). Absent ⇒ aucune. Le contrôleur la consomme et la rattache au message (carte du
+ * fil) ; d'autrui, inconnue ou déjà envoyée, elle est ignorée.</p>
  */
 public record AtelierChatRequest(
         @NotBlank(message = "Le message est requis.")
@@ -52,12 +56,22 @@ public record AtelierChatRequest(
 
         Boolean presentation,
 
-        Boolean continuation) {
+        Boolean continuation,
+
+        UUID teamsCollectionId) {
+
+    /** Forme d'avant F-285 / SF-285-01 : envoi sans collecte Teams. */
+    public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,
+            Integer chantier, Boolean split, String via, String heardBeforeCut, Boolean presentation,
+            Boolean continuation) {
+        this(message, mode, force, attachedDepositIds, chantier, split, via, heardBeforeCut, presentation, continuation,
+                null);
+    }
 
     /** Forme d'avant F-282 / SF-282-04 : envoi non marqué « suite ». */
     public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,
             Integer chantier, Boolean split, String via, String heardBeforeCut, Boolean presentation) {
-        this(message, mode, force, attachedDepositIds, chantier, split, via, heardBeforeCut, presentation, null);
+        this(message, mode, force, attachedDepositIds, chantier, split, via, heardBeforeCut, presentation, null, null);
     }
 
     /**

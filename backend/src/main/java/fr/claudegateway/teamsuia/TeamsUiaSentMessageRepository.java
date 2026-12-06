@@ -2,6 +2,7 @@ package fr.claudegateway.teamsuia;
 
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -17,6 +18,13 @@ public interface TeamsUiaSentMessageRepository extends JpaRepository<TeamsUiaSen
             + " and s.workspaceId = :workspaceId and s.conversationKey = :conversationKey")
     List<String> findMessageIds(@Param("userId") UUID userId, @Param("workspaceId") UUID workspaceId,
             @Param("conversationKey") String conversationKey);
+
+    /**
+     * Le dernier envoi de cette conversation, tous sujets du compte confondus (F-285 / SF-285-01, garde-fou D3) :
+     * le sujet où elle part « d'habitude ».
+     */
+    Optional<TeamsUiaSentMessage> findFirstByUserIdAndConversationKeyOrderBySentAtDesc(UUID userId,
+            String conversationKey);
 
     @Modifying
     @Transactional

@@ -1,9 +1,13 @@
 package fr.claudegateway.teamsuia;
 
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -13,19 +17,32 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import fr.claudegateway.atelier.Workspace;
+import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.WorkspaceService;
+import fr.claudegateway.atelier.deposit.DepositConsumptionService;
 import fr.claudegateway.atelier.deposit.DepositResponse;
 import fr.claudegateway.atelier.deposit.WorkspaceDepositService;
+import fr.claudegateway.runner.host.RunnerHostService;
 
 /**
- * <b>Le bouton « Teams » du sujet</b> (F-283 / SF-283-03) : lire la conversation Teams ouverte sur le poste du
- * sujet, ne garder que les messages <b>nouveaux</b> pour ce sujet, les retenir comme envoyés, et rendre le bloc à
- * insérer — avec une capture de la fenêtre déposée dans le sujet quand un message nouveau contient une image.
+ * <b>Le bouton « Teams » du sujet</b> (F-283 / SF-283-03), devenu <b>aperçu puis envoi</b> (F-285 / SF-285-01).
  *
- * <p>Isolation : le sujet par {@link WorkspaceService#requireOwned}, le poste par {@link TeamsUiaService} ; la
- * mémoire est lue et écrite sous {@code user_id} + {@code workspace_id}. Les messages sont retenus <b>au moment de
- * la collecte</b> (le geste « Teams » vaut intention d'envoi) ; « Tout insérer » ({@code all}) passe outre.</p>
+ * <ol>
+ *   <li>{@link #collect} lit la conversation Teams ouverte sur le poste du sujet et enregistre une <b>collecte</b> :
+ *       tous les messages visibles (chacun marqué nouveau ou non pour ce sujet), la sélection (les nouveaux, ou tous),
+ *       le bloc texte de F-283 et la capture si une image est sélectionnée. <b>Rien n'est consommé.</b></li>
+ *   <li>{@link #commit} est appelé à l'<b>envoi</b> du message du sujet : c'est lui qui retient les messages comme
+ *       envoyés et passe la collecte {@code SENT} ; {@link #cancel} l'abandonne sans rien consommer.</li>
+ *   <li>Garde-fou du mauvais sujet (D3) : la collecte dit dans quel sujet la conversation est partie en dernier.</li>
+ * </ol>
+ *
+ * <p>Isolation : le sujet par {@link WorkspaceService#requireOwned}, le poste par {@link TeamsUiaService} ; mémoire
+ * et collectes sont lues et écrites sous {@code user_id} + {@code workspace_id}.</p>
  */
 @Service
 public class TeamsUiaCollectService {
@@ -33,26 +50,65 @@ public class TeamsUiaCollectService {
     private static final Logger log = LoggerFactory.getLogger(TeamsUiaCollectService.class);
 
     static final int MAX_KEY = 300;
+    static final int MAX_TITLE = 500;
     static final int MAX_MESSAGE_ID = 200;
+    static final int MAX_STORED_MESSAGES = 200;
     static final long RETENTION_DAYS = 90;
+    static final long UNSENT_RETENTION_DAYS = 7;
     static final String NO_HOST = "Ce sujet n'est rattaché à aucun poste : Teams ne peut pas y être lu.";
+    static final String NOT_FOUND = "Aperçu Teams introuvable.";
+    static final String CLOSED = "Cet aperçu a déjà été envoyé ou annulé.";
 
-    /** Ce que l'écran reçoit. {@code block} est {@code null} quand rien n'est nouveau. */
-    public record CollectResult(String title, int newCount, int totalCount, String block,
-            List<DepositResponse.DepositedFile> deposits, String imageNotice) {
+    /**
+     * Un message tel que l'aperçu et la carte le montrent.
+     *
+     * @param time  l'heure courte (« 02/12 10:39 »), celle du bloc
+     * @param fresh pas encore envoyé à ce sujet
+     */
+    public record PreviewMessage(String id, String author, boolean mine, String timestamp, String timestampIso,
+            String time, String text, List<String> links, boolean hasImage, boolean fresh) {
+
+        public PreviewMessage {
+            links = links == null ? List.of() : List.copyOf(links);
+        }
+    }
+
+    /** Le sujet où cette conversation est partie en dernier, quand ce n'est pas le sujet courant (D3). */
+    public record UsualSubject(UUID id, String name) {
+    }
+
+    /**
+     * Ce que l'écran reçoit. Champs de F-283 conservés ; {@code block} est {@code null} quand rien n'est sélectionné.
+     * {@code messages} = les messages <b>sélectionnés</b> (ceux qui partiront).
+     */
+    public record CollectResult(UUID id, String title, int newCount, int totalCount, String block,
+            List<DepositResponse.DepositedFile> deposits, String imageNotice, List<PreviewMessage> messages,
+            UsualSubject usualSubject, boolean includeAll, String status, String origin, OffsetDateTime createdAt) {
     }
 
     private final WorkspaceService workspaceService;
+    private final WorkspaceRepository workspaceRepository;
     private final TeamsUiaService teamsUia;
     private final TeamsUiaSentMessageRepository sentRepository;
+    private final TeamsUiaCollectionRepository collectionRepository;
     private final WorkspaceDepositService depositService;
+    private final DepositConsumptionService depositConsumption;
+    private final RunnerHostService hostService;
+    private final ObjectMapper objectMapper;
 
-    public TeamsUiaCollectService(WorkspaceService workspaceService, TeamsUiaService teamsUia,
-            TeamsUiaSentMessageRepository sentRepository, WorkspaceDepositService depositService) {
+    public TeamsUiaCollectService(WorkspaceService workspaceService, WorkspaceRepository workspaceRepository,
+            TeamsUiaService teamsUia, TeamsUiaSentMessageRepository sentRepository,
+            TeamsUiaCollectionRepository collectionRepository, WorkspaceDepositService depositService,
+            DepositConsumptionService depositConsumption, RunnerHostService hostService, ObjectMapper objectMapper) {
         this.workspaceService = workspaceService;
+        this.workspaceRepository = workspaceRepository;
         this.teamsUia = teamsUia;
         this.sentRepository = sentRepository;
+        this.collectionRepository = collectionRepository;
         this.depositService = depositService;
+        this.depositConsumption = depositConsumption;
+        this.hostService = hostService;
+        this.objectMapper = objectMapper;
     }
 
     /** L'état du bouton pour ce sujet, sans appeler le poste. */
@@ -64,52 +120,210 @@ public class TeamsUiaCollectService {
         return teamsUia.availability(userId, workspace.getHostId());
     }
 
+    /** Le nom du poste du sujet (« Lecture de Teams sur … »), ou {@code null}. */
+    public String hostName(UUID userId, UUID workspaceId) {
+        Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        if (!hasHost(workspace)) {
+            return null;
+        }
+        try {
+            return hostService.requireOwned(userId, workspace.getHostId()).getName();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /**
-     * Lit et filtre.
+     * Lit la conversation et enregistre un aperçu (rien n'est consommé).
      *
-     * @param all  vrai : tous les messages visibles, sans filtre (« Tout insérer »)
+     * @param all    vrai : tous les messages visibles sont sélectionnés (« Tout inclure »)
      * @param origin libellé du journal du poste (« sujet », « raccourci »)
      * @throws TeamsUiaException lecture impossible (sujet sans poste, poste, runner, Teams)
      */
     public CollectResult collect(UUID userId, UUID workspaceId, boolean all, String origin) {
+        return collect(userId, workspaceId, all, origin, TeamsUiaCollection.STATUS_PREVIEW);
+    }
+
+    /**
+     * Même lecture, avec le statut de la collecte : {@code PREVIEW} (bouton du sujet) ou {@code PENDING} (carte du
+     * raccourci, à valider — SF-285-03).
+     */
+    public CollectResult collect(UUID userId, UUID workspaceId, boolean all, String origin, String status) {
         Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
         if (!hasHost(workspace)) {
             throw new TeamsUiaException("no_host", NO_HOST);
         }
         TeamsUiaConversation conversation = teamsUia.read(userId, workspace.getHostId(), origin);
         String key = conversationKey(conversation.title());
-        Set<String> sent = all ? Set.of() : new HashSet<>(sentRepository.findMessageIds(userId, workspaceId, key));
-        List<TeamsUiaConversation.Message> fresh = conversation.messages().stream()
-                .filter(m -> !m.id().isBlank() && !sent.contains(clip(m.id(), MAX_MESSAGE_ID))).toList();
-        if (fresh.isEmpty()) {
-            return new CollectResult(conversation.title(), 0, conversation.messages().size(), null, List.of(), null);
+        Set<String> sent = new HashSet<>(sentRepository.findMessageIds(userId, workspaceId, key));
+        List<PreviewMessage> visible = new ArrayList<>();
+        for (TeamsUiaConversation.Message m : conversation.messages()) {
+            boolean fresh = !m.id().isBlank() && !sent.contains(clip(m.id(), MAX_MESSAGE_ID));
+            visible.add(toPreview(m, fresh));
         }
-        remember(userId, workspaceId, key, fresh);
+        if (visible.size() > MAX_STORED_MESSAGES) {
+            visible = new ArrayList<>(visible.subList(visible.size() - MAX_STORED_MESSAGES, visible.size()));
+        }
+        TeamsUiaCollection row = TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey(key).title(clip(titleOf(conversation.title()), MAX_TITLE))
+                .origin("raccourci".equals(origin) ? TeamsUiaCollection.ORIGIN_HOTKEY
+                        : TeamsUiaCollection.ORIGIN_SUBJECT)
+                .status(status).includeAll(all).totalCount(conversation.messages().size())
+                .messagesJson(write(visible)).createdAt(OffsetDateTime.now()).build();
+        select(row, workspace, visible, origin);
+        collectionRepository.save(row);
+        return view(row, workspaceId);
+    }
 
-        List<DepositResponse.DepositedFile> deposits = List.of();
-        String imageNotice = null;
-        if (fresh.stream().anyMatch(TeamsUiaConversation.Message::hasImage)) {
+    /**
+     * « Tout inclure » : la sélection devient tous les messages visibles, sans relire Teams (capture prise si une
+     * image entre dans la sélection et qu'aucune ne l'est encore).
+     */
+    public CollectResult includeAll(UUID userId, UUID workspaceId, UUID collectionId) {
+        Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        TeamsUiaCollection row = requireOpen(userId, workspaceId, collectionId);
+        if (!row.isIncludeAll()) {
+            row.setIncludeAll(true);
+            select(row, workspace, readMessages(row), "sujet");
+            collectionRepository.save(row);
+        }
+        return view(row, workspaceId);
+    }
+
+    /** Annule un aperçu : rien n'est consommé ; ses captures ne repartiront pas au tour suivant. */
+    public void cancel(UUID userId, UUID workspaceId, UUID collectionId) {
+        workspaceService.requireOwned(userId, workspaceId);
+        TeamsUiaCollection row = requireOpen(userId, workspaceId, collectionId);
+        row.setStatus(TeamsUiaCollection.STATUS_CANCELLED);
+        collectionRepository.save(row);
+        List<UUID> captures = readDeposits(row).stream().map(DepositResponse.DepositedFile::id).toList();
+        if (!captures.isEmpty()) {
+            depositConsumption.consumeForMessage(userId, workspaceId, captures);
+        }
+    }
+
+    /**
+     * <b>L'envoi</b> (D2) : retient comme envoyés les messages sélectionnés de cette collecte et la passe {@code SENT}.
+     * Une collecte d'autrui, d'un autre sujet, inconnue ou déjà envoyée est <b>ignorée</b> (le message part quand
+     * même, sans carte ni consommation).
+     *
+     * <p>Une collecte <b>déjà envoyée</b> de ce compte et de ce sujet reste rattachable sans être consommée deux fois :
+     * c'est le cas d'une précision refusée parce que le tour venait de finir, que l'écran renvoie aussitôt comme un
+     * message (F-84 / SF-84-06).</p>
+     *
+     * @return vrai si le message peut porter la carte de cette collecte (envoyée par cet appel ou déjà envoyée)
+     */
+    public boolean commit(UUID userId, UUID workspaceId, UUID collectionId) {
+        if (userId == null || workspaceId == null || collectionId == null) {
+            return false;
+        }
+        TeamsUiaCollection row = collectionRepository.findByIdAndUserIdAndWorkspaceId(collectionId, userId,
+                workspaceId).orElse(null);
+        if (row == null || TeamsUiaCollection.STATUS_CANCELLED.equals(row.getStatus())) {
+            return false;
+        }
+        if (!row.isOpen()) {
+            return true; // déjà envoyée : la carte suit, rien n'est consommé deux fois
+        }
+        if (collectionRepository.markSent(collectionId, userId, workspaceId, OffsetDateTime.now()) != 1) {
+            return true; // un envoi concurrent vient de l'envoyer
+        }
+        List<String> ids = readMessages(row).stream().filter(m -> row.isIncludeAll() || m.fresh())
+                .map(PreviewMessage::id).filter(id -> id != null && !id.isBlank()).toList();
+        remember(userId, workspaceId, row.getConversationKey(), ids);
+        return true;
+    }
+
+    /** Les cartes des messages du fil (un lot, filtré {@code user_id} + {@code workspace_id}). */
+    public Map<UUID, TeamsUiaCard> cards(UUID userId, UUID workspaceId, Collection<UUID> collectionIds) {
+        Map<UUID, TeamsUiaCard> out = new HashMap<>();
+        if (collectionIds == null || collectionIds.isEmpty()) {
+            return out;
+        }
+        for (TeamsUiaCollection row : collectionRepository.findByUserIdAndWorkspaceIdAndIdIn(userId, workspaceId,
+                collectionIds)) {
+            out.put(row.getId(), card(row));
+        }
+        return out;
+    }
+
+    /** La carte d'une collecte : ses messages sélectionnés, en lecture seule. */
+    TeamsUiaCard card(TeamsUiaCollection row) {
+        return new TeamsUiaCard(row.getId(), row.getTitle(), row.getOrigin(), row.getNewCount(), row.isIncludeAll(),
+                selected(row), row.getBlock(),
+                readDeposits(row).stream().map(DepositResponse.DepositedFile::path).toList(), row.getImageNotice());
+    }
+
+    /** La vue d'une collecte pour l'écran (aperçu ou carte en attente). */
+    public CollectResult view(TeamsUiaCollection row, UUID currentWorkspaceId) {
+        return new CollectResult(row.getId(), row.getTitle(), row.getNewCount(), row.getTotalCount(), row.getBlock(),
+                readDeposits(row), row.getImageNotice(), selected(row),
+                usualSubject(row.getUserId(), row.getConversationKey(), currentWorkspaceId), row.isIncludeAll(),
+                row.getStatus(), row.getOrigin(), row.getCreatedAt());
+    }
+
+    /** Le sujet où la conversation est partie en dernier, s'il diffère du sujet courant (D3). */
+    UsualSubject usualSubject(UUID userId, String conversationKey, UUID currentWorkspaceId) {
+        return sentRepository.findFirstByUserIdAndConversationKeyOrderBySentAtDesc(userId, conversationKey)
+                .filter(last -> !last.getWorkspaceId().equals(currentWorkspaceId))
+                .flatMap(last -> workspaceRepository.findByIdAndUserId(last.getWorkspaceId(), userId))
+                .map(w -> new UsualSubject(w.getId(), w.getName()))
+                .orElse(null);
+    }
+
+    /** Une collecte ouverte de ce sujet et de ce compte, sinon 404 / 409. */
+    TeamsUiaCollection requireOpen(UUID userId, UUID workspaceId, UUID collectionId) {
+        TeamsUiaCollection row = collectionRepository.findByIdAndUserIdAndWorkspaceId(collectionId, userId,
+                workspaceId).orElseThrow(() -> new TeamsUiaCollectionNotFoundException(NOT_FOUND));
+        if (!row.isOpen()) {
+            throw new TeamsUiaException("closed", CLOSED);
+        }
+        return row;
+    }
+
+    /** Calcule la sélection, le bloc et la capture de la collecte. */
+    private void select(TeamsUiaCollection row, Workspace workspace, List<PreviewMessage> visible, String origin) {
+        List<PreviewMessage> chosen = visible.stream().filter(m -> row.isIncludeAll() || m.fresh()).toList();
+        row.setNewCount(chosen.size());
+        if (chosen.isEmpty()) {
+            row.setBlock(null);
+            return;
+        }
+        String imageNotice = row.getImageNotice();
+        List<DepositResponse.DepositedFile> deposits = readDeposits(row);
+        if (deposits.isEmpty() && imageNotice == null && chosen.stream().anyMatch(PreviewMessage::hasImage)) {
             try {
-                TeamsUiaService.Capture capture = teamsUia.capture(userId, workspace.getHostId(), origin);
-                deposits = depositService.deposit(userId, workspaceId, List.of(new WorkspaceDepositService.IncomingFile(
-                        "teams-capture.jpg", capture.mime(), capture.bytes()))).files();
+                TeamsUiaService.Capture capture = teamsUia.capture(row.getUserId(), workspace.getHostId(), origin);
+                deposits = depositService.deposit(row.getUserId(), row.getWorkspaceId(),
+                        List.of(new WorkspaceDepositService.IncomingFile("teams-capture.jpg", capture.mime(),
+                                capture.bytes()))).files();
+                row.setDepositsJson(write(deposits));
             } catch (RuntimeException e) {
-                imageNotice = "Image non jointe : " + (e.getMessage() == null ? "capture impossible." : e.getMessage());
+                imageNotice = clip("Image non jointe : "
+                        + (e.getMessage() == null ? "capture impossible." : e.getMessage()), 500);
+                row.setImageNotice(imageNotice);
             }
         }
-        String block = TeamsUiaBlockFormatter.format(conversation.title(), fresh, !all);
+        String block = TeamsUiaBlockFormatter.format(row.getTitle(), chosen.stream().map(TeamsUiaCollectService::toMessage)
+                .toList(), !row.isIncludeAll());
         if (imageNotice != null) {
             block = block + "\n(" + imageNotice + ")";
         }
-        return new CollectResult(conversation.title(), fresh.size(), conversation.messages().size(), block, deposits,
-                imageNotice);
+        row.setBlock(block);
     }
 
-    private void remember(UUID userId, UUID workspaceId, String key, List<TeamsUiaConversation.Message> fresh) {
+    private List<PreviewMessage> selected(TeamsUiaCollection row) {
+        if (row.getBlock() == null) {
+            return List.of();
+        }
+        return readMessages(row).stream().filter(m -> row.isIncludeAll() || m.fresh()).toList();
+    }
+
+    private void remember(UUID userId, UUID workspaceId, String key, List<String> messageIds) {
         OffsetDateTime now = OffsetDateTime.now();
         Set<String> already = new HashSet<>(sentRepository.findMessageIds(userId, workspaceId, key));
-        for (TeamsUiaConversation.Message message : fresh) {
-            String id = clip(message.id(), MAX_MESSAGE_ID);
+        for (String raw : messageIds) {
+            String id = clip(raw, MAX_MESSAGE_ID);
             if (!already.add(id)) {
                 continue;
             }
@@ -117,24 +331,75 @@ public class TeamsUiaCollectService {
                 sentRepository.save(TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(userId)
                         .workspaceId(workspaceId).conversationKey(key).messageId(id).sentAt(now).build());
             } catch (DataIntegrityViolationException e) {
-                // Deux clics simultanés : l'autre l'a retenu, c'est ce qu'on voulait.
+                // Deux envois simultanés : l'autre l'a retenu, c'est ce qu'on voulait.
                 log.debug("Message Teams déjà retenu (sujet={})", workspaceId);
             }
         }
     }
 
-    /** Purge quotidienne de la mémoire au-delà de 90 jours. */
+    /** Purge quotidienne : mémoire au-delà de 90 jours, collectes non envoyées au-delà de 7 jours. */
     @Scheduled(cron = "${app.teams-uia.purge-cron:0 40 3 * * *}")
     public void purge() {
         int removed = sentRepository.deleteOlderThan(OffsetDateTime.now().minusDays(RETENTION_DAYS));
         if (removed > 0) {
             log.info("Mémoire Teams : {} message(s) de plus de {} jours oubliés", removed, RETENTION_DAYS);
         }
+        int dropped = collectionRepository.deleteUnsentOlderThan(
+                OffsetDateTime.now().minusDays(UNSENT_RETENTION_DAYS));
+        if (dropped > 0) {
+            log.info("Aperçus Teams : {} collecte(s) non envoyée(s) oubliée(s)", dropped);
+        }
     }
 
     static String conversationKey(String title) {
         String key = title == null ? "" : title.strip().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
         return clip(key.isEmpty() ? "conversation teams" : key, MAX_KEY);
+    }
+
+    private static String titleOf(String title) {
+        return title == null || title.isBlank() ? "Conversation Teams" : title;
+    }
+
+    static PreviewMessage toPreview(TeamsUiaConversation.Message m, boolean fresh) {
+        return new PreviewMessage(m.id(), m.author(), m.mine(), m.timestamp(), m.timestampIso(),
+                TeamsUiaBlockFormatter.when(m), m.text(), m.links(), m.hasImage(), fresh);
+    }
+
+    private static TeamsUiaConversation.Message toMessage(PreviewMessage m) {
+        return new TeamsUiaConversation.Message(m.id(), m.author(), m.mine(), m.timestamp(), m.timestampIso(),
+                m.text(), m.links(), m.hasImage());
+    }
+
+    private List<PreviewMessage> readMessages(TeamsUiaCollection row) {
+        try {
+            List<PreviewMessage> list = objectMapper.readValue(row.getMessagesJson(),
+                    new TypeReference<List<PreviewMessage>>() { });
+            return list == null ? List.of() : list;
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            log.warn("Collecte Teams illisible (id={})", row.getId());
+            return List.of();
+        }
+    }
+
+    private List<DepositResponse.DepositedFile> readDeposits(TeamsUiaCollection row) {
+        if (row.getDepositsJson() == null || row.getDepositsJson().isBlank()) {
+            return List.of();
+        }
+        try {
+            List<DepositResponse.DepositedFile> list = objectMapper.readValue(row.getDepositsJson(),
+                    new TypeReference<List<DepositResponse.DepositedFile>>() { });
+            return list == null ? List.of() : list;
+        } catch (JsonProcessingException | IllegalArgumentException e) {
+            return List.of();
+        }
+    }
+
+    private String write(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Collecte Teams non sérialisable", e);
+        }
     }
 
     private static boolean hasHost(Workspace workspace) {

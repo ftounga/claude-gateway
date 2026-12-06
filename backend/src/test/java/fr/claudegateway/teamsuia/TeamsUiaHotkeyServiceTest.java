@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 import fr.claudegateway.atelier.AtelierMcpTurnLauncher;
+import fr.claudegateway.atelier.TeamsCardRef;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.deposit.DepositResponse;
 import fr.claudegateway.runner.RunnerStatusService;
@@ -57,9 +58,10 @@ class TeamsUiaHotkeyServiceTest {
         enabled(true);
         DepositResponse.DepositedFile capture = new DepositResponse.DepositedFile(UUID.randomUUID(),
                 ".atelier/entrees/teams-capture.jpg", 10, "RUNNER");
-        when(collect.collect(userId, workspaceId, false, "raccourci")).thenReturn(new TeamsUiaCollectService
-                .CollectResult("David Martin", 2, 5, "Conversation Teams « David Martin » — 2 nouveaux messages",
-                        List.of(capture), null));
+        UUID collectionId = UUID.randomUUID();
+        when(collect.collect(userId, workspaceId, false, "raccourci")).thenReturn(result(collectionId, 2,
+                "Conversation Teams « David Martin » — 2 nouveaux messages", List.of(capture)));
+        when(collect.commit(userId, workspaceId, collectionId)).thenReturn(true);
         when(launcher.launch(eq(userId), eq(workspaceId), anyString(), eq("Raccourci Teams")))
                 .thenReturn(new AtelierMcpTurnLauncher.LaunchResult(UUID.randomUUID(), true, "s1", false));
 
@@ -67,16 +69,24 @@ class TeamsUiaHotkeyServiceTest {
 
         assertThat(result.sent()).isTrue();
         assertThat(result.message()).contains("2 message(s)").contains("précision");
-        verify(launcher).launch(userId, workspaceId,
+        // F-285 / SF-285-01 : l'envoi consomme, et la marque de la carte Teams voyage avec le texte.
+        verify(collect).commit(userId, workspaceId, collectionId);
+        verify(launcher).launch(userId, workspaceId, TeamsCardRef.attach(
                 "Conversation Teams « David Martin » — 2 nouveaux messages\n[Image #1 = .atelier/entrees/teams-capture.jpg]",
-                "Raccourci Teams");
+                collectionId), "Raccourci Teams");
+    }
+
+    private static TeamsUiaCollectService.CollectResult result(UUID id, int count, String block,
+            List<DepositResponse.DepositedFile> deposits) {
+        return new TeamsUiaCollectService.CollectResult(id, "David Martin", count, 5, block, deposits, null, List.of(),
+                null, false, TeamsUiaCollection.STATUS_PREVIEW, TeamsUiaCollection.ORIGIN_HOTKEY, null);
     }
 
     @Test
     void rienDeNouveauOuDesactiveNEnvoieRien() {
         enabled(true);
         when(collect.collect(userId, workspaceId, false, "raccourci")).thenReturn(
-                new TeamsUiaCollectService.CollectResult("David Martin", 0, 5, null, List.of(), null));
+                result(UUID.randomUUID(), 0, null, List.of()));
         assertThat(service.press(userId, hostId).sent()).isFalse();
 
         enabled(false);

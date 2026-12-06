@@ -16,6 +16,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import fr.claudegateway.atelier.AtelierMcpTurnLauncher;
+import fr.claudegateway.atelier.TeamsCardRef;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.runner.RunnerStatusService;
@@ -158,7 +159,9 @@ public class TeamsUiaHotkeyService {
         if (result.newCount() == 0 || result.block() == null) {
             return new PressResult(false, "Aucun nouveau message dans « " + result.title() + " ».");
         }
-        String message = messageOf(result);
+        // F-285 / SF-285-01 : c'est l'envoi qui consomme ; la marque rattache la carte Teams au message du fil.
+        collectService.commit(userId, row.getWorkspaceId(), result.id());
+        String message = TeamsCardRef.attach(messageOf(result), result.id());
         AtelierMcpTurnLauncher.LaunchResult launched =
                 launcher.launch(userId, row.getWorkspaceId(), message, "Raccourci Teams");
         if (launched.steerRejected()) {
