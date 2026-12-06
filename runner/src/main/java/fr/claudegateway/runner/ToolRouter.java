@@ -24,6 +24,8 @@ public final class ToolRouter implements ToolExecutor {
     private final fr.claudegateway.runner.video.VideoTools.Bound video;
     /** Rendre une vidéo (F-215 / SF-215-02), ou {@code null} : l'appel est alors refusé. */
     private final fr.claudegateway.runner.video.render.RenderTools.Bound render;
+    /** Lire la conversation Teams ouverte (F-283 / SF-283-02), ou {@code null} : rien n'est annoncé. */
+    private final fr.claudegateway.runner.teamsuia.TeamsUiaTools teamsUia;
 
     public ToolRouter(FileTools files, BashTool bash) {
         this(files, bash, null, null);
@@ -64,6 +66,19 @@ public final class ToolRouter implements ToolExecutor {
             fr.claudegateway.runner.teams.TeamsTools teams, WorktreeTool worktree,
             fr.claudegateway.runner.video.VideoTools.Bound video,
             fr.claudegateway.runner.video.render.RenderTools.Bound render) {
+        this(files, bash, teams, worktree, video, render, null);
+    }
+
+    /**
+     * @param teamsUia lecture de Teams par l'accessibilité Windows (F-283 / SF-283-02), ou {@code null} (volet
+     *                 Teams interdit par {@code --no-teams}) : ni {@code teams-uia} ni {@code teams-uia-off}
+     */
+    public ToolRouter(FileTools files, BashTool bash,
+            fr.claudegateway.runner.teams.TeamsTools teams, WorktreeTool worktree,
+            fr.claudegateway.runner.video.VideoTools.Bound video,
+            fr.claudegateway.runner.video.render.RenderTools.Bound render,
+            fr.claudegateway.runner.teamsuia.TeamsUiaTools teamsUia) {
+        this.teamsUia = teamsUia;
         this.render = render;
         this.video = video;
         this.files = files;
@@ -74,6 +89,13 @@ public final class ToolRouter implements ToolExecutor {
 
     @Override
     public ToolOutcome execute(String tool, JsonNode input, ToolContext context) {
+        // F-283 / SF-283-02 : lecture seule de la fenêtre Teams, indépendante de la liaison Chrome (teams_*).
+        if (fr.claudegateway.runner.teamsuia.TeamsUiaTools.handles(tool)) {
+            return teamsUia == null
+                    ? ToolOutcome.error("unsupported_tool",
+                            "La lecture de Teams n'est pas permise sur ce poste (--no-teams).")
+                    : teamsUia.execute(tool, input, context);
+        }
         if (tool != null && tool.startsWith(TEAMS_PREFIX)) {
             return teams == null
                     ? ToolOutcome.error("unsupported_tool",
@@ -169,6 +191,11 @@ public final class ToolRouter implements ToolExecutor {
         // F-249 / SF-249-02 : ce poste surveille <racine>/jarvis/mails/ et dépose les mails Outlook. Sans cette
         // annonce (runner ancien), l'écran dit « mettez le poste à jour ».
         capabilities.add(fr.claudegateway.runner.mail.MailDepositWatcher.CAPABILITY);
+        // F-283 / SF-283-02 : `teams-uia` (Windows PowerShell joignable) ou `teams-uia-off` (poste non Windows).
+        // Sans aucune des deux (runner ancien), l'écran dit « mettez à jour le runner ».
+        if (teamsUia != null) {
+            capabilities.add(teamsUia.capability());
+        }
         return List.copyOf(capabilities);
     }
 }

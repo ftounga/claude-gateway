@@ -164,6 +164,28 @@ class ToolRouterTest {
         assertTrue(old.errorMessage().contains("mettez-le à jour"), old.errorMessage());
     }
 
+    @Test
+    void laLectureTeamsParAccessibiliteEstAnnonceeEtAiguillee() {
+        // F-283 / SF-283-02 : `teams-uia` (PowerShell Windows joignable) ou `teams-uia-off`, rien si non monté.
+        PathResolver guard = new PathResolver(root);
+        fr.claudegateway.runner.teamsuia.TeamsUiaTools windows = new fr.claudegateway.runner.teamsuia.TeamsUiaTools(
+                "powershell.exe", (command, dir, timeout) -> new fr.claudegateway.runner.teams.ProcessRunner
+                        .ProcessResult(0, List.of("CGERR:teams_closed:"), List.of(), false));
+        ToolRouter router = new ToolRouter(new FileTools(guard), new BashTool(guard, false, ShellElection.elect()),
+                null, null, null, null, windows);
+        assertEquals(List.of("files", "mail_deposit", "teams-uia"), router.capabilities());
+        ToolOutcome closed = router.execute("uia_teams_read", MAPPER.createObjectNode(), ToolContext.none());
+        assertEquals("teams_closed", closed.errorCode());
+
+        ToolRouter linux = new ToolRouter(new FileTools(guard), new BashTool(guard, false, ShellElection.elect()),
+                null, null, null, null, new fr.claudegateway.runner.teamsuia.TeamsUiaTools(null, null));
+        assertTrue(linux.capabilities().contains("teams-uia-off"));
+
+        ToolOutcome refused = router(false).execute("uia_teams_read", MAPPER.createObjectNode(), ToolContext.none());
+        assertEquals("unsupported_tool", refused.errorCode());
+        assertFalse(router(false).capabilities().stream().anyMatch(c -> c.startsWith("teams-uia")));
+    }
+
     private ToolRouter router(boolean allowBash) {
         PathResolver guard = new PathResolver(root);
         return new ToolRouter(new FileTools(guard), new BashTool(guard, allowBash, ShellElection.elect()));

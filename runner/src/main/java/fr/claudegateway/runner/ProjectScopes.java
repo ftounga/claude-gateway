@@ -67,6 +67,8 @@ public final class ProjectScopes implements ToolScopes {
     private volatile fr.claudegateway.runner.video.VideoTools video;
     /** Rendre une vidéo (F-215 / SF-215-02), ou {@code null} tant que rien n'est monté. */
     private volatile fr.claudegateway.runner.video.render.RenderTools render;
+    /** Lire la conversation Teams ouverte (F-283 / SF-283-02), ou {@code null} tant que rien n'est monté. */
+    private volatile fr.claudegateway.runner.teamsuia.TeamsUiaTools teamsUia;
     /**
      * Commandes simultanées par projet (F-195 / SF-195-02), lues une fois dans l'environnement
      * ({@code CLAUDE_RUNNER_BASH_CONCURRENCY}, défaut {@value BashTool#DEFAULT_CONCURRENCY}).
@@ -122,6 +124,16 @@ public final class ProjectScopes implements ToolScopes {
         return this;
     }
 
+    /**
+     * Monte la lecture de Teams par l'accessibilité Windows (F-283 / SF-283-02). Comme {@link #withVideo}, avant
+     * le premier tour. {@code null} (volet Teams interdit) : rien n'est annoncé.
+     */
+    public ProjectScopes withTeamsUia(fr.claudegateway.runner.teamsuia.TeamsUiaTools tools) {
+        this.teamsUia = tools;
+        byProject.clear();
+        return this;
+    }
+
     /** Racine canonique du poste — jamais celle d'un projet. */
     public Path hostRoot() {
         return hostRoot;
@@ -155,7 +167,7 @@ public final class ProjectScopes implements ToolScopes {
         WorktreeTool worktree = new WorktreeTool(hostRoot, folder, git);
         ToolRouter router = new ToolRouter(new FileTools(paths),
                 new BashTool(paths, allowBash, shell, background, bashConcurrency), teams, worktree,
-                video == null ? null : video.bind(paths), render == null ? null : render.bind(paths));
+                video == null ? null : video.bind(paths), render == null ? null : render.bind(paths), teamsUia);
         ToolRouter raced = byProject.putIfAbsent(relative, router);
         return raced == null ? router : raced;
     }

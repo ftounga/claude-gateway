@@ -80,7 +80,10 @@ public final class ToolStack {
         ProjectScopes scopes =
                 new ProjectScopes(config.hostRoot(), config.allowBash(), shell, console, teams)
                         .withVideo(video(config, console))
-                        .withRender(render(config, console));
+                        .withRender(render(config, console))
+                        // F-283 / SF-283-02 : lire la conversation Teams ouverte (Windows, ou WSL sur Windows).
+                        .withTeamsUia(config.allowTeams()
+                                ? fr.claudegateway.runner.teamsuia.TeamsUiaTools.detect() : null);
 
         // Ce bloc annonce ce que RunnerMain ne peut pas connaître : la racine du poste et
         // l'interpréteur élu. Il ne dit RIEN de l'exécution de commandes (SF-38-26, D1) — cet état
