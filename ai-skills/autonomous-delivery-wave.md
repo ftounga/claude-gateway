@@ -71,7 +71,7 @@ Construire la file des N features V1 « À faire » (jamais V2, jamais hors-scop
 | 🔴 rouge | Irréversible / sécurité / coûteux non réversible / OPEN_QUESTION structurante / **hors périmètre V1** | HALT : parker + documenter la question. |
 
 ### Phase 3 — Boucle de livraison (le Workflow)
-Par feature : cadrage → mini-spec(s) SF (`docs/features/F-XX/`) → readiness checklist → dev (back+front // si contrat API figé, **worktrees isolés**, UUID Liquibase + n° migration pré-assignés) → compile + tests ciblés verts → CI de la PR verte (« CI ok ») → review checklist → release checklist → `gh pr create` → `gh pr merge --squash --auto --delete-branch` (**backend avant frontend**) → fix main-red dans le même flow (2 tentatives/30 min sinon revert + parker).
+Par feature : cadrage → mini-spec(s) SF (`docs/features/F-XX/`) → readiness checklist → dev (back+front // si contrat API figé, **worktrees isolés**, UUID Liquibase + n° migration pré-assignés) → compile + tests ciblés verts → CI de la PR verte (« CI ok ») → review checklist → release checklist → `gh pr create` → `gh pr merge --squash --auto --delete-branch` (**backend avant frontend**) → **attendre la CI du push sur `main`** (`gh run watch <id> --exit-status`) → rouge ou test « instable » = **correctif IMMÉDIAT** avant toute autre SF (V10/V11 de `testing-strategy.md`, décision PO du 2026-12-06 ; 2 tentatives/30 min sinon revert + parker) ; **jamais de nouvelle SF sur un `main` rouge**.
 
 **Règles dures gateway** : isolation `user_id` sur tout accès données ; **provider via interface `AIProvider`** jamais Anthropic direct ; clé (plateforme/BYOK) jamais exposée ni loggée ; secrets hors du code ; Liquibase uniquement (pas de DDL manuel).
 
