@@ -36,8 +36,11 @@ import fr.claudegateway.quota.QuotaService;
 class JarvisFastBrainServiceTest {
 
     private static final ObjectMapper JSON = new ObjectMapper();
-    private final UUID alice = UUID.randomUUID();
-    private final UUID subject = UUID.randomUUID();
+    // Identifiants SANS chiffre : l'identifiant du sujet entre dans ce que le cerveau rapide « sait », et la garde
+    // d'ancrage y cherche les nombres. Un UUID tiré au hasard contenant « 42 » rendait le « 42 tickets » de
+    // anUngroundedNumberIsNeverSaid… ancré une fois sur quelques dizaines (vu sur la CI GitHub, F-287).
+    private final UUID alice = UUID.fromString("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
+    private final UUID subject = UUID.fromString("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
     private Workspace workspace;
     private JarvisUsageService usage;
     private WorkspaceRepository workspaces;

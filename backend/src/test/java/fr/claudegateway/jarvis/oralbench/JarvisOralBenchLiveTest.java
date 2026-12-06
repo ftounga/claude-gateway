@@ -10,6 +10,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -36,6 +37,7 @@ import fr.claudegateway.user.UserRole;
  * <p>Rapports écrits dans {@code target/jarvis-oral-bench/}.</p>
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = "JARVIS_LIVE_ORAL_BENCH", matches = "[1-9][0-9]*")
 class JarvisOralBenchLiveTest {

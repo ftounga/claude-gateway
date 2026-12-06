@@ -180,8 +180,12 @@ class ClientMailDepositIntegrationTest {
         deposit("tok-alice", "b.eml", eml("<dup@edenred.com>", "Sujet (copie)", OffsetDateTime.now().minusMinutes(1)))
                 .andExpect(jsonPath("$.outcome").value("DUPLICATE"));
         assertThat(depositedOf(alice)).hasSize(1);
-        assertThat(queue.claim(ClientMailDepositService.JOB_KIND, WHOLE_QUEUE, "dup").stream()
-                .filter(j -> j.userId().equals(alice.getId()))).hasSize(1);
+        // Compté dans la TABLE, quel que soit son statut : la base H2 de test est commune à tous les contextes
+        // Spring gardés en cache dans la JVM, et le travailleur RÉEL d'un autre contexte peut avoir déjà pris
+        // ce travail — « réclamer la file » le manquait alors (instable sur la CI GitHub, F-286/F-287).
+        assertThat(jdbc.queryForObject("select count(*) from async_jobs where kind = ? and user_id = ?",
+                Integer.class, ClientMailDepositService.JOB_KIND.strip().toUpperCase(Locale.ROOT), alice.getId()))
+                .isEqualTo(1);
     }
 
     @Test

@@ -16,14 +16,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.context.TestConfiguration;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Primary;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
-import fr.claudegateway.agent.StubAiAgentProvider;
+import fr.claudegateway.agent.StubAiAgentProviderTestConfig;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.WorkspaceService;
@@ -46,16 +44,8 @@ import fr.claudegateway.user.UserRole;
 @SpringBootTest(properties = "spring.main.allow-bean-definition-overriding=true")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(StubAiAgentProviderTestConfig.class)
 class GovernanceProposalApiIntegrationTest {
-
-    @TestConfiguration
-    static class StubConfig {
-        @Bean
-        @Primary
-        StubAiAgentProvider stubAiAgentProvider() {
-            return new StubAiAgentProvider();
-        }
-    }
 
     @Autowired private MockMvc mockMvc;
     @Autowired private UserRepository userRepository;

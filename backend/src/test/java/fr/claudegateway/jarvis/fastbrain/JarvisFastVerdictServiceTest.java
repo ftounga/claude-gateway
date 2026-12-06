@@ -10,11 +10,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
 /** F-252 / SF-252-02 (D3, CA3, CA4) — le verdict : déposé, consommé une fois, jamais lu par un autre compte. */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 class JarvisFastVerdictServiceTest {
 

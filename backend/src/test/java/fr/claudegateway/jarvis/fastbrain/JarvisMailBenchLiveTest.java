@@ -12,6 +12,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 
@@ -30,6 +31,7 @@ import fr.claudegateway.user.UserRole;
  * <pre>ANTHROPIC_API_KEY=… JARVIS_MAIL_LIVE_BENCH=1 ./mvnw -o test -Dtest=JarvisMailBenchLiveTest</pre>
  */
 @SpringBootTest
+@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @EnabledIfEnvironmentVariable(named = "JARVIS_MAIL_LIVE_BENCH", matches = "[1-9][0-9]*")
 class JarvisMailBenchLiveTest {
