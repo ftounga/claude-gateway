@@ -85,17 +85,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - variante: reference
+          - variante: reference-a
             argline: ''
-          - variante: xmx3g
-            argline: '-Xmx3g'
-          - variante: cache16-xmx2g
-            argline: '-Xmx2g -Dspring.test.context.cache.maxSize=16'
-          - variante: cache16-xmx1536m
-            argline: '-Xmx1536m -Dspring.test.context.cache.maxSize=16'
-          - variante: cache8-xmx1536m
+          - variante: reference-b
+            argline: ''
+          - variante: cache8-xmx1536m-a
             argline: '-Xmx1536m -Dspring.test.context.cache.maxSize=8'
-          - variante: cache8-xmx1g
+          - variante: cache8-xmx1536m-b
+            argline: '-Xmx1536m -Dspring.test.context.cache.maxSize=8'
+          - variante: cache8-xmx1g-a
+            argline: '-Xmx1g -Dspring.test.context.cache.maxSize=8'
+          - variante: cache8-xmx1g-b
             argline: '-Xmx1g -Dspring.test.context.cache.maxSize=8'
     steps:
       - uses: actions/checkout@v4
