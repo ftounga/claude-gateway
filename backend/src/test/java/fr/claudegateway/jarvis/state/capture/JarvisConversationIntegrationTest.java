@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -66,7 +65,10 @@ class JarvisConversationIntegrationTest {
         Workspace pay = workspaces.save(Workspace.builder().userId(alice).name("Paiement").hostId(edenred)
                 .createdAt(OffsetDateTime.now()).build());
         interlocutors.resolve(alice, cagip, "Rémi Dupont");
-        OffsetDateTime yesterday = OffsetDateTime.now(ZoneOffset.UTC).minusDays(1).withHour(13).withMinute(32);
+        // F-286 / SF-286-03 — « hier » au sens de Paris, comme la passerelle : calculé en UTC, la veille UTC devenait
+        // l'avant-veille à Paris chaque nuit entre minuit à Paris et minuit UTC (échec de CI à 23 h UTC).
+        OffsetDateTime yesterday = java.time.ZonedDateTime.now(java.time.ZoneId.of("Europe/Paris")).minusDays(1)
+                .withHour(14).withMinute(32).toOffsetDateTime();
         store.save(alice, cagip, sso.getId(), UUID.randomUUID(), "TEAMS", "Migration SSO", yesterday.plusHours(2),
                 "LUE", BigDecimal.ZERO, List.of(
                         new JarvisCaptureStore.NewLine("Rémi Dupont", true, yesterday, false,
