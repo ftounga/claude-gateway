@@ -80,6 +80,23 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # MESURE TEMPORAIRE SF-287-02 — variantes de plafond mémoire jouées en parallèle ; retirée avant merge.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variante: reference
+            argline: ''
+          - variante: xmx1g
+            argline: '-Xmx1g'
+          - variante: xmx1536m
+            argline: '-Xmx1536m'
+          - variante: xmx2g
+            argline: '-Xmx2g'
+          - variante: xmx3g
+            argline: '-Xmx3g'
+          - variante: cache16
+            argline: '-Dspring.test.context.cache.maxSize=16'
     steps:
       - uses: actions/checkout@v4
 
@@ -98,7 +115,7 @@ jobs:
       - name: Tests backend (unitaires + intégration)
         # `shell: bash` = pipefail : sans lui, le `tee` masquerait un échec de Maven (le shell par défaut est `bash -e`).
         shell: bash
-        run: cd backend && ./mvnw -B -ntp verify 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+        run: cd backend && ./mvnw -B -ntp verify -DargLine="${{ matrix.argline }}" 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
 
       - name: Mesure — bilan
         if: always()
@@ -114,7 +131,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: rapports-backend
+          name: rapports-backend-${{ matrix.variante }}
           path: |
             backend/target/surefire-reports/
             contract-tests/target/surefire-reports/
