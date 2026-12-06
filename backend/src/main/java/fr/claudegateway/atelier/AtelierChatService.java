@@ -1100,6 +1100,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     fr.claudegateway.atelier.journey.JourneyToolCatalog.UPDATE_STEP,
                     fr.claudegateway.atelier.journey.JourneyToolCatalog.REOPEN,
                     fr.claudegateway.atelier.journey.JourneyToolCatalog.UPDATE_SUB_STEPS,
+                    // F-283 / SF-283-05 : lire la conversation Teams ouverte est une lecture — admise en plan.
+                    fr.claudegateway.teamsuia.TeamsUiaToolCatalog.TOOL,
                     // F-210 : découper et suivre les questions n'écrit rien — c'est de l'organisation.
                     fr.claudegateway.atelier.questions.QuestionToolCatalog.SPLIT,
                     fr.claudegateway.atelier.questions.QuestionToolCatalog.TRACK,
@@ -2764,6 +2766,17 @@ public class AtelierChatService implements RelayInterruptTarget {
      * absent (formes historiques / tests), l'outil n'est jamais donné.
      */
     private fr.claudegateway.atelier.proof.ProofCaptureService proofCaptureService;
+
+    /**
+     * Lire la conversation Teams ouverte sur le poste (F-283 / SF-283-05) — par mutateur : absent (formes
+     * historiques / tests), l'outil n'est jamais donné.
+     */
+    private fr.claudegateway.teamsuia.TeamsUiaService teamsUiaService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTeamsUiaService(fr.claudegateway.teamsuia.TeamsUiaService service) {
+        this.teamsUiaService = service;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setProofCaptureService(fr.claudegateway.atelier.proof.ProofCaptureService service) {
@@ -4766,6 +4779,10 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // F-212 / SF-212-03 : les captures de preuve — chaque commande passe la porte et
                     // l'invite comme un bash, puis une seule session sur le poste, rendue en images.
                     outcome = applyProofCapture(userId, workspace, callId, call, listener, deadline, proofsOfTurn);
+                } else if (fr.claudegateway.teamsuia.TeamsUiaToolCatalog.isTool(call.name())) {
+                    // F-283 / SF-283-05 : lire la conversation Teams ouverte sur le poste — lecture seule, à la
+                    // demande ; la mémoire des messages envoyés au sujet (SF-283-03) n'est pas touchée.
+                    outcome = applyTeamsUiaRead(userId, workspace, call);
                 } else if (fr.claudegateway.atelier.gallery.GalleryToolCatalog.isGalleryTool(call.name())) {
                     // F-278 / SF-278-01 : la galerie d'images du poste — une lecture (politique read_file), rendue
                     // en carrousel dans le fil ; aucune image ne revient au modèle.
@@ -6781,6 +6798,25 @@ public class AtelierChatService implements RelayInterruptTarget {
         fr.claudegateway.videos.VideoToolExecutor.VideoOutcome outcome =
                 videoToolExecutor.readComments(userId, call.input());
         return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
+    }
+
+    /**
+     * <b>Lire la conversation Teams ouverte</b> (F-283 / SF-283-05) : même lecture que le bouton du sujet, par le
+     * poste du sujet (lecture seule, journal du poste). Refus lisibles : poste hors ligne, runner ancien, Teams
+     * fermé, aucune conversation ouverte.
+     */
+    private ToolOutcome applyTeamsUiaRead(UUID userId, Workspace workspace, AgentToolCall call) {
+        if (teamsUiaService == null || !workspace.isRunnerTarget() || workspace.getHostId() == null) {
+            return ToolOutcome.error("Teams ne se lit que sur un poste Windows connecté : ce terminal n'en a pas.");
+        }
+        int requested = call.input() == null ? 0 : call.input().path("nombre").asInt(0);
+        try {
+            fr.claudegateway.teamsuia.TeamsUiaConversation conversation =
+                    teamsUiaService.read(userId, workspace.getHostId(), "agent");
+            return ToolOutcome.info(fr.claudegateway.teamsuia.TeamsUiaToolCatalog.render(conversation, requested));
+        } catch (fr.claudegateway.teamsuia.TeamsUiaException e) {
+            return ToolOutcome.error(e.getMessage());
+        }
     }
 
     /**
@@ -11309,6 +11345,12 @@ public class AtelierChatService implements RelayInterruptTarget {
             // « mettez à jour le poste ».
             if (proofCaptureService != null && !workspace.isTeamsTerminal()) {
                 tools.add(fr.claudegateway.atelier.proof.ProofToolCatalog.tool());
+            }
+            // F-283 / SF-283-05 : lire la conversation Teams ouverte — déclaré selon une propriété STABLE du poste
+            // (capacité teams-uia annoncée par le runner) : la définition est fixe, le préfixe caché intact.
+            if (teamsUiaService != null && !workspace.isTeamsTerminal()
+                    && supportsCapability(workspace, fr.claudegateway.teamsuia.TeamsUiaService.CAPABILITY)) {
+                tools.add(fr.claudegateway.teamsuia.TeamsUiaToolCatalog.tool());
             }
             // F-278 / SF-278-01 : la galerie d'images, sur tout poste hors terminal Teams (propriété stable : le
             // préfixe caché reste intact) ; elle n'utilise que read_file_bytes, connu de tout runner récent.
