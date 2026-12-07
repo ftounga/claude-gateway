@@ -7,7 +7,7 @@
 `F-284` — Exécuter une commande sur un poste sans tour d'agent : la file de commandes
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-07
