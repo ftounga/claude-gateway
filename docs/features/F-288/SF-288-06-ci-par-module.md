@@ -1,7 +1,7 @@
 # Mini-spec — [F-288 / SF-288-06] CI et tests locaux par module, et mesure du gain
 
 ## Identifiant / parente / statut
-`F-288 / SF-288-06` — F-288 « Le backend en modules » — `in-review` — 2026-12-07 — branche `feat/SF-288-06-ci-par-module`
+`F-288 / SF-288-06` — F-288 « Le backend en modules » — `done` — 2026-12-07 — branche `feat/SF-288-06-ci-par-module`
 
 ## Objectif
 Une PR qui ne touche que Jarvis (`backend-jarvis/`) ou l'assemblage (`backend-app/`) ne rejoue plus la suite du
@@ -33,11 +33,23 @@ noyau en CI. Le gain est mesuré sur au moins 3 runs de chaque sorte.
 | Déploiement (`workflow_call`) | Tout est joué, comme avant |
 
 ## Critères d'acceptation
-- [ ] Une PR Jarvis seule : job backend sans les tests du noyau ni les contrats, et assemblage vérifié.
-- [ ] Une PR noyau : réacteur complet, comme avant.
-- [ ] Mesure (durée du job backend) : ≥ 3 runs « Jarvis seul » contre ≥ 3 runs complets, médiane et étendue
+- [x] Une PR Jarvis seule : job backend sans les tests du noyau ni les contrats, et assemblage vérifié.
+- [x] Une PR noyau : réacteur complet, comme avant.
+- [x] Mesure (durée du job backend) : ≥ 3 runs « Jarvis seul » contre ≥ 3 runs complets, médiane et étendue
   publiées dans la PR. Pas de conclusion sur un seul échantillon. L'écart 510 s / 732 s des runs complets précédents
   est revérifié.
+
+## Mesure (job « Backend », secondes, runners GitHub)
+| Série | Runs | Médiane | Étendue |
+|---|---|---|---|
+| Avant F-288 (un module, suite complète) | 510, 514, 519, 557, 565, 583, 585, 591, 641, 650, 662, 714, 719, 726, 732, 758 | 616 | 510–758 |
+| Après SF-288-05, réacteur complet (PR noyau, `ci.yml`) | 818, 801, 605, 670 | ≈ 735 | 605–818 |
+| Après SF-288-06, **Jarvis seul** (PR jetable #1879, 3 tentatives) | 315, 321, 272 | **315** | 272–321 |
+
+- PR Jarvis seule : **−57 %** contre le réacteur complet actuel, −49 % contre l'avant-F-288.
+- L'écart 510 s / 732 s relevé précédemment est dans la dispersion normale (±20 %) : du bruit, pas une régression.
+- Contrepartie à surveiller : une PR du noyau semble plus lente qu'avant (+19 % de médiane, 4 runs seulement).
+  Jarvis démarre ses propres contextes Spring dans un fork séparé. À reconfirmer sur plus de runs avant d'agir.
 
 ## Plan de test
 - Validation locale du chemin « Jarvis seul » : `install -DskipTests -pl backend` puis `verify -pl backend-app`.
