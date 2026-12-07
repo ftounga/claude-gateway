@@ -92,6 +92,14 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      # SF-286-05 — la distribution Maven du wrapper (~/.m2/wrapper) n'est pas couverte par `cache: maven` : elle était
+      # retéléchargée à chaque run, et un raté réseau de Maven Central a suffi à mettre main au rouge (run 47719834001).
+      - name: Cache — distribution Maven du wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
+
       # F-287 — chaque exécution mesure ce que coûte la suite : contextes Spring démarrés, temps de démarrage,
       # mémoire maximale de chaque JVM de test. Bilan dans le résumé du run.
       - name: Mesure — échantillonneur mémoire
@@ -143,6 +151,12 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
           cache: maven
+
+      - name: Cache — distribution Maven du wrapper
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('**/.mvn/wrapper/maven-wrapper.properties') }}
 
       - name: Tests runner
         run: cd runner && ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1
