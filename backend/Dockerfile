@@ -140,12 +140,15 @@ WORKDIR /app
 COPY .mvn/ .mvn/
 COPY mvnw pom.xml ./
 COPY backend/pom.xml backend/
+COPY backend-jarvis/pom.xml backend-jarvis/
 COPY backend-app/pom.xml backend-app/
 # Les dépendances tierces sont celles du noyau ; l'assemblage n'en a pas d'autres (go-offline sur le réacteur
 # échouerait : le noyau n'est pas encore construit quand l'assemblage le réclame).
 RUN ./mvnw -pl backend dependency:go-offline -q
 
 COPY backend/src/ backend/src/
+# F-288 / SF-288-05 — Jarvis, module à part ; ses classes rejoignent BOOT-INF/classes/ dans backend-app.
+COPY backend-jarvis/src/ backend-jarvis/src/
 RUN ./mvnw clean package -DskipTests -q
 
 # ---- Run stage ----

@@ -293,15 +293,18 @@ Si une subfeature coche une préoccupation transversale dans sa mini-spec **sans
 **Profil `dev` (H2 en mémoire — pas besoin de Docker)**
 ```bash
 source .env.local
-cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+./mvnw -q package -DskipTests   # depuis la RACINE : noyau + Jarvis assemblés (F-288)
+java -jar backend-app/target/claude-gateway-backend-app-0.0.1-SNAPSHOT.jar --spring.profiles.active=dev
 ```
+- ⚠️ `cd backend && ./mvnw spring-boot:run` démarre le **noyau SANS Jarvis** (module `backend-jarvis/`, F-288 / SF-288-05)
 - Port : 8080 | Base : H2 en mémoire (données perdues à chaque redémarrage)
 - Console H2 : http://localhost:8080/h2-console
 
 **Profil `local` (PostgreSQL + services via docker compose)**
 ```bash
 source .env.local
-cd backend && ./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+./mvnw -q package -DskipTests
+java -jar backend-app/target/claude-gateway-backend-app-0.0.1-SNAPSHOT.jar --spring.profiles.active=local
 ```
 - Port : 8080 | Base : PostgreSQL (données persistantes)
 - Requiert : `docker compose up -d`
@@ -331,7 +334,9 @@ docker compose up -d
 ./mvnw clean package -DskipTests   # depuis la RACINE (réacteur F-288)
 ```
 - Jar déployé : `backend-app/target/claude-gateway-backend-app-0.0.1-SNAPSHOT.jar` (assemblage, même contenu qu'avant)
-- `backend/target/*.jar` = bibliothèque du noyau (+ `-exec.jar` exécutable du noyau seul)
+- `backend/target/*.jar` = bibliothèque du noyau (+ `-exec.jar` exécutable du noyau seul, sans Jarvis)
+- `backend-jarvis/target/*.jar` = Jarvis (décompressé dans le jar déployé par `backend-app`)
+- Tests d'un module : `./mvnw -q -pl backend-jarvis -am -Dtest=… -Dsurefire.failIfNoSpecifiedTests=false test`
 
 ### Builder le frontend
 ```bash

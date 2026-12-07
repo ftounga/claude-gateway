@@ -71,8 +71,9 @@ jobs:
           a() { echo "$fichiers" | grep -Eq "$1" && echo true || echo false; }
           {
             # Le runner touché fait jouer le backend : les tests de contrat runner ↔ gateway y vivent.
-            # F-288 : le réacteur Maven racine (pom.xml, mvnw, .mvn/) et l'assemblage backend-app/ sont du backend.
-            echo "backend=$(a '^(backend/|backend-app/|pom\.xml$|mvnw$|\.mvn/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
+            # F-288 : le réacteur Maven racine (pom.xml, mvnw, .mvn/), Jarvis (backend-jarvis/) et l'assemblage
+            # backend-app/ sont du backend.
+            echo "backend=$(a '^(backend/|backend-jarvis/|backend-app/|pom\.xml$|mvnw$|\.mvn/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
             echo "runner=$(a '^runner/')"
             echo "frontend=$(a '^frontend/')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -118,7 +119,7 @@ jobs:
 
       - name: Tests instables
         if: always()
-        run: ./scripts/tests-instables.sh backend backend/target/surefire-reports
+        run: ./scripts/tests-instables.sh backend backend/target/surefire-reports backend-jarvis/target/surefire-reports
 
       - name: Mesure — bilan
         if: always()
@@ -137,6 +138,7 @@ jobs:
           name: rapports-backend
           path: |
             backend/target/surefire-reports/
+            backend-jarvis/target/surefire-reports/
             contract-tests/target/surefire-reports/
           retention-days: 7
 
