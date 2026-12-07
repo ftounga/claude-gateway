@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       backend: ${{ steps.zones.outputs.backend }}
+      noyau: ${{ steps.zones.outputs.noyau }}
       runner: ${{ steps.zones.outputs.runner }}
       frontend: ${{ steps.zones.outputs.frontend }}
     steps:
@@ -53,7 +54,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           SHA: ${{ github.sha }}
         run: |
-          tout() { printf 'backend=true\nrunner=true\nfrontend=true\n' >> "$GITHUB_OUTPUT"; echo "$1 : tout est joué."; exit 0; }
+          tout() { printf 'backend=true\nnoyau=true\nrunner=true\nfrontend=true\n' >> "$GITHUB_OUTPUT"; echo "$1 : tout est joué."; exit 0; }
           case "$EVENT" in
             # Le checkout d'une PR est son commit de fusion : son premier parent est la base.
             pull_request) fichiers="$(git diff --name-only HEAD^1 HEAD)" || tout "Diff de la PR illisible" ;;
@@ -74,6 +75,11 @@ jobs:
             # F-288 : le réacteur Maven racine (pom.xml, mvnw, .mvn/), Jarvis (backend-jarvis/) et l'assemblage
             # backend-app/ sont du backend.
             echo "backend=$(a '^(backend/|backend-jarvis/|backend-app/|pom\.xml$|mvnw$|\.mvn/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
+            # F-288 / SF-288-06 — le NOYAU (et tout ce qui le construit ou le teste par contrat) : sa suite est jouée.
+            # Faux = seuls Jarvis (backend-jarvis/) et/ou l'assemblage (backend-app/) sont touchés : le noyau, qui ne
+            # voit pas Jarvis, n'a pas à être retesté — il est compilé et installé, puis seuls Jarvis et l'assemblage
+            # jouent leurs tests.
+            echo "noyau=$(a '^(backend/|pom\.xml$|mvnw$|\.mvn/|runner/|contract-tests/|scripts/contract-tests\.sh$)')"
             echo "runner=$(a '^runner/')"
             echo "frontend=$(a '^frontend/')"
           } | tee -a "$GITHUB_OUTPUT"
@@ -115,7 +121,22 @@ jobs:
         # F-286 / SF-286-04 — un test en échec est rejoué UNE fois : s'il passe, surefire le marque « flaky » et le
         # build reste vert, mais l'étape « Tests instables » ci-dessous le signale (résumé + annotation). Règle V11.
         # F-288 / SF-288-01 — lancé depuis la racine (réacteur : backend puis backend-app, jar assemblé vérifié).
-        run: ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
+        # F-288 / SF-288-06 — par module : noyau touché ⇒ tout le réacteur (tout dépend du noyau) ; sinon le noyau est
+        # compilé et installé SANS ses tests, puis Jarvis et l'assemblage jouent les leurs.
+        env:
+          NOYAU: ${{ needs.changes.outputs.noyau }}
+        run: |
+          set -o pipefail
+          {
+            if [ "$NOYAU" = "true" ]; then
+              echo "Noyau touché : réacteur complet (noyau, Jarvis, assemblage)."
+              ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1
+            else
+              echo "Seuls Jarvis et/ou l'assemblage sont touchés : noyau compilé et installé sans ses tests."
+              ./mvnw -B -ntp install -DskipTests -pl backend \
+                && ./mvnw -B -ntp verify -Dsurefire.rerunFailingTestsCount=1 -pl backend-jarvis,backend-app
+            fi
+          } 2>&1 | tee "$RUNNER_TEMP/backend-tests.log"
 
       - name: Tests instables
         if: always()
@@ -128,7 +149,9 @@ jobs:
       # F-81 / SF-81-01 — Tests de contrat runner ↔ gateway : deux projets Maven distincts qui ne se
       # voient pas ; le 2026-09-10, un champ renommé d'un seul côté a paralysé tout appairage pendant
       # deux jours. Le script impose l'ordre d'installation que le module ne peut pas imposer lui-même.
+      # F-288 / SF-288-06 : les contrats runner ↔ gateway vivent dans le noyau ; Jarvis seul n'y touche pas.
       - name: Tests de contrat (runner ↔ gateway)
+        if: needs.changes.outputs.noyau == 'true'
         run: ./scripts/contract-tests.sh -B -ntp
 
       - name: Rapports de tests
