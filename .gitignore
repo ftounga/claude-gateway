@@ -1,5 +1,6 @@
 backend/target/
 backend-app/target/
+backend-jarvis/target/
 runner/target/
 contract-tests/target/
 backend/.idea/

@@ -332,6 +332,19 @@
 				</configuration>
 			</plugin>
 			<plugin>
+				<!-- F-288 / SF-288-05 — la boîte à outils de test du noyau (StubAiAgentProvider, application-test.yml…)
+				     publiée en test-jar : les tests du module Jarvis s'en servent. Rien de cela n'est déployé. -->
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<executions>
+					<execution>
+						<goals>
+							<goal>test-jar</goal>
+						</goals>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
 				<configuration>

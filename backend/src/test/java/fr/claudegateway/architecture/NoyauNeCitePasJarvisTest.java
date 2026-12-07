@@ -13,10 +13,9 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
- * F-288 / SF-288-04 — <b>le noyau ne cite pas Jarvis</b>. Jarvis sera extrait dans son propre module Maven
- * ({@code backend-jarvis}, SF-288-05) : le noyau ne peut alors plus le voir, et toute citation empêcherait la
- * compilation. D'ici là, cette garde empêche qu'une nouvelle citation n'apparaisse (un autre chantier peut livrer en
- * parallèle). Le noyau parle à Jarvis par des interfaces qu'il possède ({@code AccountDataPurger},
+ * F-288 / SF-288-04 — <b>le noyau ne cite pas Jarvis</b>. Depuis SF-288-05, Jarvis vit dans son module Maven
+ * ({@code backend-jarvis}) : le noyau ne le voit plus, et toute citation empêche déjà la compilation. Cette garde dit
+ * POURQUOI, et arrête aussi le code Jarvis réapparu sous l'ancien chemin (branche parallèle). Le noyau parle à Jarvis par des interfaces qu'il possède ({@code AccountDataPurger},
  * {@code DictationClipUsage}, {@code NamedTurnRefusalException}…), Jarvis les implémente.
  *
  * <p>Aucune exception : la dernière, {@code atelier/AtelierChatService.java}, a disparu avec SF-288-03 (port
@@ -43,6 +42,21 @@ class NoyauNeCitePasJarvisTest {
                 .as("Ces fichiers du noyau citent fr.claudegateway.jarvis : passer par une interface du noyau que "
                         + "Jarvis implémente (cadrage F-288, docs/features/F-288/CADRAGE-F-288-backend-en-modules.md)")
                 .isEmpty();
+    }
+
+    /**
+     * SF-288-05 — Jarvis vit dans {@code backend-jarvis/}. Une branche ouverte avant le déplacement qui AJOUTE un fichier
+     * sous l'ancien chemin se fusionnerait sans conflit… dans le noyau. Cette garde l'arrête : le déplacer dans
+     * {@code backend-jarvis/src/…/jarvis/}.
+     */
+    @Test
+    void leNoyauNaPlusDeDossierJarvis() {
+        assertThat(Path.of("src/main/java/fr/claudegateway/jarvis"))
+                .as("code Jarvis sous l'ancien chemin : le déplacer dans backend-jarvis/src/main/java/fr/claudegateway/jarvis/")
+                .doesNotExist();
+        assertThat(Path.of("src/test/java/fr/claudegateway/jarvis"))
+                .as("tests Jarvis sous l'ancien chemin : les déplacer dans backend-jarvis/src/test/java/fr/claudegateway/jarvis/")
+                .doesNotExist();
     }
 
     @Test
