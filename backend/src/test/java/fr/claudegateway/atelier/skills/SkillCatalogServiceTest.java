@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -20,6 +24,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceExecutionTarget;
 import fr.claudegateway.atelier.WorkspaceService;
+import fr.claudegateway.atelier.promptsource.PromptSourceStore;
 import fr.claudegateway.runner.channel.RunnerCallResult;
 import fr.claudegateway.runner.channel.RunnerTarget;
 import fr.claudegateway.runner.exec.RunnerToolGateway;
@@ -110,6 +115,27 @@ class SkillCatalogServiceTest {
         assertThat(catalog.get(0).description()).endsWith("…");
         assertThat(catalog.get(0).launch().triggers())
                 .containsExactly("point hebdo", "suivi du jour", "prépare le comité");
+    }
+
+    @Test
+    void aSubjectSkillServedByThePromptCacheDeclaresItsBodyTriggers() {
+        // SF-275-04 (besoin a94a236f) : chemin réel du sujet data-platform — arborescence et contenu tirés du cache de
+        // consigne, « Déclenché par » écrit sous le titre (ligne 7).
+        Workspace ws = subject();
+        PromptSourceStore store = mock(PromptSourceStore.class);
+        when(store.isPrimed(userId, ws.getId())).thenReturn(true);
+        when(store.tree(userId, ws.getId()))
+                .thenReturn(List.of("STATE.md", ".claude/skills/tour-tickets.md"));
+        when(store.read(userId, ws.getId(), ".claude/skills/tour-tickets.md"))
+                .thenReturn(Optional.of(SkillTriggersTest.TOUR_TICKETS));
+        service.setPromptSourceStore(store);
+
+        var catalog = service.catalog(userId, ws);
+
+        assertThat(catalog).extracting(SkillEntry::name).containsExactly("tour-tickets");
+        assertThat(catalog.get(0).origin()).isEqualTo(SkillEntry.SUJET);
+        assertThat(catalog.get(0).launch().triggers())
+                .containsExactly("Tour des tickets", "Tour des tickets : relances", "Tour des tickets : backlog");
     }
 
     @Test
