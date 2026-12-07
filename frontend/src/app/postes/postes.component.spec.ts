@@ -445,6 +445,18 @@ describe('PostesComponent', () => {
     expect(grid!.querySelectorAll('.projet').length).toBe(2);
   });
 
+  // F-284 / SF-284-05 : les commandes du poste passent SOUS les projets, plus utiles au PO.
+  it('range les commandes du poste sous la grille des projets', () => {
+    setup();
+    const root = fixture.nativeElement as HTMLElement;
+    const grid = root.querySelector('.poste__grid');
+    const commands = root.querySelector('app-host-commands');
+    expect(grid).not.toBeNull();
+    expect(commands).not.toBeNull();
+    expect(grid!.compareDocumentPosition(commands!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(root.querySelector('.poste__head app-host-commands')).toBeNull();
+  });
+
   it('dit ce qui tourne', () => {
     setup();
     expect(component.activityLabel(poste)).toBe('1 projet actif');
