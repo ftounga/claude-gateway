@@ -16,7 +16,6 @@ import org.springframework.web.client.RestClientException;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-import fr.claudegateway.jarvis.stt.JarvisSttStreamProperties;
 import fr.claudegateway.speech.elevenlabs.ElevenLabsProperties;
 import fr.claudegateway.teams.meeting.stt.TranscriptionProviderException;
 import fr.claudegateway.teams.meeting.stt.TranscriptionProviderUnavailableException;

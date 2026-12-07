@@ -45,12 +45,11 @@ public class DictationController {
     /** F-244 / SF-244-01 (D3) — la marque d'une dictée de repli appelée depuis {@code /jarvis}. */
     static final String JARVIS = "JARVIS";
 
-    private fr.claudegateway.jarvis.JarvisUsageService jarvisUsage;
+    private DictationClipUsage jarvisUsage;
     private fr.claudegateway.auth.CurrentUser currentUser;
 
     @Autowired(required = false)
-    public void setJarvisUsage(fr.claudegateway.jarvis.JarvisUsageService jarvisUsage,
-            fr.claudegateway.auth.CurrentUser currentUser) {
+    public void setJarvisUsage(DictationClipUsage jarvisUsage, fr.claudegateway.auth.CurrentUser currentUser) {
         this.jarvisUsage = jarvisUsage;
         this.currentUser = currentUser;
     }

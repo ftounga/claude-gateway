@@ -163,61 +163,15 @@ public class AccountService {
         this.subjectRoutineRepository = repository;
     }
 
-    /** La voix de Jarvis choisie à l'audition (F-233 / SF-233-07) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.audition.JarvisVoiceChoiceRepository jarvisVoiceChoiceRepository;
+    /**
+     * F-288 / SF-288-02 — les purges nommées des modules extraits du noyau (Jarvis : voix, préférences, plafond,
+     * portrait, courrier, agendas, captures), appelées à la place exacte où elles l'étaient, dans le même ordre.
+     */
+    private java.util.List<AccountDataPurger> accountDataPurgers = java.util.List.of();
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisVoiceChoiceRepository(fr.claudegateway.jarvis.audition.JarvisVoiceChoiceRepository repository) {
-        this.jarvisVoiceChoiceRepository = repository;
-    }
-
-    /** Les captures d'énoncés de Jarvis (F-239 / SF-239-03) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.capture.JarvisCaptureService jarvisCaptureService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisCaptureService(fr.claudegateway.jarvis.capture.JarvisCaptureService service) {
-        this.jarvisCaptureService = service;
-    }
-
-    /** Les préférences de Jarvis (F-235 / SF-235-09) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.preferences.JarvisPreferenceRepository jarvisPreferenceRepository;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisPreferenceRepository(
-            fr.claudegateway.jarvis.preferences.JarvisPreferenceRepository repository) {
-        this.jarvisPreferenceRepository = repository;
-    }
-
-    /** Le plafond de Jarvis (F-244 / SF-244-03) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.budget.JarvisBudgetRepository jarvisBudgetRepository;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisBudgetRepository(fr.claudegateway.jarvis.budget.JarvisBudgetRepository repository) {
-        this.jarvisBudgetRepository = repository;
-    }
-
-    /** Le portrait de Jarvis et ses souvenirs (F-241 / SF-241-01) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.portrait.JarvisPortraitService jarvisPortraitService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisPortraitService(fr.claudegateway.jarvis.portrait.JarvisPortraitService service) {
-        this.jarvisPortraitService = service;
-    }
-
-    /** Les boîtes mail de Jarvis et ce qui en dépend (F-242) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.mail.JarvisMailAccountService jarvisMailAccountService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisMailAccountService(fr.claudegateway.jarvis.mail.JarvisMailAccountService service) {
-        this.jarvisMailAccountService = service;
-    }
-
-    /** Les agendas de Jarvis et leurs occurrences en cache (F-243) ; purge nommée à la suppression du compte. */
-    private fr.claudegateway.jarvis.calendar.JarvisCalendarFeedService jarvisCalendarFeedService;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisCalendarFeedService(fr.claudegateway.jarvis.calendar.JarvisCalendarFeedService service) {
-        this.jarvisCalendarFeedService = service;
+    public void setAccountDataPurgers(java.util.List<AccountDataPurger> purgers) {
+        this.accountDataPurgers = purgers == null ? java.util.List.of() : java.util.List.copyOf(purgers);
     }
 
     /** Les veilles Jarvis (F-230 / SF-230-01) ; purge nommée à la suppression du compte. */
@@ -551,33 +505,9 @@ public class AccountService {
         if (jarvisWatchRepository != null) {
             jarvisWatchRepository.purgeUser(userId);
         }
-        // La voix de Jarvis choisie à l'audition (F-233 / SF-233-07).
-        if (jarvisVoiceChoiceRepository != null) {
-            jarvisVoiceChoiceRepository.deleteByUser(userId);
-        }
-        // Les préférences de Jarvis (F-235 / SF-235-09).
-        if (jarvisPreferenceRepository != null) {
-            jarvisPreferenceRepository.deleteByUser(userId);
-        }
-        // Le plafond de Jarvis (F-244 / SF-244-03) : clé = user_id.
-        if (jarvisBudgetRepository != null && jarvisBudgetRepository.existsById(userId)) {
-            jarvisBudgetRepository.deleteById(userId);
-        }
-        // Le portrait de Jarvis, ses souvenirs et (SF-241-04) son journal des allusions (F-241) : physique.
-        if (jarvisPortraitService != null) {
-            jarvisPortraitService.purgeUser(userId);
-        }
-        // Les boîtes mail de Jarvis, leurs courriers en cache et leurs actions (F-242) : physique.
-        if (jarvisMailAccountService != null) {
-            jarvisMailAccountService.purgeUser(userId);
-        }
-        // Les agendas de Jarvis et leurs occurrences en cache (F-243) : physique.
-        if (jarvisCalendarFeedService != null) {
-            jarvisCalendarFeedService.purgeUser(userId);
-        }
-        // Les captures d'énoncés de Jarvis (F-239 / SF-239-03) : objets puis lignes.
-        if (jarvisCaptureService != null) {
-            jarvisCaptureService.purgeUser(userId);
+        // Jarvis (F-233, F-235, F-244, F-241, F-242, F-243, F-239) : ses propres purges, même ordre (F-288 / SF-288-02).
+        for (AccountDataPurger purger : accountDataPurgers) {
+            purger.purgeUser(userId);
         }
         // Le parcours des sujets (F-176) : mode, phase, plan, journal. Les lignes suivent aussi le
         // terminal (cascade) ; la purge nommée couvre le compte.

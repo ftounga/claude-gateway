@@ -1,5 +1,6 @@
 package fr.claudegateway.jarvis.stt;
 
+import fr.claudegateway.stt.stream.JarvisSttStreamProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;

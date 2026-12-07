@@ -9,7 +9,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.client.RestClient;
 
-import fr.claudegateway.jarvis.stt.JarvisSttStreamProperties;
 import fr.claudegateway.speech.elevenlabs.ElevenLabsProperties;
 import fr.claudegateway.teams.meeting.stt.TranscriptionProviderUnavailableException;
 

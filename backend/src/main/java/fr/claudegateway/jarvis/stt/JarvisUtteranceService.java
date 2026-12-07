@@ -1,5 +1,6 @@
 package fr.claudegateway.jarvis.stt;
 
+import fr.claudegateway.stt.utterance.JarvisUtteranceProperties;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;

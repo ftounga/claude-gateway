@@ -1,4 +1,4 @@
-package fr.claudegateway.jarvis.stt;
+package fr.claudegateway.stt.stream;
 
 import java.math.BigDecimal;
 import java.util.Locale;
