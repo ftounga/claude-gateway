@@ -34,6 +34,23 @@ public class RelaySecurityConfig {
                 .cors(cors -> cors.disable())
                 .sessionManagement(session -> session
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Les en-têtes de sécurité sont posés AVANT la chaîne, jamais après : ces routes répondent par un
+                // flux (StreamingResponseBody) écrit sur un fil asynchrone qui valide la réponse aussitôt. Écrits
+                // après la chaîne (par défaut), ils l'étaient sur le fil du conteneur EN MÊME TEMPS que le fil
+                // asynchrone validait la réponse : course sur les en-têtes Tomcat (NPE MimeHeaderField), relais
+                // perdu (« pair injoignable »). Reproduit 1 fois sur 6 000 appels concurrents, 0 après.
+                // Cache-Control reste celui du contrôleur (« no-store ») : écrit tôt, celui de Spring Security
+                // s'y ajouterait, alors qu'écrit tard il s'effaçait devant lui — en-têtes servis inchangés.
+                .headers(headers -> headers.cacheControl(cache -> cache.disable()).addObjectPostProcessor(
+                        new org.springframework.security.config.ObjectPostProcessor<
+                                org.springframework.security.web.header.HeaderWriterFilter>() {
+                            @Override
+                            public <O extends org.springframework.security.web.header.HeaderWriterFilter> O postProcess(
+                                    O filter) {
+                                filter.setShouldWriteHeadersEagerly(true);
+                                return filter;
+                            }
+                        }))
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll());
         return http.build();
     }
