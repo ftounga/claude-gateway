@@ -76,6 +76,9 @@ class AtelierChatServiceBudgetTest {
         }
     }
 
+    /** F-288 / SF-288-03 — Jarvis branché sur le terminal comme en production : par le port. */
+    final fr.claudegateway.jarvis.JarvisAtelierAdapter jarvisAdapter = new fr.claudegateway.jarvis.JarvisAtelierAdapter();
+
     @BeforeEach
     void setUp() {
         agentProvider = new StubAiAgentProvider();
@@ -110,6 +113,7 @@ class AtelierChatServiceBudgetTest {
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null,
                         maxTurnTokens, null, true));
+        service.setJarvisAtelierPort(jarvisAdapter);
     }
 
     /** Construit le service avec un budget de TEMPS donné (F-118 / SF-118-03). */
@@ -123,6 +127,7 @@ class AtelierChatServiceBudgetTest {
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null,
                         null, null, true, null, null, null, turnBudget));
+        service.setJarvisAtelierPort(jarvisAdapter);
     }
 
     private void hostedWithRemainingQuota(long remainingTokens) {
@@ -261,7 +266,7 @@ class AtelierChatServiceBudgetTest {
         org.mockito.Mockito.doThrow(new fr.claudegateway.jarvis.budget.JarvisBudgetException(
                 fr.claudegateway.jarvis.budget.JarvisBudgetException.CONFIRM, "Je la lance ?"))
                 .when(budget).gateDelegation(userId, true);
-        service.setJarvisBudget(budget);
+        jarvisAdapter.setJarvisBudget(budget);
         agentProvider.enqueueFinal("Fait.");
         service.markVoiceTurn(userId, workspaceId, null);
 
@@ -364,7 +369,7 @@ class AtelierChatServiceBudgetTest {
         serviceWithTurnCap(null);
         fr.claudegateway.jarvis.JarvisUsageService jarvisUsage =
                 org.mockito.Mockito.mock(fr.claudegateway.jarvis.JarvisUsageService.class);
-        service.setJarvisUsage(jarvisUsage);
+        jarvisAdapter.setJarvisUsage(jarvisUsage);
         agentProvider.enqueueToolCallCosting("read_file", 7, 3);
         agentProvider.enqueueFinal("Fait.");
         service.markVoiceTurn(userId, workspaceId, null);
@@ -384,7 +389,7 @@ class AtelierChatServiceBudgetTest {
         serviceWithTurnCap(null);
         fr.claudegateway.jarvis.JarvisUsageService jarvisUsage =
                 org.mockito.Mockito.mock(fr.claudegateway.jarvis.JarvisUsageService.class);
-        service.setJarvisUsage(jarvisUsage);
+        jarvisAdapter.setJarvisUsage(jarvisUsage);
         agentProvider.enqueueToolCallCosting("read_file", 7, 3);
         agentProvider.onTurn(() -> agentProvider.onTurn(() -> {
             throw new IllegalStateException("coupure simulée");
@@ -408,7 +413,7 @@ class AtelierChatServiceBudgetTest {
         serviceWithTurnCap(null);
         fr.claudegateway.jarvis.JarvisUsageService jarvisUsage =
                 org.mockito.Mockito.mock(fr.claudegateway.jarvis.JarvisUsageService.class);
-        service.setJarvisUsage(jarvisUsage);
+        jarvisAdapter.setJarvisUsage(jarvisUsage);
         agentProvider.enqueueToolCallCosting("read_file", 7, 3);
         agentProvider.onTurn(() -> agentProvider.onTurn(() -> {
             throw new IllegalStateException("coupure simulée");

@@ -340,23 +340,25 @@ class JarvisAtelierPayloadGoldenTest {
      */
     @SuppressWarnings("unchecked")
     static void wireJarvis(AtelierChatService service, JarvisMocks j) {
-        service.setJarvisDelegations(j.delegations);
-        service.setJarvisLinks(j.links);
-        service.setJarvisStateNote(j.stateNote);
-        service.setStateExtract(j.stateExtract);
-        service.setJarvisNotices(j.notices);
-        service.setJarvisUsage(j.usage);
-        service.setJarvisBudget(j.budget);
+        JarvisAtelierAdapter adapter = new JarvisAtelierAdapter();
+        adapter.setJarvisDelegations(j.delegations);
+        adapter.setJarvisLinks(j.links);
+        adapter.setJarvisStateNote(j.stateNote);
+        adapter.setStateExtract(j.stateExtract);
+        adapter.setJarvisNotices(j.notices);
+        adapter.setJarvisUsage(j.usage);
+        adapter.setJarvisBudget(j.budget);
         org.springframework.beans.factory.ObjectProvider<JarvisFastContextBuilder> provider =
                 mock(org.springframework.beans.factory.ObjectProvider.class);
         lenient().when(provider.getIfAvailable()).thenReturn(j.context);
-        service.setJarvisContext(provider);
-        service.setJarvisPortraits(j.portraits);
-        service.setJarvisPersonality(j.preferences, j.sobriety);
-        service.setJarvisMailActions(j.mailActions);
-        service.setJarvisCalendarActions(j.calendarActions);
-        service.setJarvisMailTools(j.mailTools);
-        service.setJarvisCalendarTools(j.calendarTools);
+        adapter.setJarvisContext(provider);
+        adapter.setJarvisPortraits(j.portraits);
+        adapter.setJarvisPersonality(j.preferences, j.sobriety);
+        adapter.setJarvisMailActions(j.mailActions);
+        adapter.setJarvisCalendarActions(j.calendarActions);
+        adapter.setJarvisMailTools(j.mailTools);
+        adapter.setJarvisCalendarTools(j.calendarTools);
+        service.setJarvisAtelierPort(adapter);
     }
 
     /** Le fournisseur factice qui garde CHAQUE requête, et peut échouer au n-ième appel (tour coupé). */

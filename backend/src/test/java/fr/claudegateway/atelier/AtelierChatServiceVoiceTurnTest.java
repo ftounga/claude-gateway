@@ -49,6 +49,9 @@ class AtelierChatServiceVoiceTurnTest {
     final UUID userId = UUID.randomUUID();
     final UUID workspaceId = UUID.randomUUID();
 
+    /** F-288 / SF-288-03 — Jarvis branché sur le terminal comme en production : par le port. */
+    final fr.claudegateway.jarvis.JarvisAtelierAdapter jarvisAdapter = new fr.claudegateway.jarvis.JarvisAtelierAdapter();
+
     @BeforeEach
     void setUp() {
         agentProvider = new StubAiAgentProvider();
@@ -60,6 +63,7 @@ class AtelierChatServiceVoiceTurnTest {
                 fr.claudegateway.runner.relay.RunnerRelayBroadcaster.disabled(),
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
+        service.setJarvisAtelierPort(jarvisAdapter);
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         when(quotaService.currentUsage(userId)).thenReturn(
                 new fr.claudegateway.quota.UsageSnapshot(0L, 12_000_000L, 12_000_000L, null, null));
@@ -102,7 +106,7 @@ class AtelierChatServiceVoiceTurnTest {
     @Test
     void F239_SF_239_12_unTourNeALaVoixCompteDansLeCompteurDeJarvisUnTourTapeNon() {
         fr.claudegateway.jarvis.JarvisUsageService usage = Mockito.mock(fr.claudegateway.jarvis.JarvisUsageService.class);
-        service.setJarvisUsage(usage);
+        jarvisAdapter.setJarvisUsage(usage);
         service.chat(userId, workspaceId, "bonjour");
         Mockito.verifyNoInteractions(usage);
 
@@ -162,7 +166,7 @@ class AtelierChatServiceVoiceTurnTest {
         fr.claudegateway.jarvis.preferences.JarvisPreferenceService prefs =
                 Mockito.mock(fr.claudegateway.jarvis.preferences.JarvisPreferenceService.class);
         when(prefs.humour(userId)).thenReturn(fr.claudegateway.jarvis.preferences.JarvisHumour.LIGHT);
-        service.setJarvisPersonality(prefs,
+        jarvisAdapter.setJarvisPersonality(prefs,
                 new fr.claudegateway.jarvis.preferences.JarvisSobriety(java.time.Clock.systemUTC()));
         service.markVoiceTurn(userId, workspaceId, null);
         agentProvider.enqueueFinal("🎙 Je regarde l'incident, Monsieur.");
@@ -251,7 +255,7 @@ class AtelierChatServiceVoiceTurnTest {
     void SF_235_04_uneDelegationJointSaDemandeReformuleeAuMessageEtMarqueLeTour() {
         fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry registry =
                 new fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry(java.time.Clock.systemUTC(), null);
-        service.setJarvisDelegations(registry);
+        jarvisAdapter.setJarvisDelegations(registry);
         agentProvider.enqueueFinal("ok");
         service.chat(userId, workspaceId, "bonjour");
         String typedSystem = agentProvider.lastRequest.system();
@@ -277,10 +281,10 @@ class AtelierChatServiceVoiceTurnTest {
     void SF_245_03_leTourDelegueTermineSaLigneLienSurSaReponse() {
         fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry registry =
                 new fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry(java.time.Clock.systemUTC(), null);
-        service.setJarvisDelegations(registry);
+        jarvisAdapter.setJarvisDelegations(registry);
         fr.claudegateway.jarvis.thread.JarvisLinkService links =
                 Mockito.mock(fr.claudegateway.jarvis.thread.JarvisLinkService.class);
-        service.setJarvisLinks(links);
+        jarvisAdapter.setJarvisLinks(links);
         UUID link = UUID.randomUUID();
         registry.offer(userId, workspaceId, null, UUID.randomUUID(), "Relancer le déploiement", "déploiement", link);
         service.markVoiceTurn(userId, workspaceId, null);
@@ -301,10 +305,10 @@ class AtelierChatServiceVoiceTurnTest {
     void F_272_05_laFinDuTourDelegueDevientUneAnnonceAvecSaLigneDite() {
         fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry registry =
                 new fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry(java.time.Clock.systemUTC(), null);
-        service.setJarvisDelegations(registry);
+        jarvisAdapter.setJarvisDelegations(registry);
         fr.claudegateway.jarvis.notices.JarvisNoticeService notices =
                 Mockito.mock(fr.claudegateway.jarvis.notices.JarvisNoticeService.class);
-        service.setJarvisNotices(notices);
+        jarvisAdapter.setJarvisNotices(notices);
         UUID delegation = UUID.randomUUID();
         registry.offer(userId, workspaceId, null, delegation, "Regarder les tickets LDIC", "tickets LDIC", null);
         service.markVoiceTurn(userId, workspaceId, null);
@@ -322,8 +326,8 @@ class AtelierChatServiceVoiceTurnTest {
     void F_272_05_unTourSansDelegationNAnnonceRien() {
         fr.claudegateway.jarvis.notices.JarvisNoticeService notices =
                 Mockito.mock(fr.claudegateway.jarvis.notices.JarvisNoticeService.class);
-        service.setJarvisNotices(notices);
-        service.setJarvisDelegations(
+        jarvisAdapter.setJarvisNotices(notices);
+        jarvisAdapter.setJarvisDelegations(
                 new fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry(java.time.Clock.systemUTC(), null));
         service.markVoiceTurn(userId, workspaceId, null);
         agentProvider.enqueueFinal("🎙 ok");
@@ -337,8 +341,8 @@ class AtelierChatServiceVoiceTurnTest {
     void SF_245_03_unTourSansDelegationNeTermineAucuneLigneLien() {
         fr.claudegateway.jarvis.thread.JarvisLinkService links =
                 Mockito.mock(fr.claudegateway.jarvis.thread.JarvisLinkService.class);
-        service.setJarvisLinks(links);
-        service.setJarvisDelegations(
+        jarvisAdapter.setJarvisLinks(links);
+        jarvisAdapter.setJarvisDelegations(
                 new fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry(java.time.Clock.systemUTC(), null));
         service.markVoiceTurn(userId, workspaceId, null);
         agentProvider.enqueueFinal("🎙 ok");
