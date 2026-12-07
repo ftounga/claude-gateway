@@ -1,5 +1,6 @@
 package fr.claudegateway.jarvis.stt;
 
+import fr.claudegateway.stt.utterance.JarvisUtteranceProperties;
 import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Duration;

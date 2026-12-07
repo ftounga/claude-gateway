@@ -97,6 +97,11 @@ DÉCISION : [PASS → transmis au review-agent | FAIL → retour au dev]
 > en local **tests ciblés seulement** (code touché + voisins directs), **suite complète = la CI de la PR**
 > (check « CI ok », jamais sur le poste), merge seulement au vert, commandes lourdes restantes via
 > `scripts/build-slot.sh`, toujours au premier plan.
+>
+> **`main` rouge = priorité absolue (V10/V11, décision PO du 2026-12-06)** : après chaque merge, attendre la CI
+> du push sur `main` (`gh run list --branch main --workflow CI --limit 1` puis `gh run watch <id> --exit-status`) ;
+> rouge → PR de correctif IMMÉDIATE (cause prouvée, aucun test affaibli), avant toute autre tâche ; jamais de
+> nouvelle subfeature sur un `main` rouge ; un test signalé « instable » dans le résumé de CI se corrige pareil.
 
 1. **Lire la mini-spec avant de lire le code** — pour comprendre l'intention avant de juger l'implémentation
 2. **Mapper chaque critère d'acceptation** avec le code ou le test qui le couvre

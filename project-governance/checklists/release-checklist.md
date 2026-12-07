@@ -63,7 +63,9 @@ Tous les items doivent être verts.
 
 ## Post-merge
 
-- [ ] Vérifier que la CI post-merge est verte sur `main` (`gh run list --branch main --workflow CI --limit 1`)
+- [ ] **Attendre** la CI du push sur `main` (`gh run list --branch main --workflow CI --limit 1` puis
+      `gh run watch <id> --exit-status`) : verte ET sans annotation « Test instable » (**BLOQUANT**, V10/V11).
+      Rouge ou instable → PR de correctif IMMÉDIATE avant toute autre tâche ; aucune subfeature suivante sur un `main` rouge.
 - [ ] Identifier si la subfeature suivante est débloquée
 - [ ] Mettre à jour le statut de la feature parente si toutes ses subfeatures sont Done
 - [ ] Communiquer le merge aux parties prenantes si la feature parente est complète

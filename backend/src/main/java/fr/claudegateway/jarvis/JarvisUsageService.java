@@ -28,7 +28,7 @@ import fr.claudegateway.quota.UsageTurn;
  * (même arbitrage que {@code UsageLedgerService}).</p>
  */
 @Service
-public class JarvisUsageService {
+public class JarvisUsageService implements fr.claudegateway.dictation.DictationClipUsage {
 
     private static final Logger log = LoggerFactory.getLogger(JarvisUsageService.class);
 
@@ -118,6 +118,7 @@ public class JarvisUsageService {
      * taille (WAV PCM 16 kHz, sinon ≈ 32 kb/s), bornée à 1-120 s comme la retranscription, puis comptée au tarif de la
      * dictée. Best-effort : jamais au point de casser la dictée.
      */
+    @Override
     public void addDictationClip(UUID userId, int bytes, String contentType) {
         try {
             long seconds = dictationSeconds(bytes, contentType);

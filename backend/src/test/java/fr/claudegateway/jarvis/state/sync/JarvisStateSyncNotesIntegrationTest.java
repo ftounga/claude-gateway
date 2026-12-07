@@ -67,7 +67,7 @@ import fr.claudegateway.user.UserRole;
  * fichiers, ni secret, ni couvertes), la garde de citation reste obligatoire, date d'origine, jamais d'écrasement par
  * plus ancien, idempotence par empreinte, enveloppe ponctuelle hors plafond mensuel, cession aux tours, isolation, API.
  */
-@SpringBootTest(properties = "app.jobs.enabled=false")
+@SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class JarvisStateSyncNotesIntegrationTest {
