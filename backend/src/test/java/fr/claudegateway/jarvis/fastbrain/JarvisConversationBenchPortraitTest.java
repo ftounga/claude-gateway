@@ -2,16 +2,13 @@ package fr.claudegateway.jarvis.fastbrain;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.withSettings;
 
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
-import org.mockito.Answers;
 
-import fr.claudegateway.atelier.AtelierChatService;
 import fr.claudegateway.jarvis.oralbench.JarvisOralBench;
 import fr.claudegateway.jarvis.portrait.JarvisPortraitNote;
 import fr.claudegateway.jarvis.portrait.JarvisPortraitService;
@@ -88,7 +85,7 @@ class JarvisConversationBenchPortraitTest {
 
     @Test
     void anOpusJarvisTurnGetsThePortraitOrThePresentationNoteInItsMessage() {
-        AtelierChatService chat = mock(AtelierChatService.class, withSettings().defaultAnswer(Answers.CALLS_REAL_METHODS));
+        fr.claudegateway.jarvis.JarvisAtelierAdapter chat = new fr.claudegateway.jarvis.JarvisAtelierAdapter();
         JarvisPortraitService portraits = mock(JarvisPortraitService.class);
         java.util.UUID alice = java.util.UUID.randomUUID();
         JarvisPortraitService.Snapshot p = JarvisPortraitNote.fixture(Map.of("GOUTS", "Le jazz"), List.of(),
@@ -103,14 +100,8 @@ class JarvisConversationBenchPortraitTest {
         assertThat(invoke(chat, alice, "parole", false)).isEqualTo("parole");
     }
 
-    private static String invoke(AtelierChatService chat, java.util.UUID user, String consigne, boolean presentation) {
-        try {
-            java.lang.reflect.Method m = AtelierChatService.class.getDeclaredMethod("withPortrait", java.util.UUID.class,
-                    String.class, boolean.class);
-            m.setAccessible(true);
-            return (String) m.invoke(chat, user, consigne, presentation);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
+    private static String invoke(fr.claudegateway.jarvis.JarvisAtelierAdapter chat, java.util.UUID user,
+            String consigne, boolean presentation) {
+        return chat.withPortrait(user, consigne, presentation);
     }
 }

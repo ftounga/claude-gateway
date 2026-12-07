@@ -51,6 +51,9 @@ class AtelierChatServiceJarvisThreadPromptTest {
     private final UUID userId = UUID.randomUUID();
     private final UUID workspaceId = UUID.randomUUID();
 
+    /** F-288 / SF-288-03 — Jarvis branché sur le terminal comme en production : par le port. */
+    final fr.claudegateway.jarvis.JarvisAtelierAdapter jarvisAdapter = new fr.claudegateway.jarvis.JarvisAtelierAdapter();
+
     @BeforeEach
     void setUp() {
         agentProvider = new StubAiAgentProvider();
@@ -62,6 +65,7 @@ class AtelierChatServiceJarvisThreadPromptTest {
                 fr.claudegateway.runner.relay.RunnerRelayBroadcaster.disabled(),
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
+        service.setJarvisAtelierPort(jarvisAdapter);
 
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         lenient().when(quotaService.currentUsage(userId)).thenReturn(
@@ -117,7 +121,7 @@ class AtelierChatServiceJarvisThreadPromptTest {
                 provider = org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(builder);
         String systemBefore = service.buildSystemPrompt(userId, thread, AgentTurnMode.ACT);
-        service.setJarvisContext(provider);
+        jarvisAdapter.setJarvisContext(provider);
 
         String note = service.withJarvisUniverse(userId, thread, "Bonjour");
         assertThat(note).startsWith(AtelierChatService.JARVIS_UNIVERSE_HEADER).contains("Sujet Helios")

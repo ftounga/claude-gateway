@@ -1846,90 +1846,30 @@ public class AtelierChatService implements RelayInterruptTarget {
     private fr.claudegateway.runner.host.RunnerHostService runnerHostsForDoor;
 
     /** Branche la porte d'entrée du runner (F-161 / SF-161-01). */
-    /** F-235 / SF-235-04 (D10) — les délégations du cerveau rapide : la demande reformulée qui attend un fil. */
-    private fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry jarvisDelegations;
+    /**
+     * F-288 / SF-288-03 — Jarvis, vu du terminal : budget, délégations, ligne-lien, notes du message, courrier, agenda,
+     * compteur, extraction d'état. Facultatif : {@code null} (noyau seul, formes historiques) ⇒ aucun comportement de
+     * Jarvis. Le module Jarvis l'implémente ({@code JarvisAtelierAdapter}).
+     */
+    private JarvisAtelierPort jarvis;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisDelegations(fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry jarvisDelegations) {
-        this.jarvisDelegations = jarvisDelegations;
-    }
-
-    /** F-245 / SF-245-03 — la ligne-lien du fil Jarvis, terminée à la fin d'un tour délégué. Facultative. */
-    private fr.claudegateway.jarvis.thread.JarvisLinkService jarvisLinks;
-
-    /** F-247 / SF-247-11 — l'état connu joint au message d'un tour Jarvis, poste éteint (facultatif). */
-    private fr.claudegateway.jarvis.state.JarvisStateNote jarvisStateNote;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisStateNote(fr.claudegateway.jarvis.state.JarvisStateNote jarvisStateNote) {
-        this.jarvisStateNote = jarvisStateNote;
-    }
-
-    /** F-247 / SF-247-04 — la remise d'un tour à l'extraction d'état (facultative). */
-    private fr.claudegateway.jarvis.state.extract.StateExtractEnqueuer stateExtract;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setStateExtract(fr.claudegateway.jarvis.state.extract.StateExtractEnqueuer stateExtract) {
-        this.stateExtract = stateExtract;
-    }
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisLinks(fr.claudegateway.jarvis.thread.JarvisLinkService jarvisLinks) {
-        this.jarvisLinks = jarvisLinks;
-    }
-
-    /** F-272 / SF-272-05 — l'annonce de la réponse d'une délégation, dite à la reprise si l'écran ne l'a pas dite. */
-    private fr.claudegateway.jarvis.notices.JarvisNoticeService jarvisNotices;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisNotices(fr.claudegateway.jarvis.notices.JarvisNoticeService jarvisNotices) {
-        this.jarvisNotices = jarvisNotices;
+    public void setJarvisAtelierPort(JarvisAtelierPort jarvis) {
+        this.jarvis = jarvis;
     }
 
     /** F-272 / SF-272-05 — la fin d'un tour délégué par Jarvis devient une annonce (best-effort, jamais bloquant). */
     private void announceDelegation(UUID userId, UUID delegationId, Workspace workspace, String label,
             AtelierMessage reply, boolean failed) {
-        if (jarvisNotices == null || delegationId == null) {
+        if (jarvis == null || delegationId == null) {
             return;
         }
-        try {
-            jarvisNotices.delegationDone(userId, delegationId, workspace.isJarvisThread() ? null : workspace.getId(),
-                    label, workspace.isJarvisThread() ? null : workspace.getName(),
-                    reply == null ? null : fr.claudegateway.jarvis.JarvisReplies.oralLine(reply.getContent()), failed);
-        } catch (RuntimeException e) {
-            log.debug("Annonce de délégation non posée ({})", e.getClass().getSimpleName());
-        }
-    }
-
-    /** F-239 / SF-239-12 — le compteur de Jarvis : le coût des tours nés de Jarvis. Facultatif. */
-    private fr.claudegateway.jarvis.JarvisUsageService jarvisUsage;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisUsage(fr.claudegateway.jarvis.JarvisUsageService jarvisUsage) {
-        this.jarvisUsage = jarvisUsage;
-    }
-
-    /** F-244 / SF-244-03 — le plafond de Jarvis : la porte d'une délégation. Facultatif. */
-    private fr.claudegateway.jarvis.budget.JarvisBudgetService jarvisBudget;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisBudget(fr.claudegateway.jarvis.budget.JarvisBudgetService jarvisBudget) {
-        this.jarvisBudget = jarvisBudget;
+        jarvis.announceDelegation(userId, delegationId, workspace, label, reply, failed);
     }
 
     /** F-244 / SF-244-01 — l'étiquette d'un tour Opus né de Jarvis au journal du coût. */
     static final fr.claudegateway.quota.UsageTag JARVIS_OPUS =
             fr.claudegateway.quota.UsageTag.jarvis(fr.claudegateway.quota.UsageTurn.JarvisPart.OPUS);
-
-    /** F-245 / SF-245-02 (D7) — l'univers de Jarvis, lu à la demande (aucune dépendance de construction). */
-    private org.springframework.beans.factory.ObjectProvider<fr.claudegateway.jarvis.fastbrain.JarvisFastContextBuilder>
-            jarvisContext;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisContext(org.springframework.beans.factory.ObjectProvider<
-            fr.claudegateway.jarvis.fastbrain.JarvisFastContextBuilder> jarvisContext) {
-        this.jarvisContext = jarvisContext;
-    }
 
     /** F-245 / SF-245-02 (D7) — l'en-tête de la note d'univers du fil Jarvis (texte fixe). */
     static final String JARVIS_UNIVERSE_HEADER = "[Fil Jarvis — ce fil est commun à tous les sujets. Pour agir dans "
@@ -1944,12 +1884,11 @@ public class AtelierChatService implements RelayInterruptTarget {
      * univers illisible : {@code consigne} inchangée à l'octet près. Best-effort, sous le {@code user_id} du tour.
      */
     String withJarvisUniverse(UUID userId, Workspace workspace, String consigne) {
-        if (workspace == null || !workspace.isJarvisThread() || jarvisContext == null) {
+        if (workspace == null || !workspace.isJarvisThread() || jarvis == null) {
             return consigne;
         }
         try {
-            fr.claudegateway.jarvis.fastbrain.JarvisFastContextBuilder builder = jarvisContext.getIfAvailable();
-            String universe = builder == null ? "" : builder.reference(userId);
+            String universe = jarvis.universe(userId);
             if (universe == null || universe.isBlank()) {
                 return consigne;
             }
@@ -2012,41 +1951,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
     }
 
-    /** F-241 / SF-241-03 — le portrait de Jarvis (lu, jamais écrit par Opus). */
-    private fr.claudegateway.jarvis.portrait.JarvisPortraitService jarvisPortraits;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisPortraits(fr.claudegateway.jarvis.portrait.JarvisPortraitService jarvisPortraits) {
-        this.jarvisPortraits = jarvisPortraits;
-    }
-
-    /** F-241 / SF-241-03 (D6, D17) — le message d'un tour vocal reçoit le portrait, ou la note de présentation. */
-    String withPortrait(UUID userId, String consigne, boolean presentation) {
-        if (presentation) {
-            return consigne + "\n\n" + fr.claudegateway.jarvis.portrait.JarvisPortraitNote.PRESENTATION_NOTE;
-        }
-        if (jarvisPortraits == null) {
-            return consigne;
-        }
-        try {
-            return jarvisPortraits.snapshot(userId)
-                    .map(s -> fr.claudegateway.jarvis.portrait.JarvisPortraitNote.appendForOpus(consigne, s))
-                    .orElse(consigne);
-        } catch (RuntimeException e) {
-            log.debug("Portrait non joint (best-effort) : {}", e.getClass().getSimpleName());
-            return consigne;
-        }
-    }
-
-    /** F-235 / SF-235-09 (D18) — la personnalité de Jarvis (réglage d'humour) et le ton sobre forcé. */
-    private fr.claudegateway.jarvis.preferences.JarvisPreferenceService jarvisPreferences;
-    private fr.claudegateway.jarvis.preferences.JarvisSobriety jarvisSobriety;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisPersonality(fr.claudegateway.jarvis.preferences.JarvisPreferenceService jarvisPreferences,
-            fr.claudegateway.jarvis.preferences.JarvisSobriety jarvisSobriety) {
-        this.jarvisPreferences = jarvisPreferences;
-        this.jarvisSobriety = jarvisSobriety;
+    /** F-245 / SF-245-03 (D6) — une ligne-lien du fil Jarvis rejouée en texte court ; sans Jarvis, telle quelle. */
+    private String replayLink(String content) {
+        return jarvis == null ? content : jarvis.replayLink(content);
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -2060,39 +1967,6 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setClientMailTool(fr.claudegateway.mail.ClientMailTool clientMailTool) {
         this.clientMailTool = clientMailTool;
-    }
-
-    /** F-242 / SF-242-06 — le « oui » vérifié des actions de courrier (fil Jarvis). Facultatif. */
-    private fr.claudegateway.jarvis.mail.JarvisMailActionService jarvisMailActions;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisMailActions(fr.claudegateway.jarvis.mail.JarvisMailActionService jarvisMailActions) {
-        this.jarvisMailActions = jarvisMailActions;
-    }
-
-    /** F-243 / SF-243-03 — l'outil d'agenda d'Opus ({@code agenda_poser}), offert dans le seul fil Jarvis. Facultatif. */
-    private fr.claudegateway.jarvis.calendar.JarvisCalendarToolCatalog jarvisCalendarTools;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisCalendarTools(fr.claudegateway.jarvis.calendar.JarvisCalendarToolCatalog jarvisCalendarTools) {
-        this.jarvisCalendarTools = jarvisCalendarTools;
-    }
-
-    /** F-243 / SF-243-03 — le « oui » vérifié côté serveur des poses d'agenda. Facultatif. */
-    private fr.claudegateway.jarvis.calendar.JarvisCalendarActionService jarvisCalendarActions;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisCalendarActions(
-            fr.claudegateway.jarvis.calendar.JarvisCalendarActionService jarvisCalendarActions) {
-        this.jarvisCalendarActions = jarvisCalendarActions;
-    }
-
-    /** F-242 / SF-242-05 — les outils de courrier d'Opus, offerts dans le seul fil Jarvis. Facultatif. */
-    private fr.claudegateway.jarvis.mail.JarvisMailToolCatalog jarvisMailTools;
-
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    public void setJarvisMailTools(fr.claudegateway.jarvis.mail.JarvisMailToolCatalog jarvisMailTools) {
-        this.jarvisMailTools = jarvisMailTools;
     }
 
     /**
@@ -3633,8 +3507,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (jarvisOrigin) {
             // F-244 / SF-244-03 (D6) — la porte du budget de Jarvis, AVANT tout appel : plafond dur ⇒ refus ; plafond
             // atteint ⇒ refus sauf « oui » récent. Jamais pendant le tour : un tour parti n'est jamais coupé.
-            if (jarvisBudget != null) {
-                jarvisBudget.gateDelegation(userId, hosted);
+            if (jarvis != null) {
+                jarvis.gateDelegation(userId, hosted);
             }
             turnBudget = AtelierTurnBudget.byok(maxTurnTokens);
         } else if (hosted) {
@@ -3812,24 +3686,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (viaJarvis) {
             // F-235 / SF-235-09 (D18) : la personnalité (variante figée selon le réglage d'humour) et, sur alerte,
             // incident ou erreur, la note « ton sobre » — toujours DANS LE MESSAGE, consigne système intouchée.
-            if (jarvisPreferences != null) {
-                boolean sober = jarvisSobriety != null && jarvisSobriety.sober(userId, userText);
-                consigne = fr.claudegateway.jarvis.JarvisOralNote.appendTo(consigne,
-                        jarvisPreferences.humour(userId), sober);
-            } else {
-                consigne = fr.claudegateway.jarvis.JarvisOralNote.appendTo(consigne);
-            }
-            // F-233 / SF-233-09 (D10) — la réponse orale précédente a été coupée : seule la part entendue est
-            // signalée, DANS LE MESSAGE (préfixe intact). Le texte écrit du tour précédent reste intact dans le fil.
-            consigne = fr.claudegateway.jarvis.JarvisOralNote.appendCut(consigne, voiceMark.heardBeforeCut());
-            // F-241 / SF-241-03 (D6, D17) — le portrait, ENTIER, joint au message APRÈS la consigne orale (bloc à part,
-            // propre au compte ; bornes figées `RULES`) ; en présentation, la note figée et aucun portrait. La consigne
-            // système du terminal reste identique à l'octet près.
-            consigne = withPortrait(userId, consigne, voiceMark.presentation());
-            // F-247 / SF-247-11 — poste du sujet hors ligne : l'état connu (bloc préparé, daté par la passerelle) est
-            // joint AU MESSAGE ; poste connecté ou présentation : consigne inchangée à l'octet près.
-            if (jarvisStateNote != null) {
-                consigne = jarvisStateNote.appendTo(userId, workspace, consigne, voiceMark.presentation());
+            // F-233 / SF-233-09 (D10) — la part entendue avant coupure ; F-241 / SF-241-03 (D6, D17) — le portrait,
+            // APRÈS la consigne orale ; F-247 / SF-247-11 — l'état connu du poste hors ligne. Tout DANS LE MESSAGE :
+            // la consigne système du terminal reste identique à l'octet près (F-288 / SF-288-03 : via le port).
+            if (jarvis != null) {
+                consigne = jarvis.withVoiceTurnNotes(userId, workspace, consigne, userText,
+                        voiceMark.heardBeforeCut(), voiceMark.presentation());
             }
         }
         // F-235 / SF-235-04 (D10) — une délégation du cerveau rapide : sa demande reformulée attend ce fil ; elle est
@@ -3840,21 +3702,21 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-272 / SF-272-01 — la délégation prise par ce tour : close à sa fin (réponse, échec), sur tous les pods.
         UUID jarvisDelegationId = null;
         String jarvisDelegationLabel = null;
-        if (viaJarvis && jarvisDelegations != null) {
-            fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry.Reformulation reformulation =
-                    jarvisDelegations.take(userId, workspaceId, workspace.getTurnChantier());
+        if (viaJarvis && jarvis != null) {
+            JarvisAtelierPort.Delegation reformulation =
+                    jarvis.takeReformulation(userId, workspaceId, workspace.getTurnChantier());
             if (reformulation != null) {
                 delegated = true;
                 jarvisLinkId = reformulation.linkId();
                 jarvisDelegationId = reformulation.delegationId();
                 jarvisDelegationLabel = reformulation.label();
                 consigne = consigne + "\n[Jarvis — demande reformulée : « "
-                        + reformulation.demande().replace('«', '"').replace('»', '"') + " »]";
+                        + reformulation.request().replace('«', '"').replace('»', '"') + " »]";
             } else {
                 // F-270 / SF-270-01 — un tour direct né à la voix, annoncé par l'écran : il devient un travail vivant
                 // partagé entre les pods (aucun texte ajouté au message : consigne inchangée à l'octet près).
-                fr.claudegateway.jarvis.fastbrain.JarvisDelegationRegistry.Reformulation direct =
-                        jarvisDelegations.takeDirect(userId, workspaceId, workspace.getTurnChantier());
+                JarvisAtelierPort.Delegation direct =
+                        jarvis.takeDirect(userId, workspaceId, workspace.getTurnChantier());
                 if (direct != null) {
                     jarvisDelegationId = direct.delegationId();
                     jarvisDelegationLabel = direct.label();
@@ -3873,8 +3735,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         consigne = withJarvisUniverse(userId, workspace, consigne);
         // F-242 / SF-242-05 (D17) — la note du courrier, figée, jointe AU MESSAGE du fil Jarvis quand une boîte est
         // reliée (JarvisOralNote n'est pas modifiée). Ailleurs : consigne inchangée à l'octet près.
-        if (jarvisMailTools != null) {
-            consigne = jarvisMailTools.withNote(userId, workspace, consigne);
+        if (jarvis != null) {
+            consigne = jarvis.withMailNote(userId, workspace, consigne);
         }
         // F-276 / SF-276-02 : ici commence ce que CE tour ajoute à la conversation — son ruban envoyé.
         final int ribbonStart = messages.size();
@@ -3896,8 +3758,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // courrier en attente ; la note fixe jointe AU MESSAGE dit à Opus ce qui s'est passé. Ailleurs : rien.
         // F-232 / SF-232-06 (D8) — téléphone du compagnon VERROUILLÉ : le « oui » n'exécute rien (règle de la passerelle).
         boolean phoneLocked = phoneLocked(userId, workspaceId, chantier);
-        if (workspace.isJarvisThread() && jarvisMailActions != null) {
-            String mailNote = jarvisMailActions.onUserMessage(userId, workspaceId, savedUserMessage.getId(), userText,
+        if (workspace.isJarvisThread() && jarvis != null) {
+            String mailNote = jarvis.onUserMessageMail(userId, workspaceId, savedUserMessage.getId(), userText,
                     phoneLocked);
             if (mailNote != null && !mailNote.isEmpty()) {
                 messages.set(messages.size() - 1, AgentMessage.userText(consigne + "\n\n" + mailNote));
@@ -3905,8 +3767,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         // F-243 / SF-243-03 (D5) — même règle pour une pose d'agenda en attente : seul le message persisté de
         // l'utilisateur, dans le fil Jarvis, la confirme ; la note fixe est jointe AU MESSAGE.
-        if (workspace.isJarvisThread() && jarvisCalendarActions != null) {
-            String calendarNote = jarvisCalendarActions.onUserMessage(userId, workspaceId, savedUserMessage.getId(),
+        if (workspace.isJarvisThread() && jarvis != null) {
+            String calendarNote = jarvis.onUserMessageCalendar(userId, workspaceId, savedUserMessage.getId(),
                     userText, phoneLocked);
             if (calendarNote != null && !calendarNote.isEmpty()) {
                 AgentMessage last = messages.get(messages.size() - 1);
@@ -4823,10 +4685,10 @@ public class AtelierChatService implements RelayInterruptTarget {
                 } else if (fr.claudegateway.radar.RadarToolCatalog.isRadarTool(call.name())) {
                     // F-104 / SF-104-01 : le registre du Radar vit dans la gateway, pas sur la machine.
                     outcome = executeRadarTool(userId, workspace, call, turnNote);
-                } else if (fr.claudegateway.jarvis.calendar.JarvisCalendarToolCatalog.isCalendarTool(call.name())) {
+                } else if (jarvis != null && jarvis.isCalendarTool(call.name())) {
                     // F-243 / SF-243-03 : préparer une pose d'agenda (fil Jarvis seulement) ; posée au « oui ».
                     outcome = executeJarvisCalendarTool(userId, workspace, call);
-                } else if (fr.claudegateway.jarvis.mail.JarvisMailToolCatalog.isMailTool(call.name())) {
+                } else if (jarvis != null && jarvis.isMailTool(call.name())) {
                     // F-242 / SF-242-05 : le courrier du PO, relayé par la gateway (IMAP/SMTP), fil Jarvis seulement.
                     outcome = executeJarvisMailTool(userId, workspace, call);
                 } else if (fr.claudegateway.mail.ClientMailTool.isEmailTool(call.name())) {
@@ -5079,13 +4941,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                     cacheWriteTokens, webSearchRequests, otherModelShares, lastServedModel[0], startedAt,
                     iterationsUsed, cut, jarvisOrigin);
             // F-245 / SF-245-03 — le tour délégué a échoué : sa ligne-lien passe à « échec » (best-effort).
-            if (jarvisLinks != null && jarvisLinkId != null) {
-                jarvisLinks.finish(userId, jarvisLinkId, null, false);
+            if (jarvis != null && jarvisLinkId != null) {
+                jarvis.finishLink(userId, jarvisLinkId, null, false);
             }
-            if (jarvisDelegations != null && jarvisDelegationId != null) {
+            if (jarvis != null && jarvisDelegationId != null) {
                 jarvisWorkOfTurn.remove(turnKey(userId, workspace));
-                jarvisDelegations.finished(userId, jarvisDelegationId,
-                        fr.claudegateway.jarvis.fastbrain.JarvisWorkPhase.FAILED);
+                jarvis.delegationFailed(userId, jarvisDelegationId);
             }
             announceDelegation(userId, jarvisDelegationId, workspace, jarvisDelegationLabel, null, true);
             throw cut;
@@ -5256,9 +5117,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         AtelierTurnReport report = new AtelierTurnReport(inputTokens, outputTokens, activeSeconds,
                 interrupted, spendCapReached, planOfTurn.get(), List.copyOf(transcript), costUsd);
         // F-239 / SF-239-12 — un tour né de Jarvis compte dans le compteur de Jarvis (best-effort, jamais bloquant).
-        if (jarvisOrigin && jarvisUsage != null) {
+        if (jarvisOrigin && jarvis != null) {
             try {
-                jarvisUsage.addOpus(userId, costUsd);
+                jarvis.addOpus(userId, () -> costUsd);
             } catch (RuntimeException e) {
                 log.debug("Compteur Jarvis : tour Opus non compté ({})", e.getClass().getSimpleName());
             }
@@ -5283,22 +5144,18 @@ public class AtelierChatService implements RelayInterruptTarget {
         embedForRecall(assistant);
         // F-247 / SF-247-04 (Z1) — les sorties d'outils du tour partent à l'extraction d'état : une soumission en
         // mémoire, le travail s'insère dans la file durable sur un fil de remise. Jamais bloquant.
-        if (stateExtract != null) {
-            stateExtract.afterTurn(userId, workspaceId, assistant.getId());
+        if (jarvis != null) {
+            jarvis.afterTurn(userId, workspaceId, assistant);
         }
         // F-245 / SF-245-03 (D5) — la ligne-lien du fil Jarvis passe à « fait » (ligne 🎙 de la réponse) ou
         // « interrompu », et pointe la réponse. Best-effort, jamais bloquant.
-        if (jarvisLinks != null && jarvisLinkId != null) {
-            jarvisLinks.finish(userId, jarvisLinkId, assistant, interrupted);
+        if (jarvis != null && jarvisLinkId != null) {
+            jarvis.finishLink(userId, jarvisLinkId, assistant, interrupted);
         }
-        if (jarvisDelegations != null && jarvisDelegationId != null) {
+        if (jarvis != null && jarvisDelegationId != null) {
             // F-270 / SF-270-01 — l'issue du travail : interrompu, en attente d'un « oui », ou fait.
             jarvisWorkOfTurn.remove(turnKey(userId, workspace));
-            jarvisDelegations.finished(userId, jarvisDelegationId, interrupted
-                    ? fr.claudegateway.jarvis.fastbrain.JarvisWorkPhase.CANCELLED
-                    : fr.claudegateway.jarvis.fastbrain.JarvisWorks.asksConfirmation(reply)
-                            ? fr.claudegateway.jarvis.fastbrain.JarvisWorkPhase.WAITING_YES
-                            : fr.claudegateway.jarvis.fastbrain.JarvisWorkPhase.DONE);
+            jarvis.delegationFinished(userId, jarvisDelegationId, interrupted, reply);
         }
         // F-272 / SF-272-05 — la réponse posée en annonce AVANT la fin du flux (« done ») : l'écran qui la dit la clôt ;
         // l'écran fermé ou en pause la dira à la reprise.
@@ -5585,7 +5442,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         List<AtelierMessage> thread = threadOf(userId, workspace.getId(), workspace.getTurnChantier(), past);
         int offset = messages.size();
         java.util.Map<UUID, AtelierSentRibbon> ribbons = sentRibbonsOf(userId, thread);
-        messages.addAll(replayableHistory(thread, replayedTraceTurns, facts, ribbons));
+        messages.addAll(replayableHistory(thread, replayedTraceTurns, facts, ribbons, this::replayLink));
         if (facts != null) {
             facts.summaryPresent = summary != null;
             if (facts.lastTurnStart >= 0) {
@@ -5790,6 +5647,16 @@ public class AtelierChatService implements RelayInterruptTarget {
      */
     static List<AgentMessage> replayableHistory(List<AtelierMessage> past, int traceTurns,
             ReplayFacts facts, java.util.Map<UUID, AtelierSentRibbon> ribbons) {
+        return replayableHistory(past, traceTurns, facts, ribbons, java.util.function.UnaryOperator.identity());
+    }
+
+    /**
+     * F-288 / SF-288-03 — {@code linkReplay} : le texte court d'une ligne-lien du fil Jarvis (F-245 / SF-245-03, D6),
+     * fourni par le port Jarvis ; l'identité sans Jarvis.
+     */
+    static List<AgentMessage> replayableHistory(List<AtelierMessage> past, int traceTurns,
+            ReplayFacts facts, java.util.Map<UUID, AtelierSentRibbon> ribbons,
+            java.util.function.UnaryOperator<String> linkReplay) {
         int traceFrom = firstTracedIndex(past, traceTurns);
         java.util.Map<Integer, RibbonSpan> spans = ribbonSpans(past, traceFrom, ribbons);
         List<AgentMessage> messages = new ArrayList<>(past.size());
@@ -5810,7 +5677,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                 messages.addAll(span.ribbon().messages());
                 for (AtelierMessage extra : span.extras()) {
                     String text = extra.isLink()
-                            ? fr.claudegateway.jarvis.thread.JarvisLinkService.replay(extra.getContent())
+                            ? linkReplay.apply(extra.getContent())
                             : extra.getContent();
                     if (text != null && !text.isBlank()) {
                         messages.add(new AgentMessage("user", List.of(new AgentContentBlock.Text(text))));
@@ -5833,7 +5700,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // Opus sait ce qui a été confié, jamais le contenu du chantier. Les user consécutifs sont fusionnés par le
             // sanitiseur.
             if (message.isLink()) {
-                content = fr.claudegateway.jarvis.thread.JarvisLinkService.replay(content);
+                content = linkReplay.apply(content);
             }
             if (facts != null) {
                 if (!assistant && afterAnswer) {
@@ -7813,9 +7680,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                     outputTokens, cacheReadTokens, cacheWriteTokens);
             TurnExtras extras = new TurnExtras(webSearchRequests, 0L);
             // F-244 / SF-244-01 (D3) — un tour Jarvis coupé compte aussi à la journée de Jarvis (il manquait).
-            if (viaJarvis && jarvisUsage != null) {
+            if (viaJarvis && jarvis != null) {
                 try {
-                    jarvisUsage.addOpus(userId, otherModelShares.isEmpty()
+                    jarvis.addOpus(userId, () -> otherModelShares.isEmpty()
                             ? quotaService.costOf(recorded, extras, model)
                             : quotaService.costOf(recorded, extras, model, toTurnTokens(otherModelShares)));
                 } catch (RuntimeException e) {
@@ -9147,11 +9014,10 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     /** F-243 / SF-243-03 — {@code agenda_poser} : refusé hors fil Jarvis ; rien n'est posé avant le « oui ». */
     private ToolOutcome executeJarvisCalendarTool(UUID userId, Workspace workspace, AgentToolCall call) {
-        if (jarvisCalendarTools == null) {
+        if (jarvis == null) {
             return ToolOutcome.error("L'agenda n'est pas disponible : réponds sans lui.");
         }
-        fr.claudegateway.jarvis.calendar.JarvisCalendarToolCatalog.Result result =
-                jarvisCalendarTools.execute(userId, workspace, call.name(), call.input());
+        JarvisAtelierPort.ToolResult result = jarvis.executeCalendarTool(userId, workspace, call.name(), call.input());
         return result.error() ? ToolOutcome.error(result.content()) : ToolOutcome.info(result.content());
     }
 
@@ -9160,11 +9026,10 @@ public class AtelierChatService implements RelayInterruptTarget {
      * fiable ; la boîte est revérifiée sous {@code user_id}.
      */
     private ToolOutcome executeJarvisMailTool(UUID userId, Workspace workspace, AgentToolCall call) {
-        if (jarvisMailTools == null) {
+        if (jarvis == null) {
             return ToolOutcome.error("Le courrier n'est pas disponible : réponds sans lui.");
         }
-        fr.claudegateway.jarvis.mail.JarvisMailToolCatalog.Result result =
-                jarvisMailTools.execute(userId, workspace, call.name(), call.input());
+        JarvisAtelierPort.ToolResult result = jarvis.executeMailTool(userId, workspace, call.name(), call.input());
         return result.error() ? ToolOutcome.error(result.content()) : ToolOutcome.info(result.content());
     }
 
@@ -9667,8 +9532,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             mutatedTurns.add(turnKey(userId, workspace));
             // F-270 / SF-270-01 — le travail de Jarvis de ce tour agit sur le poste : phase « exécute » (une fois).
             UUID work = jarvisWorkOfTurn.remove(turnKey(userId, workspace));
-            if (work != null && jarvisDelegations != null) {
-                jarvisDelegations.phase(userId, work, fr.claudegateway.jarvis.fastbrain.JarvisWorkPhase.EXECUTING);
+            if (work != null && jarvis != null) {
+                jarvis.delegationExecuting(userId, work);
             }
         }
     }
@@ -11734,12 +11599,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         // F-242 / SF-242-05 (D11) : le courrier du PO, dans le SEUL fil Jarvis et avec une boîte reliée ; jamais dans
         // le terminal d'un sujet. Définitions figées : la liste du fil reste identique d'un tour à l'autre.
-        if (jarvisMailTools != null) {
-            tools.addAll(jarvisMailTools.toolsFor(userId, workspace));
-        }
         // F-243 / SF-243-03 (D5) : poser un rendez-vous dans l'agenda pro, dans le SEUL fil Jarvis, client configuré.
-        if (jarvisCalendarTools != null) {
-            tools.addAll(jarvisCalendarTools.toolsFor(userId, workspace));
+        // F-288 / SF-288-03 : courrier puis agenda, dans cet ordre, via le port.
+        if (jarvis != null) {
+            tools.addAll(jarvis.tools(userId, workspace));
         }
         // F-210 / SF-210-01 : découper un message en questions et en suivre l'avancement — dans tout
         // terminal, sans garde (rien n'est écrit). Définitions littérales stables, en dernier.

@@ -19,12 +19,13 @@ import org.junit.jupiter.api.Test;
  * parallèle). Le noyau parle à Jarvis par des interfaces qu'il possède ({@code AccountDataPurger},
  * {@code DictationClipUsage}, {@code NamedTurnRefusalException}…), Jarvis les implémente.
  *
- * <p>Seule exception, NOMMÉE et en voie de disparition : {@code atelier/AtelierChatService.java} (SF-288-03).</p>
+ * <p>Aucune exception : la dernière, {@code atelier/AtelierChatService.java}, a disparu avec SF-288-03 (port
+ * {@code JarvisAtelierPort}).</p>
  */
 class NoyauNeCitePasJarvisTest {
 
     private static final Path MAIN = Path.of("src/main/java/fr/claudegateway");
-    private static final Set<String> EXCEPTIONS_EN_COURS = Set.of("atelier/AtelierChatService.java");
+    private static final Set<String> EXCEPTIONS_EN_COURS = Set.of();
 
     @Test
     void aucunFichierDuNoyauNeCiteJarvis() throws IOException {
