@@ -414,10 +414,7 @@
       </div>
     </header>
 
-    <!-- LES COMMANDES DU POSTE (F-284 / SF-284-04) : la file déposée par l'API, poste-exec.sh ou une IA connectée.
-         Rien tant que le poste n'en a reçu aucune ; les commandes à approuver d'abord. -->
     @if (!isHosted(host) && host.id) {
-      <app-host-commands class="poste__commands" [hostId]="host.id"></app-host-commands>
       <!-- F-283 / SF-283-02 : « Teams lisible : oui / non » + Tester (lecture à la demande, accessibilité Windows). -->
       <app-host-teams-uia class="poste__teams-uia" [hostId]="host.id"></app-host-teams-uia>
     }
@@ -860,6 +857,13 @@
           }
         </section>
       }
+    }
+
+    <!-- LES COMMANDES DU POSTE (F-284 / SF-284-04, SF-284-05) : la file déposée par l'API, poste-exec.sh ou une IA
+         connectée. SOUS les projets (plus utiles au PO), repliée par défaut ; visible quel que soit l'onglet, pour
+         qu'une commande à approuver ne passe pas inaperçue. Rien tant que le poste n'en a reçu aucune. -->
+    @if (!isHosted(host) && host.id) {
+      <app-host-commands class="poste__commands" [hostId]="host.id"></app-host-commands>
     }
   </section>
 </ng-template>

@@ -21,6 +21,8 @@ export const HOST_COMMAND_STATUS_LABELS: Record<HostCommandStatus, string> = {
   REFUSEE: 'Refusée',
 };
 
+let nextListId = 0;
+
 /**
  * **Les commandes du poste** (F-284 / SF-284-04) : la file de commandes déposées par l'API, un script ou une IA
  * connectée, dans la carte du poste, lue à l'ouverture (sans minuterie). Les commandes à approuver d'abord — *Approuver* (confirmé par MatDialog),
@@ -33,16 +35,26 @@ export const HOST_COMMAND_STATUS_LABELS: Record<HostCommandStatus, string> = {
   template: `
     @if (commands().length > 0) {
       <section class="host-commands" aria-label="Commandes du poste">
-        <h4 class="host-commands__title">
-          <mat-icon aria-hidden="true">terminal</mat-icon>
-          Commandes du poste
-          @if (pending().length > 0) {
-            <span class="host-commands__badge">{{ pending().length }} à approuver</span>
-          }
+        <!-- SF-284-05 : replié par défaut, même quand une commande attend une approbation (choix PO) ;
+             l'en-tête garde le compte et le badge « N à approuver ». -->
+        <div class="host-commands__head">
+          <h4 class="host-commands__title">
+            <button type="button" class="host-commands__toggle" [attr.aria-expanded]="expanded()"
+              [attr.aria-controls]="listId" (click)="toggle()">
+              <mat-icon class="host-commands__chevron" aria-hidden="true">{{ expanded() ? 'expand_more' : 'chevron_right' }}</mat-icon>
+              <mat-icon aria-hidden="true">terminal</mat-icon>
+              <span>Commandes du poste</span>
+              <span class="host-commands__count">({{ commands().length }})</span>
+              @if (pending().length > 0) {
+                <span class="host-commands__badge">{{ pending().length }} à approuver</span>
+              }
+            </button>
+          </h4>
           <button mat-icon-button type="button" class="host-commands__refresh" aria-label="Actualiser les commandes"
             (click)="reload()"><mat-icon>refresh</mat-icon></button>
-        </h4>
-        <ul class="host-commands__list">
+        </div>
+        @if (expanded()) {
+        <ul class="host-commands__list" [id]="listId">
           @for (c of ordered(); track c.id) {
             <li class="host-commands__item" [attr.data-command]="c.id" [attr.data-status]="c.status">
               <div class="host-commands__line">
@@ -87,6 +99,7 @@ export const HOST_COMMAND_STATUS_LABELS: Record<HostCommandStatus, string> = {
             </li>
           }
         </ul>
+        }
       </section>
     }
   `,
@@ -98,13 +111,39 @@ export const HOST_COMMAND_STATUS_LABELS: Record<HostCommandStatus, string> = {
       border-radius: 8px;
       background: var(--cg-surface);
     }
-    .host-commands__title {
+    .host-commands__head {
       display: flex;
       align-items: center;
       gap: var(--cg-space-2);
-      margin: 0 0 var(--cg-space-2);
+    }
+    .host-commands__title {
+      flex: 1;
+      min-width: 0;
+      margin: 0;
       font-size: 14px;
+    }
+    .host-commands__toggle {
+      display: flex;
+      align-items: center;
+      gap: var(--cg-space-2);
+      width: 100%;
+      min-height: 40px;
+      padding: 0;
+      border: none;
+      background: none;
+      font: inherit;
+      text-align: left;
       color: var(--cg-text-primary);
+      cursor: pointer;
+    }
+    .host-commands__toggle:focus-visible {
+      outline: 2px solid var(--cg-orange);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+    .host-commands__count {
+      font-weight: 400;
+      color: var(--cg-text-secondary);
     }
     .host-commands__badge {
       padding: 0 var(--cg-space-2);
@@ -113,11 +152,8 @@ export const HOST_COMMAND_STATUS_LABELS: Record<HostCommandStatus, string> = {
       color: var(--cg-primary);
       font-size: 12px;
     }
-    .host-commands__refresh {
-      margin-left: auto;
-    }
     .host-commands__list {
-      margin: 0;
+      margin: var(--cg-space-2) 0 0;
       padding: 0;
       list-style: none;
       display: flex;
@@ -190,6 +226,9 @@ export class HostCommandsComponent implements OnInit {
   readonly busy = signal<string | null>(null);
   readonly openId = signal<string | null>(null);
   readonly output = signal<string | null>(null);
+  /** SF-284-05 : replié par défaut, y compris s'il reste des commandes à approuver (le badge le signale). */
+  readonly expanded = signal(false);
+  readonly listId = `host-commands-list-${++nextListId}`;
 
   readonly pending = computed(() => this.commands().filter((c) => c.status === 'EN_ATTENTE_APPROBATION'));
   /** Les commandes à approuver d'abord, puis l'ordre de l'API (les plus récentes en tête). */
@@ -210,6 +249,10 @@ export class HostCommandsComponent implements OnInit {
         // La carte du poste ne doit pas se casser pour une liste illisible : elle reste telle quelle.
       },
     });
+  }
+
+  toggle(): void {
+    this.expanded.update((open) => !open);
   }
 
   label(status: HostCommandStatus): string {

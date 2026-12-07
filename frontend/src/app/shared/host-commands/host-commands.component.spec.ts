@@ -39,13 +39,60 @@ describe('HostCommandsComponent (F-284 / SF-284-04)', () => {
 
   afterEach(() => fixture.destroy());
 
-  function flushList(list: HostCommand[]): void {
+  function flushList(list: HostCommand[], open = true): void {
     http.expectOne('/api/runner-hosts/h1/commands').flush(list);
     fixture.detectChanges();
+    if (open) {
+      toggle().click();
+      fixture.detectChanges();
+    }
   }
 
+  function toggle(): HTMLButtonElement {
+    return fixture.nativeElement.querySelector('.host-commands__toggle');
+  }
+
+  it('SF-284-05 : replié au rendu, l\'en-tête porte le titre et le nombre de commandes', () => {
+    flushList([command({ id: 'a' }), command({ id: 'b' })], false);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(toggle().textContent).toContain('Commandes du poste');
+    expect(toggle().textContent).toContain('(2)');
+    expect(fixture.nativeElement.querySelector('.host-commands__list')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.host-commands__output-toggle')).toBeNull();
+  });
+
+  it('SF-284-05 : déplier puis replier, aria-controls désigne la liste', () => {
+    flushList([command({ id: 'a' })], false);
+    toggle().click();
+    fixture.detectChanges();
+    const list: HTMLElement = fixture.nativeElement.querySelector('.host-commands__list');
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(list).not.toBeNull();
+    expect(list.id).toBe(toggle().getAttribute('aria-controls')!);
+    toggle().click();
+    fixture.detectChanges();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.nativeElement.querySelector('.host-commands__list')).toBeNull();
+    http.expectNone('/api/runner-hosts/h1/commands');
+  });
+
+  it('SF-284-05 : replié, le badge « à approuver » reste visible et rien ne se déplie seul', () => {
+    flushList([command({ id: 'w', status: 'EN_ATTENTE_APPROBATION', exitCode: null })], false);
+    expect(fixture.nativeElement.querySelector('.host-commands__badge').textContent).toContain('1 à approuver');
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.nativeElement.querySelector('.host-commands__approve')).toBeNull();
+  });
+
+  it('SF-284-05 : « Actualiser » ne change pas l\'état replié', () => {
+    flushList([command({ id: 'a' })], false);
+    fixture.nativeElement.querySelector('.host-commands__refresh').click();
+    http.expectOne('/api/runner-hosts/h1/commands').flush([command({ id: 'a' })]);
+    fixture.detectChanges();
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+  });
+
   it('n\'affiche rien tant que le poste n\'a reçu aucune commande', () => {
-    flushList([]);
+    flushList([], false);
     expect(fixture.nativeElement.querySelector('.host-commands')).toBeNull();
   });
 
