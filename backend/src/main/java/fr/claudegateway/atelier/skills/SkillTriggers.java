@@ -18,6 +18,10 @@ import java.util.regex.Pattern;
  *   <li>à défaut, dans {@code description:}, les segments entre guillemets qui <b>suivent</b> un mot déclencheur —
  *       forme réelle du skill {@code suivi-hebdo} : « Déclenché par « point hebdo », « suivi du jour » ou « prépare le
  *       comité ». »</li>
+ *   <li>à défaut encore (SF-275-04, besoin {@code a94a236f}), dans le <b>corps</b> : la première des
+ *       {@value #MAX_BODY_LINES} premières lignes non vides (hors bloc de code) qui <b>commence</b> par un mot
+ *       déclencheur — forme réelle du skill {@code tour-tickets}, écrite sous le titre : « Déclenché par « Tour des
+ *       tickets », « Tour des tickets : relances », « Tour des tickets : backlog ». »</li>
  * </ul>
  * <p>Clés facultatives : {@code sujet:} (le sujet du poste où lancer) et {@code clic: envoyer|deposer}.</p>
  *
@@ -29,6 +33,8 @@ public final class SkillTriggers {
     public static final int MAX_TRIGGERS = 5;
     /** Longueur maximale d'un déclencheur retenu. */
     public static final int MAX_TRIGGER_CHARS = 80;
+    /** Lignes non vides du corps où une ligne d'annonce est cherchée (au-delà : exemples, documentation). */
+    public static final int MAX_BODY_LINES = 20;
 
     private static final Pattern KEY_LINE = Pattern.compile("^([A-Za-zÀ-ÿ_-]+)\\s*:\\s*(.*)$");
     /** Un mot qui annonce les déclencheurs dans une description. */
@@ -36,6 +42,10 @@ public final class SkillTriggers {
             "(d[ée]clench|trigger|quand on dit|quand je dis|[àa] dire|se lance par|lanc[ée]e? par)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     /** Un segment entre guillemets français ou droits. */
+    /** Une ligne du corps qui commence par un mot déclencheur (après marques Markdown de citation / liste / gras). */
+    private static final Pattern BODY_ANNOUNCE = Pattern.compile(
+            "^[>*_\\-\\s]*(d[ée]clench|trigger|quand on dit|quand je dis|[àa] dire|se lance par|lanc[ée]e? par)",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
     private static final Pattern QUOTED = Pattern.compile("«\\s*([^«»]+?)\\s*»|\"([^\"]+)\"|“([^”]+)”");
 
     private SkillTriggers() {
@@ -48,7 +58,8 @@ public final class SkillTriggers {
         }
         Map<String, String> inline = new LinkedHashMap<>();
         Map<String, List<String>> lists = new LinkedHashMap<>();
-        if (!readFrontMatter(body, inline, lists)) {
+        List<String> bodyLines = new ArrayList<>();
+        if (!readFrontMatter(body, inline, lists, bodyLines)) {
             return SkillLaunch.NONE;
         }
         List<String> triggers = new ArrayList<>();
@@ -62,6 +73,9 @@ public final class SkillTriggers {
         }
         if (triggers.isEmpty() && inline.containsKey("description")) {
             fromDescription(inline.get("description")).forEach(v -> add(triggers, v));
+        }
+        if (triggers.isEmpty()) {
+            fromBody(bodyLines).forEach(v -> add(triggers, v));
         }
         if (triggers.isEmpty()) {
             return SkillLaunch.NONE;
@@ -79,8 +93,9 @@ public final class SkillTriggers {
 
     // ------------------------------------------------------------------ lecture
 
-    /** Lit l'en-tête {@code ---} ; faux s'il n'y en a pas. */
-    private static boolean readFrontMatter(String body, Map<String, String> inline, Map<String, List<String>> lists) {
+    /** Lit l'en-tête {@code ---} (et range les lignes du corps qui le suivent) ; faux s'il n'y en a pas. */
+    private static boolean readFrontMatter(String body, Map<String, String> inline, Map<String, List<String>> lists,
+            List<String> bodyLines) {
         List<String> lines = body.lines().toList();
         int i = 0;
         while (i < lines.size() && lines.get(i).isBlank()) {
@@ -94,6 +109,7 @@ public final class SkillTriggers {
             String raw = lines.get(i);
             String line = raw.strip();
             if (line.equals("---")) {
+                bodyLines.addAll(lines.subList(i + 1, lines.size()));
                 return true;
             }
             if (line.startsWith("- ") && currentList != null) {
@@ -141,6 +157,32 @@ public final class SkillTriggers {
             return List.of();
         }
         return quotedIn(description.substring(announce.start()));
+    }
+
+    /** Les segments entre guillemets de la première ligne d'annonce du début du corps (hors bloc de code). */
+    private static List<String> fromBody(List<String> bodyLines) {
+        int seen = 0;
+        boolean inCode = false;
+        for (String raw : bodyLines) {
+            String line = raw.strip();
+            if (line.isEmpty()) {
+                continue;
+            }
+            if (++seen > MAX_BODY_LINES) {
+                break;
+            }
+            if (line.startsWith("```") || line.startsWith("~~~")) {
+                inCode = !inCode;
+                continue;
+            }
+            if (!inCode && BODY_ANNOUNCE.matcher(line).find()) {
+                List<String> quoted = quotedIn(line);
+                if (!quoted.isEmpty()) {
+                    return quoted;
+                }
+            }
+        }
+        return List.of();
     }
 
     private static List<String> quotedIn(String text) {

@@ -32,6 +32,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.claudegateway.agent.StubAiAgentProviderTestConfig;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.WorkspaceService;
+import fr.claudegateway.atelier.skills.SkillTriggersTest;
 import fr.claudegateway.auth.JwtService;
 import fr.claudegateway.billing.PlanCode;
 import fr.claudegateway.billing.Subscription;
@@ -88,9 +89,13 @@ class QuickActionApiIntegrationTest {
     }
 
     private UUID createWorkspace(User owner, String skillHeader) throws Exception {
+        return createWorkspace(owner, "suivi-hebdo", skillHeader);
+    }
+
+    private UUID createWorkspace(User owner, String skillName, String skillHeader) throws Exception {
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(baos)) {
-            zip.putNextEntry(new ZipEntry(".claude/skills/suivi-hebdo.md"));
+            zip.putNextEntry(new ZipEntry(".claude/skills/" + skillName + ".md"));
             zip.write(skillHeader.getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
@@ -124,6 +129,46 @@ class QuickActionApiIntegrationTest {
                 .andExpect(jsonPath("$[0].skill").value("suivi-hebdo"))
                 .andExpect(jsonPath("$[0].clickMode").value("DEPOSER"))
                 .andExpect(jsonPath("$[1].phrase").value("suivi du jour"));
+    }
+
+    @Test
+    void triggersWrittenUnderTheSkillTitleAppearWithoutConfiguration() throws Exception {
+        // SF-275-04 (besoin a94a236f) : format exact du skill tour-tickets — « Déclenché par » en ligne 7, hors en-tête.
+        UUID ws = createWorkspace(alice, "tour-tickets", SkillTriggersTest.TOUR_TICKETS);
+
+        mockMvc.perform(get(url(ws)).contextPath("/api").header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[0].label").value("Tour des tickets"))
+                .andExpect(jsonPath("$[0].source").value("SKILL"))
+                .andExpect(jsonPath("$[0].skill").value("tour-tickets"))
+                .andExpect(jsonPath("$[1].phrase").value("Tour des tickets : relances"))
+                .andExpect(jsonPath("$[2].phrase").value("Tour des tickets : backlog"));
+
+        // Isolation : Bob ne lit pas le terminal d'Alice, et son propre terminal ne porte aucun de ces déclencheurs.
+        mockMvc.perform(get(url(ws)).contextPath("/api").header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isNotFound());
+        UUID bobWs = createWorkspace(bob, "# rien");
+        mockMvc.perform(get(url(bobWs)).contextPath("/api").header("Authorization", "Bearer " + bobToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
+    void manualActionsWithTheSamePhrasesMaskTheBodyTriggersWithoutDuplicates() throws Exception {
+        // SF-275-04 : le contournement du PO (3 actions manuelles, mêmes phrases, envoyées) reste seul dans le menu.
+        UUID ws = createWorkspace(alice, "tour-tickets", SkillTriggersTest.TOUR_TICKETS);
+        for (String phrase : new String[] {"Tour des tickets", "Tour des tickets : relances", "tour des  tickets : BACKLOG"}) {
+            createAction(ws, "{\"label\":\"" + phrase + "\",\"phrase\":\"" + phrase + "\",\"clickMode\":\"ENVOYER\"}");
+        }
+
+        mockMvc.perform(get(url(ws)).contextPath("/api").header("Authorization", "Bearer " + aliceToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[0].source").value("PERSO"))
+                .andExpect(jsonPath("$[1].source").value("PERSO"))
+                .andExpect(jsonPath("$[2].source").value("PERSO"))
+                .andExpect(jsonPath("$[0].clickMode").value("ENVOYER"));
     }
 
     @Test
