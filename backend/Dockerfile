@@ -135,11 +135,17 @@ RUN --mount=type=secret,id=jarvis_keystore --mount=type=secret,id=jarvis_signing
 FROM eclipse-temurin:21-jdk-alpine AS build
 WORKDIR /app
 
-COPY backend/.mvn/ .mvn/
-COPY backend/mvnw backend/pom.xml ./
-RUN ./mvnw dependency:go-offline -q
+# F-288 — le backend est un réacteur Maven (pom.xml racine) : `backend/` (le noyau) + `backend-app/`
+# (l'assemblage : LE jar Spring Boot, même contenu et même structure qu'avant le découpage).
+COPY .mvn/ .mvn/
+COPY mvnw pom.xml ./
+COPY backend/pom.xml backend/
+COPY backend-app/pom.xml backend-app/
+# Les dépendances tierces sont celles du noyau ; l'assemblage n'en a pas d'autres (go-offline sur le réacteur
+# échouerait : le noyau n'est pas encore construit quand l'assemblage le réclame).
+RUN ./mvnw -pl backend dependency:go-offline -q
 
-COPY backend/src/ src/
+COPY backend/src/ backend/src/
 RUN ./mvnw clean package -DskipTests -q
 
 # ---- Run stage ----
@@ -149,7 +155,7 @@ WORKDIR /app
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 USER appuser
 
-COPY --from=build /app/target/*.jar app.jar
+COPY --from=build /app/backend-app/target/claude-gateway-backend-app-*.jar app.jar
 # Servi par GET /runner/download quand APP_RUNNER_JAR_PATH pointe ce chemin.
 COPY --from=runner-build /runner/target/claude-runner.jar claude-runner.jar
 # Mise à jour du runner (F-111 / SF-111-03) : jar, empreinte, signature et manifeste, servis par

@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  F-288 / SF-288-01 — L'ASSEMBLAGE : le seul jar Spring Boot déployé (celui que l'image embarque).
+
+  Aucun code ici. Le jar exécutable du noyau (`claude-gateway-backend-…-exec.jar`, produit par
+  spring-boot:repackage dans backend/) est décompressé tel quel dans target/boot, puis réempaqueté avec SON
+  manifeste. Les modules extraits du noyau (F-288 : jarvis d'abord) y seront décompressés dans
+  BOOT-INF/classes/. Résultat : la MÊME structure qu'avant le découpage — mêmes classes et ressources sous
+  BOOT-INF/classes/, mêmes bibliothèques sous BOOT-INF/lib/ dans le MÊME ordre (classpath.idx du noyau, inchangé),
+  même Start-Class. Liquibase, application.yml, ressources lues par le code : chemins inchangés.
+
+  Conditions tenues par ce montage :
+  - les jars imbriqués restent STOCKÉS sans compression (exigence du chargeur Spring Boot) :
+    recompressAddedZips=false ;
+  - aucun descripteur Maven ajouté (addMavenDescriptor=false) : le jar ne diffère de celui du noyau que par
+    les classes des modules ajoutés.
+  Un module extrait n'apporte AUCUNE bibliothèque tierce propre : il compile contre le noyau et ses
+  bibliothèques (sinon elle manquerait à BOOT-INF/lib/).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>3.5.0</version>
+		<relativePath/>
+	</parent>
+	<groupId>fr.claudegateway</groupId>
+	<artifactId>claude-gateway-backend-app</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<name>claude-gateway-backend-app</name>
+	<description>Assemblage du backend claude-gateway (jar Spring Boot unique)</description>
+
+	<properties>
+		<java.version>21</java.version>
+		<boot.dir>${project.build.directory}/boot</boot.dir>
+	</properties>
+
+	<dependencies>
+		<!-- Le jar exécutable du noyau. Ni ses bibliothèques (déjà DANS ce jar) ni rien d'autre : exclusions totales. -->
+		<dependency>
+			<groupId>fr.claudegateway</groupId>
+			<artifactId>claude-gateway-backend</artifactId>
+			<version>${project.version}</version>
+			<classifier>exec</classifier>
+			<exclusions>
+				<exclusion>
+					<groupId>*</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
+	</dependencies>
+
+	<build>
+		<plugins>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-dependency-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>decompresser-le-noyau</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>unpack-dependencies</goal>
+						</goals>
+						<configuration>
+							<includeGroupIds>fr.claudegateway</includeGroupIds>
+							<includeArtifactIds>claude-gateway-backend</includeArtifactIds>
+							<includeClassifiers>exec</includeClassifiers>
+							<outputDirectory>${boot.dir}</outputDirectory>
+							<overWriteReleases>true</overWriteReleases>
+							<overWriteSnapshots>true</overWriteSnapshots>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<configuration>
+					<classesDirectory>${boot.dir}</classesDirectory>
+					<forceCreation>true</forceCreation>
+					<excludes>
+						<exclude>META-INF/MANIFEST.MF</exclude>
+					</excludes>
+					<archive>
+						<manifestFile>${boot.dir}/META-INF/MANIFEST.MF</manifestFile>
+						<addMavenDescriptor>false</addMavenDescriptor>
+						<recompressAddedZips>false</recompressAddedZips>
+					</archive>
+				</configuration>
+			</plugin>
+		</plugins>
+	</build>
+</project>

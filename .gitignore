@@ -1,4 +1,5 @@
 backend/target/
+backend-app/target/
 runner/target/
 contract-tests/target/
 backend/.idea/

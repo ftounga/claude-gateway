@@ -28,7 +28,7 @@ REPO="$(cd "$HERE/../../.." && pwd)"
 WORK="${BANC_WORK:-${TMPDIR:-/tmp}/banc-jarvis-voix-$$}"
 PORT="${BANC_PORT:-18256}"
 OUT="${BANC_OUT:-$HOME/.local/share/claude-gateway/banc-jarvis-voix/$(date +%Y-%m-%dT%H-%M-%S)}"
-JAR="${BANC_JAR:-$REPO/backend/target/claude-gateway-backend-0.0.1-SNAPSHOT.jar}"
+JAR="${BANC_JAR:-$REPO/backend-app/target/claude-gateway-backend-app-0.0.1-SNAPSHOT.jar}"  # F-288 : le jar assemblé
 DIST="${BANC_DIST:-$WORK/dist}"
 NODE="${NODE:-node}"
 BUILD=0
@@ -61,7 +61,7 @@ fi
 mkdir -p "$WORK" "$OUT"
 
 if [[ "$BUILD" == 1 || ! -f "$JAR" ]]; then
-    (cd "$REPO/backend" && "$REPO/scripts/build-slot.sh" ./mvnw -q -o package -DskipTests)
+    (cd "$REPO" && "$REPO/scripts/build-slot.sh" ./mvnw -q -o package -DskipTests)
 fi
 if [[ "$BUILD" == 1 || ! -d "$DIST/browser" ]]; then
     (cd "$REPO/frontend" && "$REPO/scripts/build-slot.sh" npx ng build --configuration development --output-path "$DIST" >/dev/null)

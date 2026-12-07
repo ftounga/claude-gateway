@@ -328,8 +328,10 @@ docker compose up -d
 
 ### Builder le backend sans tests
 ```bash
-cd backend && ./mvnw clean package -DskipTests
+./mvnw clean package -DskipTests   # depuis la RACINE (réacteur F-288)
 ```
+- Jar déployé : `backend-app/target/claude-gateway-backend-app-0.0.1-SNAPSHOT.jar` (assemblage, même contenu qu'avant)
+- `backend/target/*.jar` = bibliothèque du noyau (+ `-exec.jar` exécutable du noyau seul)
 
 ### Builder le frontend
 ```bash
