@@ -1,3 +1,0 @@
-=== appels reçus par Jarvis
-budget.gateDelegation(<uuid-1>, true)
-issue : fr.claudegateway.jarvis.budget.JarvisBudgetException: Plafond de Jarvis atteint.
