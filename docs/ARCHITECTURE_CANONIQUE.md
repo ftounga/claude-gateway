@@ -1228,6 +1228,13 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `shell_choice`, par la connexion existante (`RunnerCallRouter`) ; la prise est une transition
   conditionnelle (une seule exécution, multi-pods). Approbation, refus, annulation : gestes humains depuis
   l'application. Journal : `runner_audit` (outil `host_command`). Purge à 30 jours.
+- **approved_devices** / **unbadged_sightings** — le **mode « appareils approuvés »** (F-289 / SF-289-01, migration
+  `289-01`). `approved_devices` : `id`, `user_id` (FK `users`, cascade), `badge_hash` (SHA-256 du cookie
+  `__Host-cg_d`, unique — jamais le clair), `label` (≤ 60, renommable), `user_agent` (≤ 400), `origin` (`PREBADGE` |
+  `ACTIVATION` | `LINK` | `RECOVERY`), `created_at`, `last_seen_at` (au plus toutes les 5 min), `revoked_at` (retiré =
+  badge sans effet). `unbadged_sightings` : `id`, `user_id` (FK cascade), `user_agent_hash`, `user_agent`,
+  `last_seen_at`, unique `(user_id, user_agent_hash)` — requête authentifiée venue d'Internet sans badge valide,
+  avertissement de l'écran d'activation, purgée à 30 jours. Listes filtrées `user_id`.
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table

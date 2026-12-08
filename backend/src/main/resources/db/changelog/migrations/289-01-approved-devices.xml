@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-289 / SF-289-01 - LES APPAREILS APPROUVES (mode prive).
+
+      approved_devices : un badge d'appareil par navigateur. Seule l'empreinte SHA-256 du badge est stockee
+      (jamais le clair). revoked_at non nul = appareil retire, son badge n'ouvre plus rien.
+      unbadged_sightings : « appareil vu sans badge » (compte + empreinte du User-Agent), pour avertir avant
+      l'activation du mode. Toute lecture filtre user_id ; suppression du compte en cascade.
+      Nouvelles tables seulement : compatible avec un rollout (l'ancienne version les ignore).
+      Rollback : les tables se retirent.
+    -->
+
+    <changeSet id="289-01-approved-devices" author="claude-gateway">
+        <createTable tableName="approved_devices">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_approved_devices_user"
+                             referencedTableName="users" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="badge_hash" type="varchar(64)"><constraints nullable="false" unique="true"
+                                                                      uniqueConstraintName="uk_approved_devices_badge"/></column>
+            <column name="label" type="varchar(60)"><constraints nullable="false"/></column>
+            <column name="user_agent" type="varchar(400)"/>
+            <column name="origin" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="last_seen_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="revoked_at" type="timestamp with time zone"/>
+        </createTable>
+        <createIndex tableName="approved_devices" indexName="idx_approved_devices_user">
+            <column name="user_id"/>
+        </createIndex>
+
+        <createTable tableName="unbadged_sightings">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_unbadged_sightings_user"
+                             referencedTableName="users" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="user_agent_hash" type="varchar(64)"><constraints nullable="false"/></column>
+            <column name="user_agent" type="varchar(400)"/>
+            <column name="last_seen_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="unbadged_sightings" columnNames="user_id, user_agent_hash"
+                             constraintName="uk_unbadged_sightings_user_ua"/>
+        <rollback>
+            <dropTable tableName="unbadged_sightings"/>
+            <dropTable tableName="approved_devices"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
