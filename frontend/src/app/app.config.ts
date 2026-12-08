@@ -1,4 +1,4 @@
-import { ApplicationConfig, isDevMode, provideZoneChangeDetection } from '@angular/core';
+import { ApplicationConfig, inject, isDevMode, provideAppInitializer, provideZoneChangeDetection } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideAnimationsAsync } from '@angular/platform-browser/animations/async';
@@ -7,6 +7,7 @@ import { provideServiceWorker } from '@angular/service-worker';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/interceptors/auth.interceptor';
 import { inCompanionWebView } from './core/companion-webview';
+import { DeviceBadgeService } from './core/services/device-badge.service';
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -14,6 +15,9 @@ export const appConfig: ApplicationConfig = {
     provideRouter(routes),
     provideHttpClient(withInterceptors([authInterceptor])),
     provideAnimationsAsync(),
+    // F-289 / SF-289-05 — pré-badgeage silencieux : toute session (chargement, connexion, compagnon) reçoit le badge
+    // d'appareil du mode privé, AVANT que le PO n'active le mode — aucun de ses appareils n'est coupé.
+    provideAppInitializer(() => inject(DeviceBadgeService).start()),
     // F-152 / SF-152-02 — Service worker (coquille PWA + prérequis du Web Push F-153).
     // Enregistré UNIQUEMENT en production (`!isDevMode()`) : jamais en dev, pour ne pas perturber
     // le rechargement à chaud ni servir du cache périmé aux développeurs. `ngsw-worker.js` n'est

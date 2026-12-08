@@ -29,6 +29,7 @@ import { RemoveGitTokenDialogComponent } from './remove-git-token-dialog/remove-
 import { NotificationsSettingsComponent } from './notifications-settings/notifications-settings.component';
 import { VideoVoiceSettingsComponent } from './video-voice-settings/video-voice-settings.component';
 import { DiscreetVeilSettingsComponent } from './discreet-veil-settings/discreet-veil-settings.component';
+import { ApprovedDevicesSettingsComponent } from './approved-devices/approved-devices-settings.component';
 
 /**
  * Écran « Paramètres du compte » : récapitulatif du compte, gestion RGPD des données (F-11),
@@ -58,6 +59,7 @@ import { DiscreetVeilSettingsComponent } from './discreet-veil-settings/discreet
     NotificationsSettingsComponent,
     VideoVoiceSettingsComponent,
     DiscreetVeilSettingsComponent,
+    ApprovedDevicesSettingsComponent,
   ],
   templateUrl: './settings.component.html',
   styleUrl: './settings.component.scss',
