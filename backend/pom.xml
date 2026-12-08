@@ -258,6 +258,13 @@
 		     FCM). Signe et chiffre la charge avec BouncyCastle (deja tire par le projet). L'outil CLI
 		     (jcommander) est exclu : la gateway n'appelle que l'API. Le transport reel n'est instancie
 		     que si les cles VAPID sont configurees (sinon transport inactif). -->
+		<!-- F-289 / SF-289-03 : le QR code du lien d'ajout d'un appareil (mode privé), rendu en SVG cote serveur.
+		     ZXing « core » seul (Apache-2.0, sans dependance transitive) : aucune bibliotheque npm ajoutee. -->
+		<dependency>
+			<groupId>com.google.zxing</groupId>
+			<artifactId>core</artifactId>
+			<version>3.5.3</version>
+		</dependency>
 		<dependency>
 			<groupId>nl.martijndwars</groupId>
 			<artifactId>web-push</artifactId>

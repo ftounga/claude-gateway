@@ -1240,6 +1240,10 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   effacé à la désactivation), `activated_at`, `activated_by` (compte qui a activé : propriétaire des appareils
   approuvés par le code de secours), `updated_at`. Lu par `PrivateGateFilter` (cache 3 s par pod) ; la variable
   `APP_PRIVATE_MODE_FORCE_OFF=true` l'emporte (coupure d'urgence).
+- **device_enrollment_links** — les **liens d'ajout d'un appareil** (F-289 / SF-289-03, migration `289-03`) : `id`,
+  `user_id` (FK `users`, cascade — compte émetteur, propriétaire de l'appareil ajouté), `token_hash` (SHA-256 du jeton
+  de l'URL `/api/devices/enroll/<jeton>`, unique), `created_at`, `expires_at` (+10 min), `used_at` (consommation
+  atomique, usage unique), `used_device_id`. Purge quotidienne des liens expirés depuis plus d'un jour.
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table
