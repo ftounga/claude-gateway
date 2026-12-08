@@ -18,6 +18,7 @@ import { UserProfile } from '../core/models/auth.models';
 import { NotificationPreferencesService } from '../core/services/notification-preferences.service';
 import { PushActivationService } from '../core/services/push-activation.service';
 import { SpeechService } from '../core/services/speech.service';
+import { ApprovedDevicesService } from '../core/services/approved-devices.service';
 import { signal } from '@angular/core';
 
 describe('SettingsComponent', () => {
@@ -104,6 +105,8 @@ describe('SettingsComponent', () => {
     ]);
     gitTokenService.getStatus.and.returnValue(of(absentGitToken));
     authService = jasmine.createSpyObj<AuthService>('AuthService', ['me', 'clearToken']);
+    // F-289 / SF-289-05 : la carte Appareils approuvés lit le rôle (bloc « Mode privé » réservé à l'ADMIN).
+    Object.assign(authService, { isAdmin: () => false });
     authService.me.and.returnValue(of(profile));
     dialog = jasmine.createSpyObj<MatDialog>('MatDialog', ['open']);
     dialog.open.and.returnValue({ afterClosed: () => of(dialogResult) } as ReturnType<
@@ -126,6 +129,8 @@ describe('SettingsComponent', () => {
         { provide: NotificationPreferencesService, useValue: { get: () => NEVER, save: () => NEVER } },
         // F-215 / SF-215-01 : la carte Vidéos (voix off) n'est pas l'objet de ces tests.
         { provide: SpeechService, useValue: { voices: () => NEVER } },
+        // F-289 / SF-289-05 : la carte Appareils approuvés n'est pas l'objet de ces tests.
+        { provide: ApprovedDevicesService, useValue: { list: () => NEVER, status: () => NEVER, adminStatus: () => NEVER } },
         {
           provide: PushActivationService,
           useValue: {

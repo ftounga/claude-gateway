@@ -236,7 +236,7 @@ le corps d'erreur JSON n'est jamais écrit). Ainsi « exempté » ne veut jamais
   purge à la suppression du compte (`AccountDataPurger` + FK `ON DELETE CASCADE`).
 - **Navigation / routing** — `nginx.conf` (toutes les `location`), ingress (2 routes retirées), sonde frontend,
   service worker (`ngsw.json` gardé), deep links (`/p/…`, liens d'e-mail, notifications push), PWA (manifest
-  gardé), WebView du compagnon, nouvelle route Angular `/settings/appareils` (guard d'authentification).
+  gardé), WebView du compagnon, écran en carte de `/settings` (déjà sous guard d'authentification, aucune route nouvelle — choix de SF-289-05).
 
 ## 15. Découpage (≤ 2 jours chacune)
 
