@@ -51,6 +51,19 @@
 				</exclusion>
 			</exclusions>
 		</dependency>
+		<!-- F-288 / SF-288-05 — Jarvis : ses classes (jar simple), décompressées dans BOOT-INF/classes/. Aucune
+		     bibliothèque propre (exclusions totales) : celles du noyau sont déjà dans BOOT-INF/lib/. -->
+		<dependency>
+			<groupId>fr.claudegateway</groupId>
+			<artifactId>claude-gateway-backend-jarvis</artifactId>
+			<version>${project.version}</version>
+			<exclusions>
+				<exclusion>
+					<groupId>*</groupId>
+					<artifactId>*</artifactId>
+				</exclusion>
+			</exclusions>
+		</dependency>
 	</dependencies>
 
 	<build>
@@ -70,6 +83,22 @@
 							<includeArtifactIds>claude-gateway-backend</includeArtifactIds>
 							<includeClassifiers>exec</includeClassifiers>
 							<outputDirectory>${boot.dir}</outputDirectory>
+							<overWriteReleases>true</overWriteReleases>
+							<overWriteSnapshots>true</overWriteSnapshots>
+						</configuration>
+					</execution>
+					<execution>
+						<!-- Après le noyau : les classes de Jarvis rejoignent celles du noyau, comme avant le découpage. -->
+						<id>decompresser-jarvis</id>
+						<phase>prepare-package</phase>
+						<goals>
+							<goal>unpack-dependencies</goal>
+						</goals>
+						<configuration>
+							<includeGroupIds>fr.claudegateway</includeGroupIds>
+							<includeArtifactIds>claude-gateway-backend-jarvis</includeArtifactIds>
+							<excludes>META-INF/**</excludes>
+							<outputDirectory>${boot.dir}/BOOT-INF/classes</outputDirectory>
 							<overWriteReleases>true</overWriteReleases>
 							<overWriteSnapshots>true</overWriteSnapshots>
 						</configuration>

@@ -5,7 +5,8 @@
   Il ne fait qu'agréger ; il n'est pas le parent des modules (chacun garde spring-boot-starter-parent) et
   n'embarque ni le runner ni les tests de contrat, qui restent des projets séparés (scripts/contract-tests.sh).
 
-    backend/       claude-gateway-backend      le NOYAU (en place)
+    backend/         claude-gateway-backend         le NOYAU (en place) — ne voit pas Jarvis
+    backend-jarvis/  claude-gateway-backend-jarvis  JARVIS (dépend du noyau ; SF-288-05)
     backend-app/   claude-gateway-backend-app  l'ASSEMBLAGE : LE jar Spring Boot déployé (même structure qu'avant)
 
   Construire comme avant, depuis la racine :  ./mvnw -q package -DskipTests   → backend-app/target/*.jar
@@ -22,6 +23,7 @@
 
 	<modules>
 		<module>backend</module>
+		<module>backend-jarvis</module>
 		<module>backend-app</module>
 	</modules>
 </project>

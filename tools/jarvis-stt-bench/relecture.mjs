@@ -18,7 +18,7 @@ import { norm, wer } from './bench.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const KEY = process.env.ANTHROPIC;
 const [file, only = 'B1,B2', model = 'claude-sonnet-5-5'] = process.argv.slice(2);
-const PROMPT_FILE = path.join(HERE, '../../backend/src/main/java/fr/claudegateway/jarvis/fastbrain/JarvisFastBrainPrompt.java');
+const PROMPT_FILE = path.join(HERE, '../../backend-jarvis/src/main/java/fr/claudegateway/jarvis/fastbrain/JarvisFastBrainPrompt.java');
 
 /** Un bloc de texte Java (`"""…"""`) : indentation commune retirée, `\` en fin de ligne = ligne jointe. */
 function textBlock(java, name) {
