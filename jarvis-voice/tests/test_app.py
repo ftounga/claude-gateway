@@ -249,3 +249,17 @@ async def test_gateway_stt_open_and_close():
     assert b'"long"' in seen[0].content
     await gw.close_stt("t-voix", "s1", 61.6)
     assert seen[1].url.path == "/api/jarvis/stt-session/s1/close" and b'"seconds":62' in seen[1].content
+
+
+def test_unknown_paths_render_the_neutral_nginx_404():
+    """F-289 / SF-289-04 — mode privé : /voice/** est exposé sur l'hôte du portail ; aucune erreur ne doit signer
+    le service (plus de JSON FastAPI), toutes rendent la 404 intégrée de nginx."""
+    gw, _ = fake_gateway()
+    client = TestClient(create_app(gw, 2, stt_factory=False, turn_factory=False))
+    neutral = (b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
+               b"<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n</html>\r\n")
+    for method, path in (("GET", "/voice/"), ("GET", "/voice/ws"), ("POST", "/health"), ("GET", "/voice/x")):
+        resp = client.request(method, path)
+        assert resp.status_code == 404, path
+        assert resp.content == neutral, path
+        assert resp.headers["content-type"].startswith("text/html")

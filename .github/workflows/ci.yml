@@ -248,6 +248,11 @@ jobs:
       - name: Build frontend
         run: cd frontend && npm run build
 
+      # F-289 / SF-289-04 — garde du mode privé sur le RENDU SERVI : le nginx réel de l'image devant un faux
+      # backend ; échoue si une réponse sans badge n'est pas la 404 neutre ou nomme l'application.
+      - name: Garde du mode privé (nginx servi)
+        run: ./frontend/scripts/garde-mode-prive.sh
+
   ci-ok:
     # LE check à exiger dans la protection de `main`. Vert si chaque job est vert ou sauté par le filtre.
     name: CI ok

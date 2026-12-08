@@ -20,6 +20,10 @@ metadata:
     nginx.ingress.kubernetes.io/proxy-send-timeout: "900"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
     cert-manager.io/cluster-issuer: letsencrypt-prod
+# F-289 / SF-289-04 : les routes `/oauth2` et `/login/oauth2` (hors `/api`) sont retirées. Google passe par
+# `/api/oauth2/authorization/google` et revient sur `/api/login/oauth2/code/google` (context-path `/api`) : ces deux
+# entrées n'atteignaient aucune route du backend et rendaient la page 404 de Tomcat, qui signe la pile. Elles tombent
+# désormais sur le frontend, donc sous la garde du mode privé.
 spec:
   tls:
     - hosts:
@@ -30,20 +34,6 @@ spec:
       http:
         paths:
           - path: /api
-            pathType: Prefix
-            backend:
-              service:
-                name: claude-gateway-backend
-                port:
-                  number: 8080
-          - path: /oauth2
-            pathType: Prefix
-            backend:
-              service:
-                name: claude-gateway-backend
-                port:
-                  number: 8080
-          - path: /login/oauth2
             pathType: Prefix
             backend:
               service:
