@@ -99,7 +99,9 @@ public final class JarvisCompanionScope {
             new Route("GET", "/pages/*"),
             // Le compagnon lui-même : sa version (routes publiques ; l'écran y joint son jeton).
             new Route("GET", "/runner/download/android"),
-            new Route("GET", "/runner/download/android/version"));
+            new Route("GET", "/runner/download/android/version"),
+            // F-289 / SF-289-01 — le pré-badgeage du mode privé : la WebView du compagnon a son propre pot de cookies.
+            new Route("POST", "/devices/badge"));
 
     private JarvisCompanionScope() {
     }
