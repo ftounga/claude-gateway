@@ -1235,6 +1235,11 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   badge sans effet). `unbadged_sightings` : `id`, `user_id` (FK cascade), `user_agent_hash`, `user_agent`,
   `last_seen_at`, unique `(user_id, user_agent_hash)` — requête authentifiée venue d'Internet sans badge valide,
   avertissement de l'écran d'activation, purgée à 30 jours. Listes filtrées `user_id`.
+- **private_mode_settings** — l'**état du mode privé** (F-289 / SF-289-02, migration `289-02`) : une seule ligne
+  (`id` = 1 ; absente = désactivé, l'état au déploiement). `enabled`, `recovery_code_hash` (SHA-256 du code de secours,
+  effacé à la désactivation), `activated_at`, `activated_by` (compte qui a activé : propriétaire des appareils
+  approuvés par le code de secours), `updated_at`. Lu par `PrivateGateFilter` (cache 3 s par pod) ; la variable
+  `APP_PRIVATE_MODE_FORCE_OFF=true` l'emporte (coupure d'urgence).
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table

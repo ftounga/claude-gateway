@@ -103,6 +103,11 @@ app:
   # URL du frontend, utilisée pour construire les liens d'e-mail (vérification, reset) et
   # la redirection post-connexion OAuth.
   frontend-url: ${APP_FRONTEND_URL:http://localhost:4200}
+  # F-289 — mode « appareils approuvés » (mode privé). L'interrupteur vit en base (écran ADMIN, désactivé au
+  # déploiement). force-off = COUPURE D'URGENCE depuis le cluster : la garde laisse tout passer quel que soit l'état
+  # en base (procédure : docs/ops/mode-prive.md). Lue au démarrage.
+  private-mode:
+    force-off: ${APP_PRIVATE_MODE_FORCE_OFF:false}
   mcp:
     # Serveur MCP (F-112 / SF-112-01). Origines de navigateur autorisées à joindre /api/mcp
     # (protection anti-rebinding DNS). Vide = toute origine acceptée (dev) ; les clients IA sans
