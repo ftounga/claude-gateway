@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-289 / SF-289-03 - LES LIENS D'AJOUT D'UN APPAREIL (mode prive).
+
+      Un lien a usage unique, valable 10 minutes, emis depuis un appareil approuve : ouvert sur le nouvel
+      appareil, il lui donne son badge. Seule l'empreinte SHA-256 du jeton est stockee. used_at pose une fois
+      (consommation atomique). Toute lecture filtre user_id ; suppression du compte en cascade.
+      Nouvelle table seulement : compatible avec un rollout. Rollback : la table se retire.
+    -->
+
+    <changeSet id="289-03-device-enrollment-links" author="claude-gateway">
+        <createTable tableName="device_enrollment_links">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_device_enrollment_links_user"
+                             referencedTableName="users" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="token_hash" type="varchar(64)"><constraints nullable="false" unique="true"
+                                                                      uniqueConstraintName="uk_device_enrollment_links_token"/></column>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="expires_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="used_at" type="timestamp with time zone"/>
+            <column name="used_device_id" type="uuid"/>
+        </createTable>
+        <createIndex tableName="device_enrollment_links" indexName="idx_device_enrollment_links_user">
+            <column name="user_id"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="device_enrollment_links"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

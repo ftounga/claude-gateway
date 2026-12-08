@@ -91,6 +91,9 @@ public class SecurityConfig {
                         // F-289 / SF-289-02 : la sous-requête `auth_request` du nginx du frontend (aucun JWT). La garde du
                         // mode privé (PrivateGateFilter, AVANT cette chaîne) a déjà décidé : 204 vide, rien d'autre.
                         .requestMatchers(HttpMethod.GET, "/private-gate/check").permitAll()
+                        // F-289 / SF-289-03 : un nouvel appareil s'approuve SANS session (lien à usage unique de 10 min,
+                        // ou code de secours) — c'est le jeton du chemin qui l'autorise, vérifié par le contrôleur.
+                        .requestMatchers("/devices/enroll/*", "/devices/recover/*").permitAll()
                         // F-243 / SF-243-03 : le retour OAuth de Google est une navigation de premier niveau (aucun
                         // jeton d'API) ; le compte est prouvé par le state à usage unique ET le témoin du navigateur.
                         .requestMatchers(HttpMethod.GET, "/jarvis/calendar/oauth/callback").permitAll()

@@ -130,6 +130,14 @@ public class PrivateModeService {
         return MessageDigest.isEqual(expected.getBytes(), presented.getBytes());
     }
 
+    /** Le compte qui a activé le mode : celui à qui le code de secours rattache un appareil. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<UUID> recoveryOwner() {
+        return repository.findById(PrivateModeSettings.SINGLETON_ID)
+                .filter(PrivateModeSettings::isEnabled)
+                .map(PrivateModeSettings::getActivatedBy);
+    }
+
     /** Oublie l'état gardé en mémoire (bascule sur ce pod, tests). */
     public void invalidateCache() {
         cached = null;
