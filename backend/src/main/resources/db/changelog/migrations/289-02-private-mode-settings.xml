@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-289 / SF-289-02 - L'ETAT DU MODE PRIVE (une seule ligne, id = 1).
+
+      Aucune ligne = mode desactive : c'est l'etat au deploiement. enabled bascule par l'ADMIN ;
+      recovery_code_hash = SHA-256 du code de secours (jamais le clair), efface a la desactivation.
+      Nouvelle table seulement : compatible avec un rollout (l'ancienne version l'ignore).
+      Rollback : la table se retire (= mode desactive).
+    -->
+
+    <changeSet id="289-02-private-mode-settings" author="claude-gateway">
+        <createTable tableName="private_mode_settings">
+            <column name="id" type="int"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="enabled" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="recovery_code_hash" type="varchar(64)"/>
+            <column name="activated_at" type="timestamp with time zone"/>
+            <column name="activated_by" type="uuid"/>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <rollback>
+            <dropTable tableName="private_mode_settings"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
