@@ -26,6 +26,8 @@ import logging
 import os
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .gateway import GatewayClient, GatewayUnavailable, TicketRejected
 from .session import SessionRegistry, VoiceSession, server_ts
@@ -97,6 +99,11 @@ def _real_turn_factory(commit, events) -> TurnDetector:
     return TurnDetector(SileroVad(), SmartTurn(), commit, events)
 
 
+#: F-289 — la 404 intégrée de nginx (``server_tokens off``, CRLF) : ce que voit un visiteur sans badge, partout.
+NEUTRAL_NOT_FOUND = (b"<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n"
+                     b"<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n</body>\r\n"
+                     b"</html>\r\n")
+
 #: Le détecteur de tour est consulté au moins à ce rythme, même sans audio (délai du texte final).
 TICK_S = 0.1
 
@@ -115,6 +122,13 @@ def create_app(gateway: GatewayClient | None = None, max_sessions: int | None = 
     registry = SessionRegistry(max_sessions or int(os.environ.get("JARVIS_VOICE_MAX_SESSIONS", "8")))
     app = FastAPI(title="jarvis-voice", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.registry = registry
+
+    @app.exception_handler(StarletteHTTPException)
+    async def neutral_errors(request, exc: StarletteHTTPException):
+        # F-289 / SF-289-04 — mode privé : l'ingress expose /voice/** sur le même hôte que le portail. Le JSON
+        # d'erreur de FastAPI ({"detail":"Not Found"}) signait un service ; toute erreur HTTP rend la 404 intégrée
+        # de nginx, octet pour octet celle du frontend et du backend (NeutralNotFound).
+        return Response(content=NEUTRAL_NOT_FOUND, status_code=404, media_type="text/html")
 
     @app.get("/health")
     async def health() -> dict:
