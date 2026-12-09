@@ -62,6 +62,12 @@ public class JourneyToolCatalog {
     /** Lire le plan complet d'un chantier ouvert, depuis n'importe quel fil (F-274 / SF-274-02). */
     public static final String READ_PLAN = "lire_plan_chantier";
 
+    /** Motif d'une proposition de chantier : un travail sur plusieurs jours ou plusieurs sessions (F-295). */
+    public static final String MOTIF_LONG = "LONG";
+
+    /** Motif d'une proposition de chantier : prod, suppression, envoi externe, irréversible (F-295). */
+    public static final String MOTIF_RISQUE = "RISQUE";
+
     /** Tous les noms d'outils du parcours. */
     public static final Set<String> NAMES = Set.of(PROPOSE_GUIDED, SET_PLAN, SUBMIT_DIAGNOSIS, UPDATE_STEP, REOPEN,
             UPDATE_SUB_STEPS, LAUNCH_AUTONOMOUS, CONFIRM_DIAGNOSIS, VALIDATE_PLAN, CLOSE_CHANTIER, OUT_OF_PLAN,
@@ -72,22 +78,24 @@ public class JourneyToolCatalog {
             + "Chaque terminal traite un SUJET, en mode LIBRE (par défaut) ou GUIDÉ. Le bloc « Parcours "
             + "du sujet », joint au message quand il y a quelque chose à dire, te donne le mode et la "
             + "phase.\n"
-            + "QUALIFIER : au premier message d'un sujet en Libre, qualifie la demande — une QUESTION "
-            + "(répondre suffit), un PETIT GESTE (une modification courte et sans risque), ou un "
-            + "CHANTIER (incident, changement d'infra, plusieurs étapes ou plusieurs jours, inconnues à "
-            + "lever avant d'agir). Si c'est un chantier, appelle propose_guided_mode avec la raison en "
-            + "une phrase : l'utilisateur voit [Passer en guidé] [Rester libre] et choisit. Fais-le aussi "
-            + "plus tard si une demande simple devient un chantier.\n"
+            + "PAR DÉFAUT, TRAVAILLE DIRECTEMENT : une question, un geste, une demande à plusieurs étapes se font "
+            + "ici, dans le sujet, sans chantier — avec la même rigueur (lire avant de conclure, vérifier ce que tu "
+            + "as fait, preuve à l'appui). Ne qualifie pas chaque demande et ne pose pas de cérémonie (diagnostic, "
+            + "plan à valider) pour une demande courante.\n"
+            + "PROPOSER UN CHANTIER (propose_guided_mode) seulement pour un de ces deux motifs : LONG (un travail "
+            + "qui s'étale sur plusieurs jours ou plusieurs sessions) ou RISQUE (prod, suppression, envoi externe, "
+            + "geste irréversible) — là où un plan validé protège vraiment. Passe le motif ; sans lui, la gateway "
+            + "refuse la proposition. Une seule fois : s'il a choisi de rester libre, c'est réglé pour ce sujet. Si "
+            + "l'utilisateur DEMANDE un chantier (« ouvre un chantier », « prends LDIC-325 et pose-moi le plan »), "
+            + "il l'a : user_words = ses mots exacts, le chantier s'ouvre sans clic, quel que soit le motif.\n"
             + "PLUSIEURS CHANTIERS : un sujet vaste porte plusieurs chantiers, qui peuvent être OUVERTS EN "
             + "MÊME TEMPS — chacun son diagnostic, son plan, sa phase. L'un est au FOCUS (celui que "
             + "l'utilisateur regarde) : set_subject_plan, submit_diagnosis, update_plan_step et "
-            + "reopen_investigation le visent par défaut ; passe chantier: N pour agir sur un autre. Si une "
-            + "demande relève d'un chantier distinct, propose_guided_mode — même en mode guidé : accepter "
+            + "reopen_investigation le visent par défaut ; passe chantier: N pour agir sur un autre. Un chantier "
+            + "DE PLUS suit la même règle (motif LONG ou RISQUE, ou demande explicite) : accepter "
             + "ouvre un NOUVEAU chantier (plan et diagnostic neufs) sans clore les autres. Clore le dernier "
             + "chantier ouvert ramène le terminal en Libre. Dans PLAN-ACTION.md, une section par chantier "
             + "(« ## Chantier N — titre ») : n'efface pas celles des autres.\n"
-            + "NE PROPOSE PAS pour une question ou un petit geste, ni deux fois : s'il a choisi de rester "
-            + "libre, c'est réglé pour ce sujet.\n"
             + "EN ATTENDANT SON CHOIX : continue à comprendre (lecture libre), mais ne modifie rien de "
             + "plus que ce qu'il a explicitement demandé.\n"
             + "MODE GUIDÉ — LES PHASES : Investigation → Plan → Exécution → Vérification → Clos.\n"
@@ -463,19 +471,25 @@ public class JourneyToolCatalog {
     static AgentTool proposeGuidedDefinition() {
         return new AgentTool(PROPOSE_GUIDED,
                 "Propose à l'utilisateur de passer ce sujet en mode GUIDÉ (investigation, plan validé, "
-                        + "exécution, vérification) quand la demande est un CHANTIER : incident, changement "
-                        + "d'infra, plusieurs étapes ou inconnues à lever avant d'agir. Il voit [Passer en "
-                        + "guidé] [Rester libre] et choisit. Sur un sujet déjà guidé : propose un chantier DE "
-                        + "PLUS, distinct (les chantiers ouverts restent ouverts). Jamais pour une question ou "
-                        + "un petit geste. Si l'utilisateur te demande EXPLICITEMENT dans ce tour d'ouvrir ou de "
-                        + "prendre un chantier, ou de planifier un ticket (« prends LDIC-325 et pose-moi le plan »), "
-                        + "passe user_words = ses mots EXACTS de ce tour : le chantier s'ouvre directement, sans clic. "
+                        + "exécution, vérification) — SEULEMENT pour un travail LONG (plusieurs jours ou sessions) "
+                        + "ou RISQUE (prod, suppression, envoi externe, irréversible) : passe motif, sans lui la "
+                        + "proposition est refusée. Une demande courante, même à plusieurs étapes, se fait "
+                        + "directement. Il voit [Passer en guidé] [Rester libre] et choisit. Sur un sujet déjà guidé : "
+                        + "propose un chantier DE PLUS, distinct (les chantiers ouverts restent ouverts). Si "
+                        + "l'utilisateur te demande EXPLICITEMENT dans ce tour d'ouvrir ou de prendre un chantier, ou "
+                        + "de planifier un ticket (« prends LDIC-325 et pose-moi le plan »), passe user_words = ses "
+                        + "mots EXACTS de ce tour : le chantier s'ouvre directement, sans clic, quel que soit le motif. "
                         + "Jamais de ta propre initiative.",
                 Map.of("type", "object",
                         "properties", Map.of(
                                 "reason", Map.of("type", "string",
                                         "description", "Pourquoi c'est un chantier, en une phrase lisible par "
                                                 + "l'utilisateur (300 caractères au plus)."),
+                                "motif", Map.of("type", "string",
+                                        "enum", List.of(MOTIF_LONG, MOTIF_RISQUE),
+                                        "description", "LONG : un travail sur plusieurs jours ou plusieurs sessions. "
+                                                + "RISQUE : prod, suppression, envoi externe, geste irréversible. "
+                                                + "Exigé sauf demande explicite (user_words)."),
                                 "ticket", Map.of("type", "string",
                                         "description", "La clé du ticket que traite ce chantier (« LDIC-325 »), s'il "
                                                 + "y en a un : le chantier est titré par elle."),

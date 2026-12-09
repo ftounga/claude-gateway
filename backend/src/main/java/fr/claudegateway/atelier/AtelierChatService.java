@@ -775,8 +775,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "(\"etape\" null) : un message ou un mail utile hors du plan, un approfondissement, au "
                     + "plus UNE option d'un autre chantier ouvert — ne les sacrifie pas au chantier. Tant "
                     + "qu'une étape reste à faire, la colonne Chantier n'est jamais vide. 7 options au plus "
-                    + "en tout. Une fois le chantier clos, une option peut proposer d'ouvrir un nouveau "
-                    + "chantier si un besoin distinct apparaît. Hors mode guidé : 2 à 4 options, pas de "
+                    + "en tout. Une option ne propose d'ouvrir un chantier que pour un travail long (plusieurs "
+                    + "jours) ou risqué (prod, suppression, envoi externe, irréversible). Hors mode guidé : 2 à 4 options, pas de "
                     + "champ \"etape\".\n"
                     + "- Aucun bloc si aucune suite n'est évidente, si tu poses une question à "
                     + "l'utilisateur, ou si le tour est inachevé : pas de suggestion de remplissage.\n"
@@ -2351,25 +2351,16 @@ public class AtelierChatService implements RelayInterruptTarget {
     }
 
     /**
-     * Préfixe la consigne du tour par le parcours du sujet (F-176) : rien en Libre (Q4).
+     * Préfixe la consigne du tour par le parcours du sujet (F-176) : rien en Libre (Q4). La proposition en attente
+     * n'est dite que là où les outils du parcours sont donnés — sinon l'agent lirait une consigne qu'il ne peut pas
+     * suivre. F-295 / SF-295-01 : plus aucune invitation à qualifier la demande ni à proposer un chantier.
      * Best-effort : un échec laisse la consigne telle quelle.
      */
     String withJourney(UUID userId, Workspace workspace, String consigne) {
-        return withJourney(userId, workspace, consigne, false);
-    }
-
-    /**
-     * Même chose, en sachant si c'est le premier message du sujet (F-176 / SF-176-02). La qualification
-     * et la proposition en attente ne sont dites que là où les outils du parcours sont donnés — sinon
-     * l'agent lirait une consigne qu'il ne peut pas suivre.
-     */
-    String withJourney(UUID userId, Workspace workspace, String consigne, boolean firstTurn) {
         fr.claudegateway.atelier.journey.SubjectJourney journey = journeyOf(userId, workspace);
         boolean toolsOpen = journeyToolExecutor != null && journeyToolCatalog.isOpenFor(userId, workspace);
-        String note = toolsOpen
-                ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey, firstTurn)
-                : (journey != null && journey.isGuided()
-                        ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey) : "");
+        String note = toolsOpen || (journey != null && journey.isGuided())
+                ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey) : "";
         // F-221 / SF-221-01 : un tour de chantier le sait — dans le MESSAGE, jamais au système (F-134).
         Integer lane = workspace == null ? null : workspace.getTurnChantier();
         if (lane != null) {
@@ -3719,9 +3710,7 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
         List<AgentMessage> messages = buildReplayMessages(userId, workspace, replayFacts);
-        // F-176 / SF-176-02 : aucun tour rejoué = premier message du sujet (ou nouveau départ) — l'agent
-        // y qualifie la demande. Posé APRÈS la relecture de l'historique pour le savoir.
-        consigne = withJourney(userId, workspace, consigne, messages.isEmpty());
+        consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
         // parole de l'utilisateur ; le message PERSISTÉ reste sa parole. Tour tapé : consigne inchangée à l'octet près.
