@@ -7,7 +7,7 @@
 `F-290` — « Go », c'est go (besoin `24c83dba-f11f-4c4b-b18a-dc404912cf6f`, BUG)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09
