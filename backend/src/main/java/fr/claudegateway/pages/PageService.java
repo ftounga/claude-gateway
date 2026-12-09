@@ -155,19 +155,48 @@ public class PageService {
         versions.findByPageIdAndUserIdAndVersion(page.getId(), userId, wanted)
                 .orElseThrow(PageNotFoundException::new);
         byte[] content = store.html(userId, page.getId(), wanted).orElseThrow(PageNotFoundException::new);
-        // F-142 / SF-142-22 : les images en pièce jointe sont embarquées en data: URI à la livraison —
-        // sinon la CSP (origine opaque, 'self' sans origine) les bloque inline. Le stockage reste
-        // pristine (l'image reste rangée UNE fois), et le lien « ouvrir en grand » reste relatif.
-        // La lecture des pièces jointes est bornée au propriétaire (isolation user_id).
-        final int served = wanted;
-        byte[] withImages = PageImageInliner.inline(content,
-                name -> store.attachment(userId, page.getId(), served, name));
-        // F-142 / SF-142-01 : les diagrammes Mermaid sont rendus à la livraison (le stockage reste
-        // pristine, le code éditable). Une page sans image ni bloc Mermaid repart octet pour octet identique.
-        return new PageContent(page, wanted, PageMermaidRuntime.render(withImages), "text/html; charset=utf-8");
+        return new PageContent(page, wanted, render(userId, page.getId(), wanted, content), "text/html; charset=utf-8");
     }
 
-    /** Une pièce jointe d'une version d'une page du compte, ou vide. */
+    /**
+     * Le rendu d'un document HTML de la version à la livraison — l'entrée comme une page sœur d'un site (F-290).
+     *
+     * <p>F-142 / SF-142-22 : les images en pièce jointe sont embarquées en data: URI — sinon la CSP (origine opaque,
+     * 'self' sans origine) les bloque inline. Le stockage reste pristine (l'image reste rangée UNE fois), et le lien
+     * « ouvrir en grand » reste relatif. La lecture des pièces jointes est bornée au propriétaire (isolation
+     * user_id). F-142 / SF-142-01 : les diagrammes Mermaid sont rendus à la livraison. Un document sans image ni
+     * bloc Mermaid repart octet pour octet identique.</p>
+     */
+    private byte[] render(UUID userId, UUID pageId, int version, byte[] content) {
+        byte[] withImages = PageImageInliner.inline(content, name -> store.attachment(userId, pageId, version, name));
+        return PageMermaidRuntime.render(withImages);
+    }
+
+    /**
+     * L'entrée telle que l'écran la lit (F-290 / SF-290-01) : celle de {@link #html}, plus le routeur
+     * ({@link PageSiteRouter}) si la version est un <b>site</b>. Une page simple est rendue exactement comme par
+     * {@link #html}.
+     */
+    @Transactional(readOnly = true)
+    public PageContent servedEntry(UUID userId, UUID pageId, Integer version) {
+        PageContent entry = html(userId, pageId, version);
+        if (!isSite(userId, pageId, entry.version())) {
+            return entry;
+        }
+        return new PageContent(entry.page(), entry.version(), PageSiteRouter.inject(entry.content()),
+                entry.contentType());
+    }
+
+    /** Vrai si la version joint au moins une page {@code .html} : c'est un site (F-290). */
+    @Transactional(readOnly = true)
+    public boolean isSite(UUID userId, UUID pageId, int version) {
+        return store.attachmentNames(userId, pageId, version).stream().anyMatch(PageAttachments::isHtmlPage);
+    }
+
+    /**
+     * Une pièce jointe d'une version d'une page du compte, ou vide. Une page sœur d'un site ({@code .html}, F-290)
+     * est rendue comme l'entrée (images, Mermaid) et porte le routeur ; {@code index.html} désigne l'entrée.
+     */
     @Transactional(readOnly = true)
     public Optional<PageContent> attachment(UUID userId, UUID pageId, Integer version, String name) {
         Optional<Page> page = pages.findByIdAndUserId(pageId, userId);
@@ -179,8 +208,16 @@ public class PageService {
         if (type.isEmpty() || versions.findByPageIdAndUserIdAndVersion(pageId, userId, wanted).isEmpty()) {
             return Optional.empty();
         }
-        return store.attachment(userId, pageId, wanted, name)
+        if (PageAttachments.ENTRY.equals(name)) {
+            return Optional.of(servedEntry(userId, pageId, wanted));
+        }
+        Optional<PageContent> raw = store.attachment(userId, pageId, wanted, name)
                 .map(content -> new PageContent(page.get(), wanted, content, type.get()));
+        if (!PageAttachments.isHtmlPage(name)) {
+            return raw;
+        }
+        return raw.map(sister -> new PageContent(sister.page(), wanted,
+                PageSiteRouter.inject(render(userId, pageId, wanted, sister.content())), sister.contentType()));
     }
 
     /**
@@ -342,11 +379,22 @@ public class PageService {
         if (attachments == null || attachments.isEmpty()) {
             return Map.of();
         }
-        if (attachments.size() > limits.maxAttachments()) {
+        // F-290 (D2) : une version qui joint des pages .html est un site — sa borne de fichiers est celle d'un site.
+        boolean site = attachments.keySet().stream().anyMatch(PageAttachments::isHtmlPage);
+        if (site && attachments.size() + 1 > limits.maxSiteFiles()) {
+            throw new PageRejectedException("Site trop grand : " + limits.maxSiteFiles() + " fichiers au plus, "
+                    + "point d'entrée compris (" + (attachments.size() + 1) + " reçus). Retire les fichiers inutiles "
+                    + "ou publie le site en plusieurs pages.");
+        }
+        if (!site && attachments.size() > limits.maxAttachments()) {
             throw new PageRejectedException("Trop de pièces jointes : " + limits.maxAttachments() + " au plus.");
         }
         Map<String, byte[]> files = new LinkedHashMap<>();
         for (Map.Entry<String, byte[]> entry : attachments.entrySet()) {
+            if (PageAttachments.ENTRY.equals(entry.getKey())) {
+                throw new PageRejectedException("« index.html » est réservé au point d'entrée de la page : passe-le "
+                        + "comme document (html ou path), pas comme pièce jointe.");
+            }
             if (!PageAttachments.isValidName(entry.getKey())) {
                 throw new PageRejectedException("Nom de pièce jointe refusé : « " + entry.getKey()
                         + " ». Un nom plat (lettres, chiffres, point, tiret), sans dossier, d'extension parmi : "

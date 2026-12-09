@@ -79,8 +79,10 @@ public class PagePdfService {
         PageService.PageContent content = pageService.html(userId, pageId, version);
         String html = new String(content.content(), StandardCharsets.UTF_8);
         Lot lot = new Lot();
+        // F-290 (D6) : le PDF d'un site imprime son entrée ; ses pages sœurs n'entrent pas dans le lot, où elles
+        // évinceraient les vraies ressources (feuilles de style, images, polices) sous MAX_RESOURCES.
         pageService.attachments(userId, pageId, content.version()).forEach((name, bytes) ->
-                PageAttachments.contentType(name).ifPresent(type ->
+                PageAttachments.contentType(name).filter(type -> !PageAttachments.isHtmlPage(name)).ifPresent(type ->
                         lot.add(new PagePdfRenderer.Resource(attachmentUrl(name), type, bytes))));
         if (html.contains(PageMermaidRuntime.SCRIPT_URL)) {
             mermaidLibrary().ifPresent(bytes -> lot.add(new PagePdfRenderer.Resource(

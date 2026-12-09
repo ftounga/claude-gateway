@@ -155,6 +155,8 @@ app:
     max-account-bytes: ${APP_PAGES_MAX_ACCOUNT_BYTES:524288000}
     max-versions: ${APP_PAGES_MAX_VERSIONS:10}
     max-attachments: ${APP_PAGES_MAX_ATTACHMENTS:20}
+    # F-290 : une version qui joint des pages .html (un site) compte jusqu'à 200 fichiers, sous les mêmes 8 Mo.
+    max-site-files: ${APP_PAGES_MAX_SITE_FILES:200}
     # Durée du ticket de lecture d'une page dans l'écran (iframe) : court, il ne sert qu'à l'ouvrir.
     ticket-ttl: ${APP_PAGES_TICKET_TTL:PT10M}
     # F-184 : délai de l'impression d'une page en PDF par le service de rendu (app.diagrams.base-url).
