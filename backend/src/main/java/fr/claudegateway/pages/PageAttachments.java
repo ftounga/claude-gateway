@@ -32,7 +32,12 @@ public final class PageAttachments {
             Map.entry("csv", "text/csv; charset=utf-8"),
             Map.entry("txt", "text/plain; charset=utf-8"),
             Map.entry("md", "text/markdown; charset=utf-8"),
-            Map.entry("woff2", "font/woff2"));
+            Map.entry("woff2", "font/woff2"),
+            // F-291 : une page sœur d'un site, servie sous la même politique que l'entrée.
+            Map.entry("html", "text/html; charset=utf-8"));
+
+    /** Le nom du point d'entrée d'une version : jamais celui d'une pièce jointe (F-291, D1). */
+    public static final String ENTRY = "index.html";
 
     private PageAttachments() {
     }
@@ -53,6 +58,11 @@ public final class PageAttachments {
             return Optional.empty();
         }
         return Optional.ofNullable(TYPES.get(name.substring(dot + 1).toLowerCase(Locale.ROOT)));
+    }
+
+    /** Vrai si ce nom désigne une page HTML — une page sœur d'un site (F-291). */
+    public static boolean isHtmlPage(String name) {
+        return contentType(name).filter(type -> type.startsWith("text/html")).isPresent();
     }
 
     /** Les extensions acceptées, pour le message de refus. */

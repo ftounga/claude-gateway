@@ -56,6 +56,8 @@ class PrivateGateExemptionsTest {
             "GET,/oauth2/authorization/google",
             "GET,/login/oauth2/code/google",
             "GET,/p/xyz",
+            "GET,/p/t1.abc.def/findings.html",
+            "GET,/p/t1.abc.def/index.html",
             "GET,/pages/lib/mermaid.js",
             "GET,/devices",
             "POST,/devices/badge",
