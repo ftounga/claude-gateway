@@ -1002,4 +1002,151 @@ class SubjectJourneyChantiersIntegrationTest {
         journeyRepository.save(focus);
         assertThat(service.openChantiersWithTicket(aliceId, "LDIC-330")).isEmpty();
     }
+
+    // ------------------------------------------------------------------ F-290 / SF-290-01 : « go », c'est go
+
+    /** Un tour d'utilisateur avec son identité : la liste vivante de ses textes (comme le harnais la passe). */
+    private static JourneyToolExecutor.TurnContext turnOf(java.util.List<String> live) {
+        return JourneyToolExecutor.TurnContext.ofUser(live, live);
+    }
+
+    private java.util.List<String> planValidatedDetails() {
+        return eventRepository.findAll().stream()
+                .filter(e -> SubjectJourneyEvent.PLAN_VALIDATED.equals(e.getType()))
+                .map(SubjectJourneyEvent::getDetail).toList();
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : le go du message d'ouverture valide le premier plan, l'exécution suit dans le même tour")
+    void goInOpeningMessageValidatesFirstPlan() throws Exception {
+        java.util.List<String> live = new java.util.ArrayList<>(
+                java.util.List.of("Ok crée les tickets qu'il faut. Livre les besoins du registre, tu as le go."));
+        JourneyToolExecutor.TurnContext turn = turnOf(live);
+        JourneyToolExecutor.Outcome opened = tool(JourneyToolCatalog.PROPOSE_GUIDED,
+                "{\"reason\":\"Livrer les besoins du registre\",\"user_words\":\"Livre les besoins du registre\"}",
+                turn);
+        assertThat(opened.content()).startsWith("Chantier 1 ouvert").contains("vaut validation du premier plan")
+                .doesNotContain("arrête-toi là");
+        JourneyToolExecutor.Outcome diagnosis = tool(JourneyToolCatalog.SUBMIT_DIAGNOSIS,
+                "{\"chantier\":1,\"diagnosis\":\"3 besoins prêts\",\"evidence\":\"registre lu\","
+                        + "\"confidence\":\"ELEVEE\"}", turn);
+        assertThat(diagnosis.content()).contains("S'il t'a demandé dans CE tour de planifier, de faire ou de livrer");
+        tool(JourneyToolCatalog.CONFIRM_DIAGNOSIS, "{\"chantier\":1,\"user_words\":\"Livre les besoins\"}", turn);
+        JourneyToolExecutor.Outcome set = tool(JourneyToolCatalog.SET_PLAN,
+                "{\"chantier\":1,\"steps\":[{\"title\":\"Créer les tickets\",\"risk\":\"EXTERNE\"},"
+                        + "{\"title\":\"Livrer\",\"risk\":\"REVERSIBLE\"}]}", turn);
+        assertThat(set.content()).contains(JourneyToolExecutor.GO_COVERS_FIRST_PLAN).contains("Sans ce go");
+        JourneyToolExecutor.Outcome ok = tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":1,\"user_words\":\"tu as le go\"}", turn);
+        assertThat(ok.error()).isFalse();
+        assertThat(ok.content()).startsWith("Chantier 1 : Plan v1 validé");
+        getJourney(aliceToken).andExpect(jsonPath("$.phase", is("EXECUTION")));
+        // La porte est ouverte : l'exécution enchaîne, sans clic.
+        assertThat(JourneyGate.isClosed(service.forLane(aliceId, ws(), 1))).isFalse();
+        assertThat(tool(JourneyToolCatalog.UPDATE_STEP, "{\"chantier\":1,\"step\":1,\"status\":\"FAIT\"}", turn)
+                .content()).contains("Étape 1 à jour");
+        // Le plan reste journalisé, validé par le go de l'utilisateur, message nommé.
+        assertThat(planValidatedDetails()).anyMatch(d -> d.startsWith("chantier 1 · v1")
+                && d.contains("écrit « tu as le go »") && d.endsWith("message d'ouverture du tour"));
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : sans go, le plan attend sa validation (texte, porte, citation inventée refusée)")
+    void withoutGoThePlanWaits() throws Exception {
+        java.util.List<String> live = new java.util.ArrayList<>(java.util.List.of("Pose-moi le plan pour le DNS."));
+        JourneyToolExecutor.TurnContext turn = turnOf(live);
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"DNS\",\"user_words\":\"Pose-moi le plan\"}", turn);
+        service.submitDiagnosis(aliceId, ws(), 1, "zone absente", "dig", "ELEVEE");
+        tool(JourneyToolCatalog.CONFIRM_DIAGNOSIS, "{\"chantier\":1,\"user_words\":\"Pose-moi le plan\"}", turn);
+        JourneyToolExecutor.Outcome set = tool(JourneyToolCatalog.SET_PLAN,
+                "{\"chantier\":1,\"steps\":[{\"title\":\"Créer la zone\",\"risk\":\"EXTERNE\"}]}", turn);
+        assertThat(set.content()).contains("puis termine ton tour");
+        // L'agent ne peut pas inventer le go : la citation doit être dans ce que l'utilisateur a écrit.
+        assertThat(tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":1,\"user_words\":\"go\"}", turn).content()).contains("ne figurent pas");
+        getJourney(aliceToken).andExpect(jsonPath("$.phase", is("PLAN")));
+        assertThat(JourneyGate.refusal(service.forLane(aliceId, ws(), 1), JourneyPlan.Risk.EXTERNE))
+                .contains("attend la validation");
+        // Course autonome : le texte d'arrêt est inchangé, et la validation écrite reste impossible.
+        assertThat(tool(JourneyToolCatalog.SET_PLAN,
+                "{\"chantier\":1,\"steps\":[{\"title\":\"Créer la zone\",\"risk\":\"EXTERNE\"}]}").content())
+                .contains("puis termine ton tour").doesNotContain("vaut validation du premier plan");
+        assertThat(planValidatedDetails()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : un go écrit pendant que le plan attend le valide sans clic, au tour suivant")
+    void goWhilePlanWaits() throws Exception {
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"DNS\",\"user_words\":\"ouvre un chantier\"}",
+                saidNow("ouvre un chantier"));
+        service.submitDiagnosis(aliceId, ws(), 1, "zone absente", "dig", "ELEVEE");
+        service.confirmDiagnosis(aliceId, ws(), 1);
+        service.setPlan(aliceId, ws(), 1, plan("Créer la zone"));
+        java.util.List<String> next = new java.util.ArrayList<>(java.util.List.of("GO"));
+        JourneyToolExecutor.Outcome ok = tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":1,\"user_words\":\"GO\"}", turnOf(next));
+        assertThat(ok.error()).isFalse();
+        getJourney(aliceToken).andExpect(jsonPath("$.phase", is("EXECUTION")));
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : un amendement à revalider n'est couvert que par un go écrit APRÈS lui")
+    void amendmentNeedsAGoWrittenAfterIt() throws Exception {
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"Atlantis\",\"user_words\":\"ouvre\"}", saidNow("ouvre"));
+        service.submitDiagnosis(aliceId, ws(), 1, "drift", "plan", "ELEVEE");
+        service.confirmDiagnosis(aliceId, ws(), 1);
+        service.setPlan(aliceId, ws(), 1, planJson("[{\"title\":\"atlantis apply\",\"risk\":\"EXTERNE\","
+                + "\"verify\":\"plan vide\"}]"));
+        java.util.List<String> live = new java.util.ArrayList<>(java.util.List.of("Tu as le go. Faisons le"));
+        JourneyToolExecutor.TurnContext turn = turnOf(live);
+        assertThat(tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":1,\"user_words\":\"Tu as le go\"}", turn).error()).isFalse();
+        // Échec Atlantis : l'étape externe est modifiée (même objectif) — elle n'entre pas sans nouvelle validation.
+        JourneyToolExecutor.Outcome amended = tool(JourneyToolCatalog.SET_PLAN,
+                "{\"chantier\":1,\"same_objective\":true,\"steps\":[{\"title\":\"atlantis apply\",\"risk\":\"EXTERNE\","
+                        + "\"verify\":\"plan vide après unlock\"}]}", turn);
+        assertThat(amended.content()).contains("REVALIDÉ").contains("APRÈS cet amendement");
+        // Le go d'avant l'amendement ne le couvre pas : refusé, la porte reste fermée à l'externe.
+        assertThat(tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":2,\"user_words\":\"Tu as le go\"}", turn).content())
+                .contains("posé APRÈS ces mots");
+        assertThat(JourneyGate.isClosed(service.forLane(aliceId, ws(), 1))).isTrue();
+        // L'utilisateur précise pendant le tour : ce go-là, écrit après, le valide.
+        live.add("ok go pour la v2");
+        JourneyToolExecutor.Outcome ok = tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":2,\"user_words\":\"go\"}", turnOf(live));
+        assertThat(ok.error()).isFalse();
+        assertThat(planValidatedDetails()).anyMatch(d -> d.startsWith("chantier 1 · v2 · amendement")
+                && d.endsWith("précision 1 du tour"));
+        // Objectif changé dans un tour : le go de ce tour ne le couvre pas ; un go au tour suivant, si.
+        JourneyToolExecutor.Outcome changed = tool(JourneyToolCatalog.SET_PLAN,
+                "{\"chantier\":1,\"steps\":[{\"title\":\"migrer vers OpenTofu\",\"risk\":\"REVERSIBLE\"}]}",
+                turnOf(live));
+        assertThat(changed.content()).contains("L'objectif change");
+        assertThat(tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":3,\"user_words\":\"go\"}", turnOf(live)).content())
+                .contains("posé APRÈS ces mots");
+        java.util.List<String> next = new java.util.ArrayList<>(java.util.List.of("go"));
+        assertThat(tool(JourneyToolCatalog.VALIDATE_PLAN,
+                "{\"chantier\":1,\"version\":3,\"user_words\":\"go\"}", turnOf(next)).error()).isFalse();
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : le go d'Alice ne vaut rien pour Bob, et Bob ne valide pas le plan d'Alice")
+    void goIsolatedByUser() throws Exception {
+        java.util.List<String> live = new java.util.ArrayList<>(java.util.List.of("Livre, tu as le go"));
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"DNS\",\"user_words\":\"Livre\"}", turnOf(live));
+        service.submitDiagnosis(aliceId, ws(), 1, "zone absente", "dig", "ELEVEE");
+        service.confirmDiagnosis(aliceId, ws(), 1);
+        service.setPlan(aliceId, ws(), 1, plan("Créer la zone"));
+        UUID bobId = userRepository.findByEmail("bob-chantiers@ex.com").orElseThrow().getId();
+        fr.claudegateway.atelier.Workspace aliceWorkspace = workspaceRepository.findById(ws()).orElseThrow();
+        JourneyToolExecutor.Outcome bob = journeyTools.execute(bobId, aliceWorkspace, JourneyToolCatalog.VALIDATE_PLAN,
+                new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                        "{\"chantier\":1,\"version\":1,\"user_words\":\"tu as le go\"}"), turnOf(live));
+        assertThat(bob.error()).isTrue();
+        getJourney(aliceToken).andExpect(jsonPath("$.phase", is("PLAN")));
+        getJourney(bobToken).andExpect(status().isNotFound());
+        assertThat(planValidatedDetails()).isEmpty();
+    }
 }
