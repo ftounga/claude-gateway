@@ -71,6 +71,14 @@ public class JourneyToolCatalog {
     /** Motif d'une proposition de chantier : prod, suppression, envoi externe, irréversible (F-295). */
     public static final String MOTIF_RISQUE = "RISQUE";
 
+    /**
+     * Les outils qui <b>font avancer</b> un chantier (F-295 / SF-295-03) : un tour du fil du sujet qui en réussit un
+     * est rattaché à ce chantier. Hors liste : proposer (ce n'est pas du travail), le geste hors chantier (hors plan
+     * par définition) et la lecture du plan.
+     */
+    public static final Set<String> ADVANCING = Set.of(SET_PLAN, SUBMIT_DIAGNOSIS, CONFIRM_DIAGNOSIS, VALIDATE_PLAN,
+            UPDATE_STEP, UPDATE_SUB_STEPS, REOPEN, LAUNCH_AUTONOMOUS, CLOSE_CHANTIER, REOPEN_CHANTIER);
+
     /** Tous les noms d'outils du parcours. */
     public static final Set<String> NAMES = Set.of(PROPOSE_GUIDED, SET_PLAN, SUBMIT_DIAGNOSIS, UPDATE_STEP, REOPEN,
             UPDATE_SUB_STEPS, LAUNCH_AUTONOMOUS, CONFIRM_DIAGNOSIS, VALIDATE_PLAN, CLOSE_CHANTIER, OUT_OF_PLAN,

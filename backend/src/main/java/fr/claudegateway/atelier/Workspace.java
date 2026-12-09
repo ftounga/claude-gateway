@@ -412,6 +412,42 @@ public class Workspace {
     private boolean turnOutOfPlan;
 
     /**
+     * Les chantiers dont le tour en cours a fait avancer le plan (F-295 / SF-295-03), notés par les outils du parcours
+     * qui réussissent. Transitoire, jamais persisté ; remis à zéro à l'ouverture de chaque tour.
+     */
+    @Transient
+    private java.util.Set<Integer> turnAdvancedChantiers;
+
+    /** Note qu'un outil du parcours vient de faire avancer le chantier {@code number} dans ce tour. */
+    public void noteTurnAdvancedChantier(Integer number) {
+        if (number == null || number <= 0) {
+            return;
+        }
+        if (turnAdvancedChantiers == null) {
+            turnAdvancedChantiers = new java.util.LinkedHashSet<>();
+        }
+        turnAdvancedChantiers.add(number);
+    }
+
+    /** Oublie les chantiers notés : un nouveau tour commence. */
+    public void resetTurnAdvancedChantiers() {
+        turnAdvancedChantiers = null;
+    }
+
+    /**
+     * Le chantier auquel le tour en cours se rattache (F-295 / SF-295-03) : le fil du tour s'il est celui d'un chantier ;
+     * sinon le chantier, s'il est UNIQUE, dont le tour a fait avancer le plan ; sinon {@code null} (fil du sujet).
+     * Jamais le seul fait qu'un chantier soit ouvert.
+     */
+    public Integer turnAttributedChantier() {
+        if (turnChantier != null) {
+            return turnChantier;
+        }
+        return turnAdvancedChantiers != null && turnAdvancedChantiers.size() == 1
+                ? turnAdvancedChantiers.iterator().next() : null;
+    }
+
+    /**
      * <b>Archivé</b> (F-292 / SF-292-02) : mis à la corbeille ({@link #mergedIntoId} nul) ou fusionné dans un autre
      * sujet. Un sujet archivé n'apparaît dans <b>aucune liste</b> ({@link WorkspaceRepository}) mais se lit toujours
      * par son identifiant : ce qui le référence (journal, pages, consommation) continue de se résoudre. {@code null}
