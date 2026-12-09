@@ -102,6 +102,18 @@ public class SubjectJourneyEvent {
     /** Le focus passe sur un autre chantier ouvert (F-206). */
     public static final String CHANTIER_FOCUSED = "CHANTIER_FOCUSED";
 
+    /**
+     * Un chantier sans geste depuis {@code app.journey.auto-close.days} jours a été fermé par la gateway (F-295 /
+     * SF-295-02) : {@code detail} = « chantier N · inactif depuis J j · phase P ».
+     */
+    public static final String CHANTIER_AUTO_CLOSED = "CHANTIER_AUTO_CLOSED";
+
+    /**
+     * Un chantier fermé automatiquement a été rouvert (F-295 / SF-295-02) : {@code detail} = « chantier N · clic » ou
+     * « chantier N · écrit « citation » ».
+     */
+    public static final String CHANTIER_REOPENED = "CHANTIER_REOPENED";
+
     @Id
     @GeneratedValue
     @UuidGenerator
