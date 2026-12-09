@@ -1686,6 +1686,75 @@ describe('AtelierComponent', () => {
     });
   });
 
+  // F-294 / SF-294-01 — chaque sujet garde son brouillon ; la bascule n'interrompt rien.
+  describe('brouillon par sujet (F-294 / SF-294-01)', () => {
+    const other: WorkspaceSummary = {
+      id: 'w9', name: 'autre', createdAt: '2026-10-16T00:00:00Z', source: 'ARCHIVE', gitRepo: null,
+    };
+
+    it('A → B : le brouillon de A ne suit pas ; B → A : il revient', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.draft.set('vérifie les logs');
+      fixture.detectChanges();
+
+      component.selectWorkspace(other);
+      expect(component.draft()).toBe('');
+      component.draft.set('brouillon de B');
+      fixture.detectChanges();
+
+      component.selectWorkspace(summary);
+      expect(component.draft()).toBe('vérifie les logs');
+      component.selectWorkspace(other);
+      expect(component.draft()).toBe('brouillon de B');
+    });
+
+    it('un brouillon envoyé (vidé) ne revient pas', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.draft.set('éphémère');
+      fixture.detectChanges();
+      component.draft.set('');
+      fixture.detectChanges();
+
+      component.selectWorkspace(other);
+      component.selectWorkspace(summary);
+
+      expect(component.draft()).toBe('');
+    });
+
+    it('première ouverture : une phrase déjà déposée (brouillon Radar, lien) garde la priorité', () => {
+      setup();
+      component.activeWorkspaceId.set(null);
+      component.draft.set('phrase déposée');
+
+      component.selectWorkspace(other);
+
+      expect(component.draft()).toBe('phrase déposée');
+    });
+
+    it('un tour en cours sur A n\'est pas interrompu par la bascule, et on s\'y rebranche au retour', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      service.streamChat.and.returnValue(new Promise<void>(() => undefined));
+      component.draft.set('lance les tests');
+      component.send();
+      expect(component.submitting()).toBeTrue();
+
+      component.selectWorkspace(other);
+      service.attachTurn.calls.reset();
+      service.getTurnState.calls.reset();
+      component.selectWorkspace(summary);
+
+      expect(service.interruptChat).not.toHaveBeenCalled();
+      expect(service.interruptAgentSession).not.toHaveBeenCalled();
+      const reattached = service.getTurnState.calls.allArgs().some((args) => args[0] === 'w1')
+        || service.attachTurn.calls.allArgs().some((args) => args[0] === 'w1');
+      expect(reattached).toBeTrue();
+    });
+  });
+
   // F-198 / SF-198-02 — revenir sur un sujet : l'écran est l'état serveur, sans F5.
   describe('revenir sur un sujet (F-198 / SF-198-02)', () => {
     const other: WorkspaceSummary = {

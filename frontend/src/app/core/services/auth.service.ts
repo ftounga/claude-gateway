@@ -65,6 +65,11 @@ export class AuthService {
   readonly role = computed(() => this.decodeRole(this.tokenSignal()));
   /** Vrai si l'utilisateur courant est administrateur (pour l'affichage du lien Admin). */
   readonly isAdmin = computed(() => this.role() === 'ADMIN');
+  /**
+   * Identifiant du compte courant (claim `sub` du JWT), ou `null`. Sert seulement à CLOISONNER ce que l'écran garde
+   * sur l'appareil (F-294 : récents et brouillons par compte) — jamais à décider d'un accès.
+   */
+  readonly userId = computed(() => this.decodeClaim(this.tokenSignal(), 'sub'));
 
   /** URL de démarrage du flux OAuth Google (redirection pleine page). */
   readonly googleLoginUrl = '/api/oauth2/authorization/google';
@@ -161,14 +166,19 @@ export class AuthService {
 
   /** Décode le claim `role` du payload JWT (sans vérifier la signature — usage affichage uniquement). */
   private decodeRole(token: string | null): string | null {
+    return this.decodeClaim(token, 'role');
+  }
+
+  /** Lit un claim texte du payload JWT (sans vérifier la signature — usage affichage uniquement). */
+  private decodeClaim(token: string | null, name: string): string | null {
     if (!token) {
       return null;
     }
     try {
       const payload = token.split('.')[1];
       const json = atob(payload.replace(/-/g, '+').replace(/_/g, '/'));
-      const claims = JSON.parse(json) as { role?: string };
-      return claims.role ?? null;
+      const value = (JSON.parse(json) as Record<string, unknown>)[name];
+      return typeof value === 'string' && value.length > 0 ? value : null;
     } catch {
       return null;
     }

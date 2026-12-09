@@ -1244,6 +1244,13 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `user_id` (FK `users`, cascade — compte émetteur, propriétaire de l'appareil ajouté), `token_hash` (SHA-256 du jeton
   de l'URL `/api/devices/enroll/<jeton>`, unique), `created_at`, `expires_at` (+10 min), `used_at` (consommation
   atomique, usage unique), `used_device_id`. Purge quotidienne des liens expirés depuis plus d'un jour.
+- **background_processes** — les **process de fond des postes** (F-293 / SF-293-01, migration `293-01`) : une ligne
+  par (`host_id`, `process_key`) — fichier `CG_PROGRESS` ou commande `run_in_background` suivis par le runner. `user_id`
+  (FK `users`, cascade), `host_id` (FK `runner_hosts`, cascade), `workspace_id` (sujet déduit de `runner_audit` par
+  `call_id`, même compte et même poste ; nul si inconnu), `source`, `name`, `state` (RUNNING/DONE/FAILED/KILLED/LOST),
+  `step`, `done_count`/`total_count`, `unit`, `message`, `exit_code`, `tail` (8 lignes, 2 000 car.), `started_at`,
+  `last_signal_at`, `ended_at`, `notified`. Alimentée par `POST /runner/processes` (instantané complet), lue par
+  `GET /api/processes` (filtre `user_id`). Purge à l'ingestion des lignes finies depuis plus de 7 jours.
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table
