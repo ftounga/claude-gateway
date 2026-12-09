@@ -7,7 +7,7 @@ import { ClosedChantier, confidenceLabel, stepStatusLabel } from '../../core/mod
 /**
  * **Les chantiers clos du sujet** (F-176 / SF-176-11, décision D9) : un sujet vaste porte une suite de
  * chantiers ; ceux qui sont clos restent consultables — titre, dates, diagnostic, plan validé final.
- * Lecture seule.
+ * Lecture seule, sauf [Rouvrir] pour un chantier fermé automatiquement faute d'activité (F-295 / SF-295-02).
  */
 @Component({
   selector: 'app-terminal-journey-chantiers',
@@ -33,6 +33,15 @@ import { ClosedChantier, confidenceLabel, stepStatusLabel } from '../../core/mod
                 <span class="chantiers__title">Chantier {{ c.number }}{{ c.title ? ' — ' + c.title : '' }}</span>
                 <span class="chantiers__dates">{{ date(c.openedAt) }} → {{ date(c.closedAt) }}</span>
               </button>
+              @if (c.autoClosed) {
+                <div class="chantiers__auto">
+                  <span class="chantiers__dates">Fermé faute d'activité (14 jours sans geste).</span>
+                  <button mat-stroked-button type="button" class="chantiers__reopen" [disabled]="reopening() === c.number"
+                          [attr.aria-label]="'Rouvrir le chantier ' + c.number" (click)="reopen.emit(c.number)">
+                    Rouvrir
+                  </button>
+                </div>
+              }
               @if (open() === c.number) {
                 <div class="chantiers__detail">
                   @if (c.diagnosis) {
@@ -131,6 +140,14 @@ import { ClosedChantier, confidenceLabel, stepStatusLabel } from '../../core/mod
       font-size: 12px;
     }
 
+    .chantiers__auto {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--cg-space-2);
+      padding: 0 0 var(--cg-space-1) var(--cg-space-5);
+    }
+
     .chantiers__detail {
       padding-left: var(--cg-space-5);
     }
@@ -154,6 +171,10 @@ export class TerminalJourneyChantiersComponent {
   readonly chantiers = input<ClosedChantier[]>([]);
   readonly loading = input(false);
   readonly closed = output<void>();
+  /** Le chantier en cours de réouverture (bouton désactivé le temps de l'appel). */
+  readonly reopening = input<number | null>(null);
+  /** [Rouvrir] un chantier fermé automatiquement (F-295 / SF-295-02). */
+  readonly reopen = output<number>();
 
   /** Le chantier déplié (un à la fois). */
   readonly open = signal<number | null>(null);

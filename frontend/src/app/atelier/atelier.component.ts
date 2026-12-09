@@ -690,19 +690,43 @@ export class AtelierComponent implements OnInit, OnDestroy {
   }
 
   /**
-   * Le chantier au focus du terminal NON épinglé (sujet qui devient guidé, arrivée sur le sujet) : la disposition
-   * gardée sur l'appareil revient si ses chantiers sont encore ouverts, sinon le focus à gauche et, si un autre
-   * chantier tourne, le plus ancien à droite (F-221). Une fois le volet de gauche épinglé, le focus du serveur
-   * ne déplace plus rien (F-246).
+   * Le plus grand numéro de chantier vu sur le sujet affiché (F-295 / SF-295-04), ou `null` avant la première lecture
+   * du focus : distingue l'ARRIVÉE sur le sujet d'un chantier OUVERT pendant la session.
+   */
+  private seenChantierMax: number | null = null;
+
+  /**
+   * Le chantier au focus du terminal NON épinglé. À l'**arrivée** sur le sujet : la disposition gardée sur l'appareil
+   * revient si ses chantiers sont encore ouverts ; sinon le focus ne vient à gauche que si un tour tourne dans son fil
+   * (F-295 : un chantier ouvert ne capte plus les messages d'office — la gauche montre le fil du sujet) et, si un autre
+   * chantier tourne, le plus ancien à droite (F-221). **Pendant la session**, seul un chantier qui vient d'être
+   * ouvert (numéro jamais vu) vient à gauche : l'utilisateur vient de le demander. Une fois le volet de gauche épinglé,
+   * le focus du serveur ne déplace plus rien (F-246).
    */
   onFocusChantierChange(focus: number | null): void {
     const id = this.activeWorkspaceId();
-    if (!id || focus === null || this.paneLayout().left !== null || this.commonPinned()) {
+    if (!id || focus === null) {
+      return;
+    }
+    const known = [this.seenChantierMax ?? 0, ...this.paneChantiers().map((c) => c.number)];
+    const arrival = this.seenChantierMax === null;
+    const newlyOpened = !arrival && focus > Math.max(...known);
+    this.seenChantierMax = Math.max(focus, ...known);
+    if (this.paneLayout().left !== null || this.commonPinned()) {
+      return;
+    }
+    if (newlyOpened) {
+      this.applyLayout({ left: focus, right: this.paneLayout().right === focus ? null : this.paneLayout().right });
+      return;
+    }
+    if (!arrival) {
       return;
     }
     const open = this.paneChantiers().length > 0 ? this.paneChantiers().map((c) => c.number) : null;
     const saved = readLayout(id);
-    this.applyLayout(arrivalLayout(saved, focus, [], open));
+    if (saved !== null) {
+      this.applyLayout(arrivalLayout(saved, focus, [], open));
+    }
     this.atelier.getLanes(id).subscribe({
       next: ({ lanes }) => {
         if (!this.isDisplayed(id)) {
@@ -710,8 +734,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
         }
         this.noteLanes(lanes ?? []);
         const layout = this.paneLayout();
-        if (saved === null && layout.right === null && layout.left !== null) {
-          this.applyLayout(arrivalLayout(null, layout.left, lanes ?? [], open));
+        if (saved === null && layout.left === null && layout.right === null && !this.commonPinned()) {
+          this.applyLayout(arrivalLayout(null, focus, lanes ?? [], open));
         }
       },
       error: () => undefined,
@@ -843,6 +867,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
 
   /** Ferme le split : un autre sujet repart de SA disposition gardée (jamais celle du sujet quitté). */
   private resetSplit(): void {
+    this.seenChantierMax = null;
     this.chatLane.set(null);
     this.paneLayout.set(NO_PANES);
     this.commonPinned.set(false);

@@ -90,6 +90,11 @@ export class JourneyService {
   }
 
   /** [Clore] le chantier ouvert `number` (F-206) — le focus ne bouge que si c'était lui (F-220). */
+  /** [Rouvrir] un chantier fermé automatiquement : il revient dans sa phase d'avant, au focus (F-295 / SF-295-02). */
+  reopenChantier(workspaceId: string, number: number): Observable<SubjectJourney> {
+    return this.http.post<SubjectJourney>(`/api/workspaces/${workspaceId}/journey/chantiers/${number}/reopen`, {});
+  }
+
   closeChantier(workspaceId: string, number: number): Observable<SubjectJourney> {
     return this.http.post<SubjectJourney>(`/api/workspaces/${workspaceId}/journey/chantiers/${number}/close`, {});
   }
