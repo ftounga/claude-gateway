@@ -2833,6 +2833,19 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.governanceHostFiles = governanceHostFiles;
     }
 
+    /**
+     * Les dossiers des sujets sur le poste (F-290 / SF-290-01) : {@code create_subject} crée le dossier AVANT
+     * d'enregistrer le sujet, pour que le dépôt de gouvernance hérité (après validation) le trouve. {@code null}
+     * (formes historiques, tests) = comportement d'avant : aucun dossier créé.
+     */
+    private fr.claudegateway.atelier.sujets.SubjectFolderOps subjectFolderOps;
+
+    /** Branche les opérations de dossier des sujets (F-290 / SF-290-01). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderOps(fr.claudegateway.atelier.sujets.SubjectFolderOps subjectFolderOps) {
+        this.subjectFolderOps = subjectFolderOps;
+    }
+
     /** Branche la compaction automatique du fil (F-117 / SF-117-01). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompactionService(AtelierCompactionService compactionService) {
@@ -9080,15 +9093,28 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "puis reprends.");
         }
         try {
+            // F-290 / SF-290-01 : le DOSSIER d'abord. Le dépôt de gouvernance hérité part après la validation du
+            // sujet et lit le dossier du projet ; sans dossier, le runner répondait « introuvable » et le dépôt
+            // était abandonné en silence (pentest-aemi, pentests : ni GOUVERNANCE.md ni skills). Un chemin
+            // invalide lève ici, avant tout aller-retour au poste, la même erreur qu'openOnHost.
+            String normalized = fr.claudegateway.runner.host.RunnerProjectPath.normalize(name.strip());
+            if (subjectFolderOps != null
+                    && fr.claudegateway.atelier.sujets.SubjectFolderOps.safePath(normalized).isEmpty()) {
+                return ToolOutcome.error("Nom de sujet inexploitable : un nom de dossier simple (lettres, chiffres, "
+                        + "espaces, point, tiret, souligné), sans quote ni caractère spécial. Reprends.");
+            }
+            fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome folder = subjectFolderOps == null
+                    ? null
+                    : subjectFolderOps.ensureFolder(userId, fr.claudegateway.runner.exec.RunnerTargets.of(workspace),
+                            normalized);
             Workspace created = workspaceService.openOnHost(userId, hostId, name.strip(),
                     workspace.getName());
             String path = created.getProjectPath() == null ? name.strip() : created.getProjectPath();
             // Le dépôt de gouvernance est un effet de bord silencieux du chemin de création (F-75) :
             // il s'est déclenché sur la validation de la transaction, sans rien à narrer ici.
             return ToolOutcome.info("Sujet « " + created.getName() + " » créé sous la racine du poste ("
-                    + path + ", id : " + created.getId() + "), avec sa gouvernance héritée (STATE.md, PLAN-ACTION.md, skills) si le "
-                    + "poste est gouverné. Dépose maintenant l'information dans « " + path
-                    + " » avec write_file.");
+                    + path + ", id : " + created.getId() + ")" + folderNote(folder)
+                    + " Dépose maintenant l'information dans « " + path + " » avec write_file.");
         } catch (fr.claudegateway.runner.host.HostProjectExistsException ex) {
             // Jamais d'écrasement : le sujet existe déjà. On dépose dedans, ou on reclasse.
             return ToolOutcome.error("Ce sujet existe déjà : " + ex.getMessage()
@@ -9097,6 +9123,27 @@ public class AtelierChatService implements RelayInterruptTarget {
             return ToolOutcome.error("Nom de sujet inexploitable : " + ex.getMessage()
                     + " Donne un nom de dossier simple sous la racine, puis reprends.");
         }
+    }
+
+    /**
+     * Ce que {@code create_subject} dit du dossier sur le poste (F-290 / SF-290-01). Sans opérations de dossier
+     * branchées (formes historiques), la phrase d'avant F-290. Un échec n'est jamais tu : sans dossier, la
+     * gouvernance héritée ne s'est pas posée.
+     */
+    static String folderNote(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome folder) {
+        if (folder == null) {
+            return ", avec sa gouvernance héritée (STATE.md, PLAN-ACTION.md, skills) si le poste est gouverné.";
+        }
+        if (folder.inPlace()) {
+            return (folder == fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.ALREADY
+                    ? ", dossier déjà présent sur le poste" : ", dossier créé sur le poste")
+                    + ", avec sa gouvernance héritée (GOUVERNANCE.md, skills…) si le poste est gouverné.";
+        }
+        return ". ATTENTION : le dossier n'a PAS pu être créé sur le poste ("
+                + (folder == fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.UNREACHABLE
+                        ? "poste injoignable" : "commande refusée")
+                + ") : la gouvernance héritée n'a donc pas été déposée. Ton premier write_file créera le dossier ; "
+                + "dis à l'utilisateur d'appliquer ensuite la gouvernance du poste (écran Gouvernance, « Appliquer »).";
     }
 
     /**

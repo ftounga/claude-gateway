@@ -258,6 +258,67 @@ class AtelierChatServiceHandoffTest {
     }
 
     @Test
+    @DisplayName("SF-290-01 : create_subject crée le dossier sur le poste AVANT d'enregistrer le sujet")
+    void createSubjectCreatesTheFolderFirst() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        Workspace created = subject("pentests", hostId);
+        when(folders.ensureFolder(org.mockito.ArgumentMatchers.eq(userId), any(), org.mockito.ArgumentMatchers.eq("pentests")))
+                .thenReturn(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.DONE);
+        when(workspaceService.openOnHost(userId, hostId, "pentests", "Terminal du poste")).thenReturn(created);
+        agentProvider.enqueueToolCall("create_subject", "name", "pentests");
+        agentProvider.enqueueFinal("créé");
+
+        service.chatStreaming(userId, workspaceId, "crée pentests", listener);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(folders, workspaceService);
+        order.verify(folders).ensureFolder(org.mockito.ArgumentMatchers.eq(userId),
+                org.mockito.ArgumentMatchers.argThat(t -> hostId.equals(t.hostId()) && "".equals(t.projectPath())),
+                org.mockito.ArgumentMatchers.eq("pentests"));
+        order.verify(workspaceService).openOnHost(userId, hostId, "pentests", "Terminal du poste");
+        assertThat(savedTranscripts()).contains("dossier créé sur le poste").contains("id : " + created.getId());
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : dossier non créé (poste injoignable) → le sujet existe, l'échec est dit")
+    void createSubjectSaysWhenTheFolderFailed() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        Workspace created = subject("pentests", hostId);
+        when(folders.ensureFolder(any(), any(), any()))
+                .thenReturn(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.UNREACHABLE);
+        when(workspaceService.openOnHost(userId, hostId, "pentests", "Terminal du poste")).thenReturn(created);
+        agentProvider.enqueueToolCall("create_subject", "name", "pentests");
+        agentProvider.enqueueFinal("créé");
+
+        service.chatStreaming(userId, workspaceId, "crée pentests", listener);
+
+        assertThat(savedTranscripts()).contains("n'a PAS pu être créé sur le poste").contains("poste injoignable");
+    }
+
+    @Test
+    @DisplayName("SF-290-01 : un nom inexploitable n'atteint ni le poste ni la base")
+    void createSubjectInvalidNameTouchesNothing() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        agentProvider.enqueueToolCall("create_subject", "name", "../evasion");
+        agentProvider.enqueueFinal("non");
+
+        service.chatStreaming(userId, workspaceId, "crée ../evasion", listener);
+        agentProvider.enqueueToolCall("create_subject", "name", "x'; rm -rf ~");
+        agentProvider.enqueueFinal("non");
+        service.chatStreaming(userId, workspaceId, "crée x", listener);
+
+        org.mockito.Mockito.verifyNoInteractions(folders);
+        org.mockito.Mockito.verify(workspaceService, org.mockito.Mockito.never())
+                .openOnHost(any(), any(), any(), any());
+        assertThat(savedTranscripts()).contains("Nom de sujet inexploitable");
+    }
+
+    @Test
     @DisplayName("Le bornage d'une transcription conserve le bloc de passation")
     void boundingKeepsTheHandoff() {
         SubjectHandoff handoff = new SubjectHandoff(UUID.randomUUID(), "data-platform", "Reprends.");
