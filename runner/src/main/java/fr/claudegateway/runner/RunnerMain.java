@@ -213,6 +213,7 @@ public final class RunnerMain {
         // pendant un travail). Le jeton est relu à chaque envoi : un réappairage le remplace.
         AtomicReference<String> currentToken = new AtomicReference<>(token);
         startMailDeposit(config, currentToken, console);
+        startProcessWatch(config, currentToken, console);
 
         console.info("Appuyez sur Ctrl-C pour arrêter le runner.");
         try {
@@ -247,6 +248,21 @@ public final class RunnerMain {
             return 1;
         } finally {
             stopped.countDown();
+        }
+    }
+
+    /**
+     * F-293 / SF-293-02 — lance le suivi des process de fond (fichiers {@code CG_PROGRESS} et commandes de fond) et
+     * la remontée de leur instantané ; ne casse jamais le démarrage.
+     */
+    static void startProcessWatch(RunnerConfig config, AtomicReference<String> token, Console console) {
+        try {
+            fr.claudegateway.runner.progress.ProcessWatcher.forRuntime(config.processesUrl(), token::get,
+                    console::info).start();
+            console.info("Process   : les travaux de fond qui publient leur progression sont suivis ("
+                    + fr.claudegateway.runner.progress.ProgressPaths.root() + ").");
+        } catch (RuntimeException e) {
+            console.info("Process   : suivi des process de fond indisponible.");
         }
     }
 
