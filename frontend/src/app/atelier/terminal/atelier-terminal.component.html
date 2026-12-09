@@ -41,6 +41,10 @@
            couleur dérivée du nom, nom écrit à côté), et l'état de mission de F-60 la suit toujours,
            toujours seulement quand il n'est pas « En cours ». -->
       <app-forge-breadcrumb class="terminal-crumbs forge-crumbs--one-line" [crumbs]="crumbs()" [root]="teamsTerminal ? 'vigie' : 'forge'"></app-forge-breadcrumb>
+      <!-- F-294 / SF-294-02 — CHANGER DE SUJET sans repasser par la Forge : le sélecteur (Ctrl/⌘+K, Alt+1…3). -->
+      @if (subjectSwitch) {
+        <app-subject-switch-button [waiting]="subjectSwitchWaiting" (opened)="openSubjectSwitcher.emit()"></app-subject-switch-button>
+      }
       <!-- Dossier de la machine (F-38 / SF-38-16) : dit OÙ le travail a lieu, une fois le runner
            appairé. Rien n'est affiché tant qu'aucune machine ne l'a déclaré. -->
       @if (localFolder) {

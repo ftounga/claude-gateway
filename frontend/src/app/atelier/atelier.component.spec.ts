@@ -11,6 +11,7 @@ import {
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
+import { SubjectSwitcherData, SubjectSwitcherDialogComponent } from './switcher/subject-switcher-dialog.component';
 
 import { MAX_UPLOAD_BYTES } from '../shared/http-error.util';
 
@@ -1752,6 +1753,93 @@ describe('AtelierComponent', () => {
       const reattached = service.getTurnState.calls.allArgs().some((args) => args[0] === 'w1')
         || service.attachTurn.calls.allArgs().some((args) => args[0] === 'w1');
       expect(reattached).toBeTrue();
+    });
+  });
+
+  // F-294 / SF-294-02 — le sélecteur de sujets : Ctrl/⌘+K, Alt+1…3, bascule par l'adresse.
+  describe('sélecteur de sujets (F-294 / SF-294-02)', () => {
+    const other: WorkspaceSummary = {
+      id: 'w9', name: 'autre', createdAt: '2026-10-16T00:00:00Z', source: 'ARCHIVE', gitRepo: null,
+    };
+    const payload = btoa(JSON.stringify({ sub: 'u-294', role: 'USER' })).replace(/=+$/, '');
+
+    function setupSwitch(): jasmine.Spy {
+      localStorage.setItem('cg_token', `h.${payload}.s`);
+      setup();
+      (service as unknown as { runnerHostsOverview: jasmine.Spy }).runnerHostsOverview =
+        jasmine.createSpy('runnerHostsOverview').and.returnValue(of([]));
+      component.workspaces.set([summary, other]);
+      return spyOn(TestBed.inject(Router), 'navigate').and.returnValue(Promise.resolve(true));
+    }
+
+    afterEach(() => {
+      localStorage.removeItem('cg_token');
+      Object.keys(localStorage).filter((k) => k.startsWith('cg.subjects.')).forEach((k) => localStorage.removeItem(k));
+      Object.keys(sessionStorage).filter((k) => k.startsWith('cg.subjects.')).forEach((k) => sessionStorage.removeItem(k));
+    });
+
+    const press = (init: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      document.dispatchEvent(event);
+      return event;
+    };
+
+    it('Ctrl+K ouvre le sélecteur ; le sujet choisi s\'ouvre par l\'adresse', () => {
+      const navigate = setupSwitch();
+      component.selectWorkspace(summary);
+      dialog.open.and.returnValue({ afterClosed: () => of('w9') } as never);
+
+      const event = press({ key: 'k', ctrlKey: true });
+
+      expect(event.defaultPrevented).toBeTrue();
+      expect(dialog.open.calls.mostRecent().args[0]).toBe(SubjectSwitcherDialogComponent);
+      const data = dialog.open.calls.mostRecent().args[1]?.data as SubjectSwitcherData;
+      expect(data.currentId).toBe('w1');
+      expect(data.workspaces.map((w) => w.id)).toEqual(['w1', 'w9']);
+      expect(navigate).toHaveBeenCalledWith(['/atelier', 'w9']);
+    });
+
+    it('⌘K aussi ; fermé sans choix : rien ne bouge', () => {
+      const navigate = setupSwitch();
+      component.selectWorkspace(summary);
+      dialog.open.and.returnValue({ afterClosed: () => of(undefined) } as never);
+
+      press({ key: 'K', metaKey: true });
+
+      expect(dialog.open).toHaveBeenCalled();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('Alt+1 rouvre le sujet précédent (ordre des récents, par compte)', () => {
+      const navigate = setupSwitch();
+      component.selectWorkspace(summary);
+      component.selectWorkspace(other);
+
+      const event = press({ key: '1', code: 'Digit1', altKey: true });
+
+      expect(event.defaultPrevented).toBeTrue();
+      expect(navigate).toHaveBeenCalledWith(['/atelier', 'w1']);
+    });
+
+    it('Alt+2 sans deuxième récent : le geste est laissé au navigateur', () => {
+      const navigate = setupSwitch();
+      component.selectWorkspace(summary);
+      component.selectWorkspace(other);
+
+      const event = press({ key: '2', code: 'Digit2', altKey: true });
+
+      expect(event.defaultPrevented).toBeFalse();
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('sans sujet affiché, les raccourcis ne font rien', () => {
+      setupSwitch();
+      component.activeWorkspaceId.set(null);
+
+      const event = press({ key: 'k', ctrlKey: true });
+
+      expect(event.defaultPrevented).toBeFalse();
+      expect(dialog.open).not.toHaveBeenCalled();
     });
   });
 

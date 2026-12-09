@@ -136,6 +136,9 @@
   <app-atelier-terminal
     [laneChantier]="paneLayout().left"
     [primaryPane]="true"
+    [subjectSwitch]="true"
+    [subjectSwitchWaiting]="switchWaiting()"
+    (openSubjectSwitcher)="openSubjectSwitcher()"
     [paneTitle]="splitPane() !== null ? leftPaneTitle() : null"
     [activeLanes]="activeLanes()"
     (chantiersChange)="onPaneChantiers($event)"
