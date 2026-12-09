@@ -410,4 +410,38 @@ public class Workspace {
      */
     @Transient
     private boolean turnOutOfPlan;
+
+    /**
+     * <b>Archivé</b> (F-292 / SF-292-02) : mis à la corbeille ({@link #mergedIntoId} nul) ou fusionné dans un autre
+     * sujet. Un sujet archivé n'apparaît dans <b>aucune liste</b> ({@link WorkspaceRepository}) mais se lit toujours
+     * par son identifiant : ce qui le référence (journal, pages, consommation) continue de se résoudre. {@code null}
+     * — le cas de tous les sujets existants — = vivant.
+     */
+    @Column(name = "archived_at")
+    private OffsetDateTime archivedAt;
+
+    /**
+     * Sujet <b>cible</b> d'une fusion (F-292 / SF-292-03) : ce sujet-ci n'est plus qu'une « pierre tombale » qui
+     * garde sa conversation, lisible depuis la cible. {@code null} = pas fusionné.
+     */
+    @Column(name = "merged_into_id")
+    private UUID mergedIntoId;
+
+    /**
+     * <b>Périmètre</b> du sujet, en une ou deux phrases (F-292 / SF-292-02) : ce qu'il couvre, tel que
+     * l'utilisateur l'a redéfini (« couvre désormais tous les pentests »). Lu par l'aiguilleur ({@code sujets_etat}).
+     * {@code null} = non défini.
+     */
+    @Column(name = "scope_description", length = 1000)
+    private String scopeDescription;
+
+    /** Vrai si le sujet est à la corbeille (archivé sans cible de fusion). */
+    public boolean isTrashed() {
+        return archivedAt != null && mergedIntoId == null;
+    }
+
+    /** Vrai si le sujet est archivé (corbeille ou fusion). */
+    public boolean isArchived() {
+        return archivedAt != null;
+    }
 }

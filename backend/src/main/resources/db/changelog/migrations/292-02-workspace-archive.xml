@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-292 / SF-292-02 - GERER LES SUJETS DEPUIS LE TERMINAL.
+
+      archived_at       : sujet mis a la corbeille (merged_into_id nul) ou fusionne ; absent des listes,
+                          lisible par son id ; purge definitive (chemin F-69) a J+30 pour la corbeille.
+      merged_into_id    : sujet cible d'une fusion (SF-292-03) ; la ligne source garde sa conversation.
+      scope_description : perimetre du sujet, redefini par l'utilisateur.
+
+      Trois colonnes NULLABLES, sans valeur par defaut : compatible avec un rollout a deux versions
+      (l'ancienne version les ignore ; un sujet archive pendant la bascule reste simplement liste par
+      les pods anciens). Pas de cle etrangere sur merged_into_id : la cible peut etre purgee apres la
+      source, et la purge de la cible emporte ses sources (service).
+      Rollback : les colonnes se retirent (= aucun sujet archive).
+    -->
+
+    <changeSet id="292-02-workspace-archive" author="claude-gateway">
+        <addColumn tableName="workspaces">
+            <column name="archived_at" type="timestamp with time zone"/>
+            <column name="merged_into_id" type="uuid"/>
+            <column name="scope_description" type="varchar(1000)"/>
+        </addColumn>
+        <createIndex tableName="workspaces" indexName="idx_workspaces_archived_at">
+            <column name="archived_at"/>
+        </createIndex>
+        <rollback>
+            <dropIndex tableName="workspaces" indexName="idx_workspaces_archived_at"/>
+            <dropColumn tableName="workspaces" columnName="scope_description"/>
+            <dropColumn tableName="workspaces" columnName="merged_into_id"/>
+            <dropColumn tableName="workspaces" columnName="archived_at"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

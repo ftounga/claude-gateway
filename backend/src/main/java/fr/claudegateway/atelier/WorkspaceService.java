@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -503,6 +504,114 @@ public class WorkspaceService {
     public void requireNotJarvisThread(Workspace workspace) {
         if (workspace != null && workspace.isJarvisThread()) {
             throw new InvalidArchiveException(JARVIS_THREAD_FIXED);
+        }
+    }
+
+    // ------------------------------------------------------------------ F-292 : gérer les sujets
+
+    /** Durée de la corbeille (F-292 / SF-292-02, décision D1) : au-delà, la purge définitive F-69 s'applique. */
+    public static final int TRASH_RETENTION_DAYS = 30;
+
+    /**
+     * Refuse (400) un geste de gestion de sujet sur ce qui n'est pas un <b>sujet du poste</b> : terminal du poste,
+     * terminal Teams, sujet du relevé, fil Jarvis, projet sans poste.
+     */
+    public void requireHostSubject(Workspace workspace) {
+        if (workspace == null || workspace.getHostId() == null || workspace.isHostTerminal()
+                || workspace.isTeamsTerminal() || workspace.isJarvisReleve() || workspace.isJarvisThread()) {
+            throw new InvalidArchiveException("Seul un sujet d'un poste se gère ainsi (pas un terminal).");
+        }
+    }
+
+    /**
+     * Met un sujet à la <b>corbeille</b> (F-292 / SF-292-02) : il disparaît de toutes les listes ; sa conversation,
+     * ses attentes, ses chantiers restent en base, intacts, restaurables pendant {@link #TRASH_RETENTION_DAYS} jours.
+     * Rien n'est envoyé au poste : son dossier n'est pas touché (règle F-69).
+     */
+    @Transactional
+    public Workspace trash(UUID userId, UUID id) {
+        Workspace workspace = requireOwned(userId, id);
+        requireHostSubject(workspace);
+        if (workspace.isArchived()) {
+            throw new InvalidArchiveException("Ce sujet est déjà archivé.");
+        }
+        workspace.setArchivedAt(OffsetDateTime.now());
+        return workspaceRepository.save(workspace);
+    }
+
+    /**
+     * Sort un sujet de la corbeille (F-292 / SF-292-02). Refusé si un sujet vivant occupe désormais le même dossier
+     * du poste — jamais deux sujets sur un dossier.
+     *
+     * @throws HostProjectExistsException le dossier est repris par un autre sujet
+     */
+    @Transactional
+    public Workspace restore(UUID userId, UUID id) {
+        Workspace workspace = requireOwned(userId, id);
+        if (!workspace.isTrashed()) {
+            throw new InvalidArchiveException("Ce sujet n'est pas à la corbeille.");
+        }
+        String path = workspace.getProjectPath() == null ? "" : workspace.getProjectPath();
+        for (Workspace live : listByHost(userId, workspace.getHostId())) {
+            if (path.equals(live.getProjectPath() == null ? "" : live.getProjectPath())) {
+                throw new HostProjectExistsException(live.getName(), path);
+            }
+        }
+        workspace.setArchivedAt(null);
+        return workspaceRepository.save(workspace);
+    }
+
+    /** La corbeille d'un poste (F-292 / SF-292-02), isolation {@code user_id}. */
+    public List<Workspace> trashOfHost(UUID userId, UUID hostId) {
+        return workspaceRepository.findTrashOfHost(userId, hostId);
+    }
+
+    /**
+     * Renomme un sujet <b>et</b> repointe son dossier (F-292 / SF-292-02) — le déplacement sur le poste est fait
+     * AVANT par l'appelant. Refusé si un autre sujet vivant du poste occupe déjà ce dossier.
+     *
+     * @param newPath chemin relatif du nouveau dossier, ou {@code null} pour ne changer que l'étiquette
+     */
+    @Transactional
+    public Workspace renameSubject(UUID userId, UUID id, String newName, String newPath) {
+        Workspace workspace = requireOwned(userId, id);
+        requireHostSubject(workspace);
+        if (newPath != null) {
+            String path = RunnerProjectPath.normalize(newPath);
+            for (Workspace live : listByHost(userId, workspace.getHostId())) {
+                if (!live.getId().equals(id) && path.equals(live.getProjectPath() == null ? "" : live.getProjectPath())) {
+                    throw new HostProjectExistsException(live.getName(), path);
+                }
+            }
+            workspace.setProjectPath(path);
+        }
+        return renameWorkspace(userId, id, newName);
+    }
+
+    /** Redéfinit le périmètre d'un sujet (F-292 / SF-292-02) ; vide = effacé. */
+    @Transactional
+    public Workspace setScope(UUID userId, UUID id, String scope) {
+        Workspace workspace = requireOwned(userId, id);
+        requireHostSubject(workspace);
+        String trimmed = scope == null ? "" : scope.strip();
+        if (trimmed.length() > 1000) {
+            throw new InvalidArchiveException("Le périmètre est trop long (1 000 caractères au plus).");
+        }
+        workspace.setScopeDescription(trimmed.isEmpty() ? null : trimmed);
+        return workspaceRepository.save(workspace);
+    }
+
+    /**
+     * Purge <b>définitive</b> des sujets archivés d'un poste (F-292 / SF-292-02) — à la suppression du poste, pour
+     * qu'aucune ligne ne survive à sa machine. Passe par {@link #delete} (chemin F-69).
+     */
+    @Transactional
+    public void purgeArchivedOfHost(UUID userId, UUID hostId) {
+        for (Workspace archived : workspaceRepository.findAllIncludingArchived(userId)) {
+            if (archived.isArchived() && hostId.equals(archived.getHostId())
+                    && workspaceRepository.existsById(archived.getId())) {
+                delete(userId, archived.getId());
+            }
         }
     }
 

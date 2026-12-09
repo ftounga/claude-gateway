@@ -416,6 +416,9 @@ public class RunnerHostController {
         if (remaining > 0) {
             throw new HostHasProjectsException(host.getName(), remaining);
         }
+        // F-292 / SF-292-02 : la corbeille et les sujets fusionnés du poste partent avec lui (chemin F-69) — ils ne
+        // bloquent pas la suppression (l'utilisateur ne les voit plus), mais aucune ligne ne survit à la machine.
+        workspaceService.purgeArchivedOfHost(userId, hostId);
         // Le TERMINAL DU POSTE (F-74 / SF-74-01) part avec la machine, et n'a jamais bloqué ce
         // refus : ce n'est pas un projet, c'est le terminal de la machine qu'on supprime. Le
         // laisser vivre ferait une ligne orpheline qu'aucun écran ne montre — et le refus

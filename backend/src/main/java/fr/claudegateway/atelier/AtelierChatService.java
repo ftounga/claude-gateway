@@ -2749,6 +2749,33 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.posteToolExecutor = executor;
     }
 
+    /** Gérer les sujets depuis le terminal du poste (F-292) ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectToolCatalog subjectToolCatalog;
+    private fr.claudegateway.atelier.sujets.SubjectToolExecutor subjectToolExecutor;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectTools(fr.claudegateway.atelier.sujets.SubjectToolCatalog catalog,
+            fr.claudegateway.atelier.sujets.SubjectToolExecutor executor) {
+        this.subjectToolCatalog = catalog;
+        this.subjectToolExecutor = executor;
+    }
+
+    /**
+     * Exécute un geste de gestion de sujet (F-292) : le terminal et le compte sont ceux du tour. Supprimer (et
+     * fusionner) passent par la porte « Autoriser / Refuser » du tour, sans « toujours autoriser ».
+     */
+    private ToolOutcome applySubjectTool(UUID userId, Workspace workspace, String callId, AgentToolCall call,
+            AtelierProgressListener listener) {
+        if (subjectToolExecutor == null) {
+            return ToolOutcome.error("Cet outil n'existe qu'au terminal du poste : réponds sans lui.");
+        }
+        fr.claudegateway.atelier.sujets.SubjectToolExecutor.Outcome outcome = subjectToolExecutor.execute(userId,
+                workspace, call.name(), call.input(),
+                detail -> askPermission(userId, workspace.getId(), callId, call.name(), detail, listener)
+                        .decision().allows());
+        return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
+    }
+
     /** Exécute une lecture du terminal du poste (F-178) : le terminal et le compte sont ceux du tour. */
     private ToolOutcome applyPosteTool(UUID userId, Workspace workspace, AgentToolCall call) {
         if (posteToolExecutor == null) {
@@ -4693,6 +4720,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // F-174 / SF-174-05 : la carte du poste, interrogée sur l'index côté gateway —
                     // aucun aller-retour poste. Isolation user_id + poste du projet portée par la source.
                     outcome = searchMap(userId, workspace, call);
+                } else if (fr.claudegateway.atelier.sujets.SubjectToolCatalog.isSubjectTool(call.name())) {
+                    // F-292 : gérer les sujets (corbeille, renommer, périmètre…) — geste de la gateway, au poste.
+                    outcome = applySubjectTool(userId, workspace, callId, call, listener);
                 } else if (fr.claudegateway.atelier.poste.PosteToolCatalog.isPosteTool(call.name())) {
                     // F-178 : les lectures du terminal du poste, côté gateway, AVANT le volet Radar (dont
                     // le préfixe radar_ couvrirait les lectures Radar du poste). Garde réévaluée.
@@ -9706,7 +9736,9 @@ public class AtelierChatService implements RelayInterruptTarget {
      * Seulement quand la politique persistée est branchée — sans elle, la case n'écrirait rien.
      */
     private boolean offersAlwaysAllow(String tool) {
-        return permissionService != null && !fr.claudegateway.teams.TeamsToolCatalog.isWrite(tool);
+        // F-292 : supprimer / fusionner un sujet se confirment À CHAQUE FOIS (décision D5).
+        return permissionService != null && !fr.claudegateway.teams.TeamsToolCatalog.isWrite(tool)
+                && !fr.claudegateway.atelier.sujets.SubjectToolCatalog.isSubjectTool(tool);
     }
 
     /** Message rendu au modèle quand l'action n'a pas été autorisée (jamais un détail technique). */
@@ -11596,6 +11628,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-178 : les lectures du terminal du poste (état des sujets…), au terminal du poste seulement.
         if (posteToolCatalog != null) {
             tools.addAll(posteToolCatalog.toolsFor(userId, workspace));
+        }
+        // F-292 : gérer les sujets depuis le terminal du poste (corbeille, renommer, périmètre…).
+        if (subjectToolCatalog != null && subjectToolExecutor != null) {
+            tools.addAll(subjectToolCatalog.toolsFor(userId, workspace));
         }
         // Le volet Teams, en dernier : ce qui précède est la panoplie de tout terminal, ce qui suit
         // n'existe que là où Teams a été payé ET où l'on est dans SON terminal (F-89 / SF-89-01).
