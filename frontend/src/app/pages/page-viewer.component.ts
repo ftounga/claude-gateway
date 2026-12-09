@@ -3,13 +3,13 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { ActivatedRoute } from '@angular/router';
-import { Subscription } from 'rxjs';
+import { ActivatedRoute, Router, convertToParamMap } from '@angular/router';
+import { Subscription, combineLatest, of } from 'rxjs';
 
 import { PageSummary } from '../core/models/pages.models';
 import { PagesService } from '../core/services/pages.service';
 import { PagePdfDownloadService } from '../shared/pages/page-pdf-download.service';
-import { PageFrameComponent } from '../shared/pages/page-frame.component';
+import { PageFrameComponent, SitePosition, isSiteFile, isSiteHash } from '../shared/pages/page-frame.component';
 import { PageShareDialogComponent, PageShareDialogData } from '../shared/pages/page-share-dialog.component';
 
 /**
@@ -44,7 +44,9 @@ import { PageShareDialogComponent, PageShareDialogData } from '../shared/pages/p
             PDF
           </button>
         </header>
-        <app-page-frame class="page-viewer__frame" [url]="page.viewUrl" [pageTitle]="page.title"></app-page-frame>
+        <!-- F-291 / SF-291-03 : l'écran héberge un site — navigation entre pages sœurs, adresse ?file=…#ancre. -->
+        <app-page-frame class="page-viewer__frame" [url]="frameUrl()" [pageTitle]="page.title" [siteHost]="true"
+          (siteAt)="onSiteAt($event)" (siteGo)="onSiteGo($event)"></app-page-frame>
       } @else if (notFound()) {
         <div class="page-viewer__missing">
           <h1>Cette page est introuvable</h1>
@@ -110,19 +112,39 @@ export class PageViewerComponent {
   private readonly pages = inject(PagesService);
   readonly pdf = inject(PagePdfDownloadService);
   private readonly dialog = inject(MatDialog);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly summary = signal<PageSummary | null>(null);
   readonly notFound = signal(false);
+  /** L'adresse posée dans le cadre : l'entrée, ou une page sœur et son ancre (F-291). */
+  readonly frameUrl = signal<string | null>(null);
 
   private loading: Subscription | null = null;
+  /** La page (et la version) chargée ; un changement de l'une ou l'autre repart de zéro. */
+  private loaded: { id: string; version: number | null } | null = null;
+  /** Ce que montre le cadre (F-291) : une adresse qui y correspond déjà ne le recharge pas. */
+  private shown: SitePosition | null = null;
 
   constructor() {
-    const route = inject(ActivatedRoute);
+    const route = this.route;
     const destroyRef = inject(DestroyRef);
+    const queryParams = route.queryParamMap ?? of(route.snapshot?.queryParamMap ?? convertToParamMap({}));
+    const fragment = route.fragment ?? of(route.snapshot?.fragment ?? null);
     // `?version=N` (F-109 / SF-109-04) : une version précédente, ouverte depuis la liste des versions.
-    const params = route.paramMap.subscribe((map) => {
-      const version = Number(route.snapshot?.queryParamMap?.get('version') ?? '');
-      this.load(map.get('id') ?? '', Number.isInteger(version) && version > 0 ? version : null);
+    // `?file=…#ancre` (F-291 / SF-291-03) : une page d'un site, et l'endroit où elle est ouverte.
+    const params = combineLatest([route.paramMap, queryParams, fragment]).subscribe(([map, emittedQuery, emittedHash]) => {
+      // Une navigation fait émettre la requête PUIS le fragment ; l'instantané, lui, porte déjà les deux. Le lire
+      // évite d'ouvrir un état intermédiaire (nouvelle page, ancienne ancre).
+      const query = route.snapshot?.queryParamMap ?? emittedQuery;
+      const hash = route.snapshot ? route.snapshot.fragment ?? null : emittedHash;
+      const version = Number(query.get('version') ?? '');
+      const file = query.get('file') ?? '';
+      const position: SitePosition = {
+        file: isSiteFile(file) && file !== 'index.html' ? file : '',
+        hash: hash && isSiteHash('#' + hash) ? '#' + hash : '',
+      };
+      this.open(map.get('id') ?? '', Number.isInteger(version) && version > 0 ? version : null, position);
     });
     destroyRef.onDestroy(() => {
       params.unsubscribe();
@@ -140,13 +162,47 @@ export class PageViewerComponent {
     });
   }
 
-  private load(pageId: string, version: number | null): void {
+  /** Le cadre montre une autre page ou une autre ancre : l'adresse le dit, sans recharger le cadre. */
+  onSiteAt(position: SitePosition): void {
+    this.shown = position;
+    this.navigate(position, true);
+  }
+
+  /** Le cadre demande une autre page du site : l'adresse change (historique), le cadre suit avec un ticket frais. */
+  onSiteGo(position: SitePosition): void {
+    this.navigate(position, false);
+  }
+
+  private navigate(position: SitePosition, replaceUrl: boolean): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { file: position.file || null },
+      queryParamsHandling: 'merge',
+      fragment: position.hash ? position.hash.slice(1) : undefined,
+      replaceUrl,
+    });
+  }
+
+  private open(pageId: string, version: number | null, position: SitePosition): void {
+    const samePage = this.loaded?.id === pageId && this.loaded?.version === version;
+    if (samePage && this.shown?.file === position.file && this.shown?.hash === position.hash) {
+      return;
+    }
     this.loading?.unsubscribe();
-    this.summary.set(null);
+    if (!samePage) {
+      this.summary.set(null);
+      this.frameUrl.set(null);
+    }
+    this.loaded = { id: pageId, version };
+    this.shown = position;
     this.notFound.set(false);
     this.version.set(version);
+    // Un ticket frais à chaque ouverture : une visite d'un site dure plus que les dix minutes d'un ticket.
     this.loading = this.pages.get(pageId, version).subscribe({
-      next: (summary) => this.summary.set(summary),
+      next: (summary) => {
+        this.summary.set(summary);
+        this.frameUrl.set(summary.viewUrl + position.file + position.hash);
+      },
       error: () => this.notFound.set(true),
     });
   }
