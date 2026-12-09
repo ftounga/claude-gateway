@@ -49,7 +49,7 @@ public class PagePublicController {
         return resolve(token, true)
                 .flatMap(target -> {
                     try {
-                        return Optional.of(pageService.html(target.userId(), target.pageId(), target.version()));
+                        return Optional.of(pageService.servedEntry(target.userId(), target.pageId(), target.version()));
                     } catch (PageNotFoundException e) {
                         return Optional.empty();
                     }
@@ -58,7 +58,11 @@ public class PagePublicController {
                 .orElseGet(PageContentPolicy::notFound);
     }
 
-    /** Une pièce jointe de la page désignée par le jeton — jamais comptée comme une ouverture. */
+    /**
+     * Une pièce jointe de la page désignée par le jeton — jamais comptée comme une ouverture. Pour un site (F-291),
+     * c'est aussi la route d'une page sœur ({@code findings.html}) et de l'entrée ({@code index.html}) : un lien
+     * relatif d'une page servie sous {@code /p/{jeton}/} y résout sans réécriture.
+     */
     @GetMapping("/{token}/{name}")
     public ResponseEntity<byte[]> attachment(@PathVariable String token, @PathVariable String name) {
         return resolve(token, false)

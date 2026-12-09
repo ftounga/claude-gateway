@@ -50,7 +50,7 @@ class PageServiceTest {
         storage = new InMemoryWorkspaceStorage();
         // 1 000 octets par page, 2 500 par compte, 3 versions, 2 pièces jointes.
         service = new PageService(pageRepository, versionRepository, new PageStore(storage),
-                new PageLimits(1_000L, 2_500L, 3, 2, null), eventRepository);
+                new PageLimits(1_000L, 2_500L, 3, 2, null, 4), eventRepository);
     }
 
     private UUID seedUser(String email) {
