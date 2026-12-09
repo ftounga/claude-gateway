@@ -11502,7 +11502,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                                             "description", "Chemins des fichiers déposés dans ce terminal "
                                                     + "(captures, photos, vidéos), 10 au plus."),
                                     "complete", Map.of("type", "string",
-                                            "description", "Pour compléter un besoin déjà enregistré : son "
+                                            "description", "Pour compléter un besoin déjà signalé (enregistré, ou carte pas encore enregistrée) : son "
                                                     + "identifiant, ou son titre. type et titre sont alors "
                                                     + "hérités (facultatifs).")),
                             "required", List.of("description"))));

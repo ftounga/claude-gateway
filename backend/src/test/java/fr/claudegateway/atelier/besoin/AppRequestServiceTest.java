@@ -3,6 +3,7 @@ package fr.claudegateway.atelier.besoin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -260,7 +261,7 @@ class AppRequestServiceTest {
     }
 
     @Test
-    void aComplementOfAComplementClimbsToTheOriginAndRejectedOrUnrecordedOriginsAreRefused() {
+    void aComplementOfAComplementClimbsToTheOriginAndRejectedOriginsAreRefused() {
         AppRequest origin = recorded("Origine", AppRequest.EN_ATTENTE);
         AppRequest complement = recorded("Origine", AppRequest.JOINT);
         complement.setAmendsRequestId(origin.getId());
@@ -271,10 +272,40 @@ class AppRequestServiceTest {
         assertThatThrownBy(() -> service.propose(userId, workspace, null, null, null, "d", null, null, null,
                 rejected.getId().toString())).isInstanceOf(AppRequestInvalidException.class)
                 .hasMessageContaining("rejeté");
+        // F-292 / SF-292-05 : une carte d'origine jamais enregistrée se complète (elle n'est plus « introuvable »).
         AppRequest unrecorded = recorded("Pas encore", AppRequest.PROPOSE);
-        assertThatThrownBy(() -> service.propose(userId, workspace, null, null, null, "d", null, null, null,
-                unrecorded.getId().toString())).isInstanceOf(AppRequestInvalidException.class)
-                .hasMessageContaining("Enregistrer");
+        assertThat(service.propose(userId, workspace, null, null, null, "d", null, null, null,
+                unrecorded.getId().toString()).amendsRequestId()).isEqualTo(unrecorded.getId());
+    }
+
+    @Test
+    void anUnrecordedOriginIsFoundByTitleAndRecordedWithItsComplement() {
+        // Le constat du 04/12 : carte posée en PROPOSE, jamais enregistrée, puis complétée quatre jours après.
+        AppRequest origin = recorded("Gérer les sujets depuis le terminal", AppRequest.PROPOSE);
+        when(requests.findByUserIdAndAmendsRequestIdIsNullAndStatusInOrderByCreatedAtDesc(eq(userId), any()))
+                .thenReturn(List.of(origin));
+        AppRequestAttachment originPiece = AppRequestAttachment.builder().requestId(origin.getId()).userId(userId)
+                .seq(1).name("capture.png").contentType("image/png").sizeBytes(10L).sourcePath("entrees/capture.png")
+                .createdAt(OffsetDateTime.now()).build();
+        when(attachments.findByRequestIdAndUserIdOrderBySeqAsc(origin.getId(), userId))
+                .thenReturn(List.of(originPiece));
+
+        AppRequestBlock block = service.propose(userId, workspace, null, null, null, "et fusionner aussi", null,
+                null, null, "sujets depuis le terminal");
+        assertThat(block.amendsRequestId()).isEqualTo(origin.getId());
+        assertThat(origin.getStatus()).isEqualTo(AppRequest.PROPOSE); // proposer ne change rien à l'origine
+
+        AppRequest complement = proposed();
+        complement.setAmendsRequestId(origin.getId());
+        when(requests.findByIdAndUserIdAndWorkspaceId(complement.getId(), userId, workspaceId))
+                .thenReturn(Optional.of(complement));
+        AppRequestView view = service.record(userId, workspaceId, complement.getId());
+
+        assertThat(view.status()).isEqualTo(AppRequest.JOINT);
+        assertThat(origin.getStatus()).isEqualTo(AppRequest.EN_ATTENTE);
+        assertThat(origin.getRecordedAt()).isNotNull();
+        assertThat(originPiece.getCopyStatus()).isEqualTo(AppRequestAttachment.PENDING);
+        verify(copier).copyAsync(userId, origin.getId());
     }
 
     @Test
