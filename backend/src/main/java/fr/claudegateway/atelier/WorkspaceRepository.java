@@ -49,6 +49,11 @@ public interface WorkspaceRepository extends JpaRepository<Workspace, UUID> {
     /** Les sujets fusionnés dans {@code targetId} (F-292 / SF-292-03), isolation {@code user_id}. */
     List<Workspace> findByUserIdAndMergedIntoIdOrderByArchivedAtAsc(UUID userId, UUID targetId);
 
+    /** Les sujets fusionnés d'un poste (F-292 / SF-292-03) : historiques repris, lisibles par le rappel du poste. */
+    @Query("select w from Workspace w where w.userId = :userId and w.hostId = :hostId and w.mergedIntoId is not null "
+            + "order by w.archivedAt asc")
+    List<Workspace> findMergedOfHost(@Param("userId") UUID userId, @Param("hostId") UUID hostId);
+
     /**
      * <b>Projets</b> rattachés à un poste (F-48 / SF-48-01), isolation {@code user_id}.
      *

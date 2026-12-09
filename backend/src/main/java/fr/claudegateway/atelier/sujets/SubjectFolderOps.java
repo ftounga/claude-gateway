@@ -136,6 +136,49 @@ public class SubjectFolderOps {
                 "move " + source.get() + " -> " + target.get());
     }
 
+    /** Au plus autant de fichiers cités dans un signalement de références. */
+    static final int MAX_REFERENCES = 15;
+
+    /**
+     * Les fichiers du poste qui citent encore {@code oldName} (F-292 / SF-292-03, décision D6) — <b>signalés, jamais
+     * réécrits</b>. Recherche littérale par l'outil {@code grep} du runner (pas le shell), à la racine du poste,
+     * bornée par le runner lui-même. Vide si le poste ne répond pas : un signalement manqué n'est pas une erreur.
+     *
+     * @return les chemins relatifs (au plus {@link #MAX_REFERENCES}), ou vide si la recherche n'a pas abouti
+     */
+    public Optional<java.util.List<String>> references(UUID userId, RunnerTarget root, String oldName) {
+        if (oldName == null || oldName.isBlank() || oldName.contains("\\E") || root == null || root.hostId() == null) {
+            return Optional.empty();
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode input =
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance.objectNode();
+        input.put("pattern", "\\Q" + oldName.strip() + "\\E");
+        input.put("output_mode", "files_with_matches");
+        String callId = UUID.randomUUID().toString();
+        RunnerCallResult result;
+        try {
+            result = gateway.grep(root, callId, input);
+        } catch (RuntimeException ex) {
+            return Optional.empty();
+        }
+        try {
+            audit.recordCall(userId, root, callId, AUDIT_TOOL, "references " + oldName.strip(), result);
+        } catch (RuntimeException ex) {
+            log.debug("Recherche de références non journalisée ({})", ex.getClass().getSimpleName());
+        }
+        if (result == null || !result.ok()) {
+            return Optional.empty();
+        }
+        java.util.List<String> files = new java.util.ArrayList<>();
+        for (String line : (result.content() == null ? "" : result.content()).split("\n")) {
+            String file = line.strip();
+            if (!file.isEmpty() && files.size() < MAX_REFERENCES) {
+                files.add(file);
+            }
+        }
+        return Optional.of(java.util.List.copyOf(files));
+    }
+
     private Outcome run(UUID userId, RunnerTarget root, String command, String auditDetail) {
         String callId = UUID.randomUUID().toString();
         RunnerCallResult result;

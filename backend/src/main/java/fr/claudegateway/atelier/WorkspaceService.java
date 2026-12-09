@@ -615,6 +615,44 @@ public class WorkspaceService {
         }
     }
 
+    /**
+     * Fait d'un sujet fusionné une <b>pierre tombale</b> (F-292 / SF-292-03, décision D3) : archivé, avec sa cible.
+     * Sa conversation reste sur sa ligne (rejeu et cache intacts), lisible depuis la cible. Les sujets déjà fusionnés
+     * dans la source sont repointés sur la cible : la chaîne est aplatie, jamais plus d'un saut.
+     */
+    @Transactional
+    public Workspace markMerged(UUID userId, UUID sourceId, UUID targetId) {
+        Workspace source = requireOwned(userId, sourceId);
+        Workspace target = requireOwned(userId, targetId);
+        requireHostSubject(source);
+        requireHostSubject(target);
+        if (sourceId.equals(targetId) || target.isArchived()) {
+            throw new InvalidArchiveException("La cible d'une fusion doit être un autre sujet, vivant.");
+        }
+        for (Workspace earlier : workspaceRepository.findByUserIdAndMergedIntoIdOrderByArchivedAtAsc(userId, sourceId)) {
+            earlier.setMergedIntoId(targetId);
+            workspaceRepository.save(earlier);
+        }
+        source.setArchivedAt(OffsetDateTime.now());
+        source.setMergedIntoId(targetId);
+        return workspaceRepository.save(source);
+    }
+
+    /** Le sujet possédé, s'il existe (F-292 / SF-292-03) — jamais celui d'un autre compte. */
+    public Optional<Workspace> findOwned(UUID userId, UUID id) {
+        return id == null ? Optional.empty() : workspaceRepository.findByIdAndUserId(id, userId);
+    }
+
+    /** Les historiques repris par {@code targetId} (F-292 / SF-292-03), isolation {@code user_id}. */
+    public List<Workspace> mergedInto(UUID userId, UUID targetId) {
+        return workspaceRepository.findByUserIdAndMergedIntoIdOrderByArchivedAtAsc(userId, targetId);
+    }
+
+    /** Les historiques repris des sujets d'un poste (F-292 / SF-292-03), isolation {@code user_id}. */
+    public List<Workspace> mergedOfHost(UUID userId, UUID hostId) {
+        return hostId == null ? List.of() : workspaceRepository.findMergedOfHost(userId, hostId);
+    }
+
     /** Workspaces de l'utilisateur (isolation {@code user_id}). */
     public List<Workspace> list(UUID userId) {
         return workspaceRepository.findByUserIdOrderByCreatedAtDesc(userId);
@@ -820,6 +858,13 @@ public class WorkspaceService {
     @Transactional
     public void delete(UUID userId, UUID id) {
         Workspace workspace = requireOwned(userId, id);
+        // F-292 / SF-292-03 : les historiques repris par ce sujet (pierres tombales d'une fusion) partent avec lui —
+        // jamais de ligne qui pointe vers une cible disparue.
+        for (Workspace merged : workspaceRepository.findByUserIdAndMergedIntoIdOrderByArchivedAtAsc(userId, id)) {
+            if (!merged.getId().equals(id)) {
+                delete(userId, merged.getId());
+            }
+        }
         storage.deletePrefix(prefixOf(userId, id));
         // Les IMAGES DES MOMENTS d'un terminal Teams (F-89 / SF-89-02, décision D2) : elles vivent
         // avec le compte rendu et s'en vont avec lui. Elles sont hors du préfixe des fichiers de

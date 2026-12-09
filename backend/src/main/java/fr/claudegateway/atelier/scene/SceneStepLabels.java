@@ -56,6 +56,8 @@ public final class SceneStepLabels {
             case "create_subject" -> text(input, "name");
             case "supprimer_sujet", "restaurer_sujet", "perimetre_sujet" -> text(input, "sujet");
             case "renommer_sujet" -> join(text(input, "sujet"), text(input, "nom"));
+            case "fusionner_sujets" -> join("dans " + text(input, "cible"));
+            case "deplacer_chantier" -> join(text(input, "sujet"), text(input, "vers"));
             case "skill" -> text(input, "nom");
             case "gouvernance_proposer" -> join(lower(text(input, "type")), text(input, "nom"));
             case "veille_poser" -> join(text(input, "plateforme"), text(input, "nom"));
