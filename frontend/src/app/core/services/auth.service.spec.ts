@@ -35,6 +35,15 @@ describe('AuthService', () => {
     expect(service.isAuthenticated()).toBeFalse();
   });
 
+  it('F-294 : userId lit le claim sub du JWT (null sans jeton ou jeton illisible)', () => {
+    expect(service.userId()).toBeNull();
+    const payload = btoa(JSON.stringify({ sub: 'u-42', role: 'USER' })).replace(/=+$/, '');
+    service.login({ email: 'alice@example.com', password: 'password123' }).subscribe();
+    httpMock.expectOne('/api/auth/login').flush({ accessToken: `h.${payload}.s`, tokenType: 'Bearer', user });
+    expect(service.userId()).toBe('u-42');
+    expect(service.role()).toBe('USER');
+  });
+
   it('stores the JWT on login', () => {
     const response: AuthResponse = { accessToken: 'jwt-123', tokenType: 'Bearer', user };
 
