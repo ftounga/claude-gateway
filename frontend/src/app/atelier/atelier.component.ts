@@ -99,6 +99,7 @@ import {
 } from '../chat/library-picker/library-picker-dialog.component';
 import { ApiKeyService } from '../core/services/api-key.service';
 import { AtelierService, TURN_STREAM_PROBE_MS } from '../core/services/atelier.service';
+import { RecentSubjectsService } from '../core/services/recent-subjects.service';
 import { JarvisThreadService } from '../core/services/jarvis-thread.service';
 import { AtelierGuideService } from '../core/services/atelier-guide.service';
 import { HostPresenceService } from '../core/services/host-presence.service';
@@ -323,6 +324,17 @@ export class AtelierComponent implements OnInit, OnDestroy {
   /** F-214 / SF-214-02 : la galerie (autre onglet) propose les retours d'une vidéo à la saisie de ce terminal. */
   private readonly draftBridge = inject(TerminalDraftBridge);
   private stopDraftBridge: (() => void) | null = null;
+  /** F-294 / SF-294-01 : les sujets récents du compte et le brouillon de chaque sujet. */
+  private readonly recentSubjects = inject(RecentSubjectsService);
+  /**
+   * F-294 / SF-294-01 : le brouillon appartient au sujet affiché — rangé à chaque frappe, il survit à la bascule, au
+   * départ de l'écran et au rechargement de l'onglet.
+   */
+  private readonly draftKeeper = effect(() => {
+    const id = this.activeWorkspaceId();
+    const text = this.draft();
+    untracked(() => this.recentSubjects.saveDraft(id, text));
+  });
   private readonly zone = inject(NgZone);
   private readonly appRef = inject(ApplicationRef);
   private readonly dialog = inject(MatDialog);
@@ -2099,7 +2111,19 @@ export class AtelierComponent implements OnInit, OnDestroy {
     if (this.handoffOrigin()?.targetId !== workspace.id) {
       this.handoffOrigin.set(null);
     }
+    // F-294 / SF-294-01 : le brouillon du sujet quitté reste à ce sujet ; celui du sujet ouvert revient. Seule
+    // exception, la toute première ouverture : une phrase déjà déposée (brouillon Radar, lien) garde la priorité.
+    // La passation et les actions rapides déposent leur phrase APRÈS cette sélection : elles gagnent aussi.
+    const leaving = this.activeWorkspaceId();
+    if (leaving) {
+      this.recentSubjects.saveDraft(leaving, this.draft());
+      this.recentSubjects.leave(leaving);
+    }
     this.activeWorkspaceId.set(workspace.id);
+    this.recentSubjects.visit(workspace.id);
+    if (leaving !== null || this.draft().trim().length === 0) {
+      this.draft.set(this.recentSubjects.draftOf(workspace.id));
+    }
     // F-221 / SF-221-03 : le fil et le split appartenaient au sujet quitté.
     this.resetSplit();
     // F-245 / SF-245-03 : le chantier demandé par une ligne-lien vient au volet de gauche AVANT la lecture du fil.
@@ -5176,6 +5200,11 @@ export class AtelierComponent implements OnInit, OnDestroy {
 
   /** Quitter l'écran ne doit laisser tourner ni le chronomètre, ni le sondage du statut runner. */
   ngOnDestroy(): void {
+    // F-294 / SF-294-01 : quitter l'écran est un dernier passage sur le sujet affiché.
+    const shown = this.activeWorkspaceId();
+    if (shown) {
+      this.recentSubjects.leave(shown);
+    }
     // F-217 / SF-217-03 : quitter le terminal annule les rejeux de son en attente (le tour vit dans le flux).
     this.sound.settleAll();
     this.paramsSubscription?.unsubscribe();
