@@ -2782,7 +2782,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         boolean headless = mutedOutcomeTurns.contains(turnKey(userId, workspace.getId(), workspace.getTurnChantier()));
         return headless
                 ? fr.claudegateway.atelier.journey.JourneyToolExecutor.TurnContext.UNKNOWN
-                : fr.claudegateway.atelier.journey.JourneyToolExecutor.TurnContext.ofUser(userWordsOfTurn);
+                // F-290 / SF-290-01 : la liste vivante des demandes du tour en est aussi l'identité.
+                : fr.claudegateway.atelier.journey.JourneyToolExecutor.TurnContext.ofUser(userWordsOfTurn,
+                        userWordsOfTurn);
     }
 
     /**

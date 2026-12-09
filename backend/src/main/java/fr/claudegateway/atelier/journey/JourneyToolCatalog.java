@@ -118,9 +118,13 @@ public class JourneyToolCatalog {
             + "actor (sans status) : ce n'est pas un amendement.\n"
             + "L'utilisateur valide le PREMIER plan d'un chantier d'un clic [Valider], ou en te le disant "
             + "(« go », « je valide le plan du chantier 4 ») — alors valider_plan avec le chantier, la version "
-            + "qu'il a lue (vN) et ses mots EXACTS de ce tour ; jamais de ta propre initiative, jamais sur un accord "
-            + "d'un tour passé, jamais dans une course autonome ni une routine (personne n'y écrit). Tant qu'il ne "
-            + "l'a pas validé, ne modifie rien. Garde PLAN-ACTION.md cohérent avec ce plan.\n"
+            + "(vN) et ses mots EXACTS de ce tour. Un go explicite pour faire ou livrer écrit dans CE tour AVANT le "
+            + "plan, y compris dans le message qui ouvre le chantier (« tu as le go, faisons-le », « livre les "
+            + "besoins »), vaut validation du premier plan : pose-le, valide-le aussitôt avec ses mots, et exécute "
+            + "dans le même tour. Jamais de ta propre initiative, jamais sur un accord d'un tour passé, jamais dans "
+            + "une course autonome ni une routine (personne n'y écrit). Un amendement qui repasse par sa validation "
+            + "ne se valide que par un clic ou un go écrit APRÈS lui. Tant qu'il ne l'a pas validé, ne modifie rien. "
+            + "Garde PLAN-ACTION.md cohérent avec ce plan.\n"
             + "EXÉCUTION : n'exécute que des étapes du plan validé. Une modification hors plan que tu décides est "
             + "un AMENDEMENT (celle que l'utilisateur demande explicitement : voir HORS CHANTIER) : rappelle set_subject_plan avec le plan complet modifié. MÊME OBJECTIF (le chantier "
             + "garde son but : une étape ajoutée, précisée, découpée ou réordonnée, une correction trouvée en "
@@ -277,8 +281,10 @@ public class JourneyToolCatalog {
     static AgentTool validatePlanDefinition() {
         return new AgentTool(VALIDATE_PLAN,
                 "Valide le PLAN d'un chantier qui attend sa validation quand l'utilisateur te le dit explicitement "
-                        + "dans son message (« go », « je valide le plan du chantier 4 », « c'est bon, lance ») : "
-                        + "le chantier passe en Exécution, comme sur un clic [Valider]. Exécute ensuite son plan. "
+                        + "dans son message de ce tour (« go », « je valide le plan du chantier 4 », « c'est bon, "
+                        + "lance ») — ou quand son message, écrit avant le premier plan, demande de faire ou de "
+                        + "livrer (« tu as le go », « livre les besoins ») : le chantier passe en Exécution, comme "
+                        + "sur un clic [Valider]. Exécute ensuite son plan. "
                         + "Jamais de ta propre initiative, ni sur un accord d'un tour passé, ni dans une course "
                         + "autonome ou une routine.",
                 Map.of("type", "object",
@@ -286,8 +292,9 @@ public class JourneyToolCatalog {
                                 "chantier", Map.of("type", "integer",
                                         "description", "Le numéro du chantier dont le plan est validé."),
                                 "version", Map.of("type", "integer",
-                                        "description", "La version du plan (vN) que l'utilisateur a lue et valide. "
-                                                + "Un plan amendé depuis se revalide."),
+                                        "description", "La version du plan (vN) validée : celle qu'il a lue, ou "
+                                                + "celle que tu viens de poser si son go la précède. Un plan amendé "
+                                                + "depuis se revalide."),
                                 "user_words", Map.of("type", "string",
                                         "description", "Les mots EXACTS de l'utilisateur qui valident, cités tels "
                                                 + "qu'il les a écrits dans ce tour.")),

@@ -56,19 +56,32 @@ public class JourneyToolExecutor {
      * @param headless  aucun utilisateur n'écrit dans ce tour
      * @param userWords les textes écrits par l'utilisateur pendant ce tour, dans l'ordre
      */
-    public record TurnContext(boolean headless, java.util.List<String> userWords) {
+    public record TurnContext(boolean headless, java.util.List<String> userWords, Object turn) {
 
         /** Contexte inconnu : traité comme un tour sans utilisateur (aucune validation écrite possible). */
-        public static final TurnContext UNKNOWN = new TurnContext(true, java.util.List.of());
+        public static final TurnContext UNKNOWN = new TurnContext(true, java.util.List.of(), null);
 
         public TurnContext {
             userWords = userWords == null ? java.util.List.of()
                     : userWords.stream().filter(java.util.Objects::nonNull).toList();
         }
 
+        public TurnContext(boolean headless, java.util.List<String> userWords) {
+            this(headless, userWords, null);
+        }
+
         /** Un tour d'utilisateur, avec ce qu'il a écrit. */
         public static TurnContext ofUser(java.util.List<String> userWords) {
-            return new TurnContext(false, userWords);
+            return new TurnContext(false, userWords, null);
+        }
+
+        /**
+         * Un tour d'utilisateur, avec ce qu'il a écrit et l'<b>identité</b> du tour (F-290 / SF-290-01) : un objet
+         * propre au tour (la liste vivante de ses demandes), comparé par identité. Il sert à savoir qu'un amendement
+         * a été posé <b>dans ce même tour</b>, donc qu'un « go » écrit avant lui ne le couvre pas.
+         */
+        public static TurnContext ofUser(java.util.List<String> userWords, Object turn) {
+            return new TurnContext(false, userWords, turn);
         }
     }
 
@@ -83,8 +96,8 @@ public class JourneyToolExecutor {
         try {
             return switch (tool) {
                 case JourneyToolCatalog.PROPOSE_GUIDED -> proposeGuided(userId, workspace, input, context);
-                case JourneyToolCatalog.SET_PLAN -> setPlan(userId, workspace, input);
-                case JourneyToolCatalog.SUBMIT_DIAGNOSIS -> submitDiagnosis(userId, workspace, input);
+                case JourneyToolCatalog.SET_PLAN -> setPlan(userId, workspace, input, context);
+                case JourneyToolCatalog.SUBMIT_DIAGNOSIS -> submitDiagnosis(userId, workspace, input, context);
                 case JourneyToolCatalog.UPDATE_STEP -> updateStep(userId, workspace, input);
                 case JourneyToolCatalog.REOPEN -> reopen(userId, workspace, input);
                 case JourneyToolCatalog.UPDATE_SUB_STEPS -> updateSubSteps(userId, workspace, input);
@@ -128,8 +141,9 @@ public class JourneyToolExecutor {
                 return Outcome.ok("Chantier " + opened.number() + " ouvert sur la demande de l'utilisateur (« "
                         + opened.title() + " »), en INVESTIGATION. Investigue (lecture libre), pose ton diagnostic "
                         + "(submit_diagnosis, chantier: " + opened.number() + ") ; s'il a demandé le plan, il a "
-                        + "demandé de planifier : confirmer_diagnostic avec ses mots, puis set_subject_plan, et "
-                        + "arrête-toi là. Ne modifie rien avant un plan validé.");
+                        + "demandé de planifier : confirmer_diagnostic avec ses mots, puis set_subject_plan. "
+                        + GO_COVERS_FIRST_PLAN + " S'il a seulement demandé le plan, arrête-toi au plan. Ne modifie "
+                        + "rien avant un plan validé.");
             }
         }
         SubjectJourneyService.ProposalOutcome outcome =
@@ -156,27 +170,44 @@ public class JourneyToolExecutor {
         };
     }
 
-    private Outcome setPlan(UUID userId, Workspace workspace, JsonNode input) {
+    /**
+     * Le « go » écrit vaut validation du PREMIER plan (F-290 / SF-290-01). Dit dans le résultat de l'outil (le
+     * message), jamais dans la consigne système (préfixe stable), à chaque point où l'agent s'arrêtait.
+     */
+    static final String GO_COVERS_FIRST_PLAN = "S'il t'a donné dans CE tour un go explicite pour faire ou livrer "
+            + "(« go », « vas-y », « fais-le », « livre … », y compris dans le message qui a ouvert le chantier), ce go "
+            + "vaut validation du premier plan : dès le plan posé, valider_plan (chantier, version posée, user_words = "
+            + "ses mots exacts), puis exécute dans le même tour, sans t'arrêter ni redemander.";
+
+    private Outcome setPlan(UUID userId, Workspace workspace, JsonNode input, TurnContext turn) {
         JourneyPlan plan = JourneyPlan.fromToolInput(input == null ? null : input.get("steps"));
         Integer chantier = chantierOf(input, workspace);
         boolean sameObjective = input != null && input.path("same_objective").asBoolean(false);
         SubjectJourneyService.PlanChange change = service.setPlan(userId, workspace.getId(), chantier, plan,
                 sameObjective);
+        if (change.outcome() == SubjectJourneyService.PlanOutcome.AMENDMENT
+                || change.outcome() == SubjectJourneyService.PlanOutcome.AMENDMENT_EXTERNAL) {
+            rememberAmendment(userId, workspace, chantier, change.version(), turn);
+        }
+        String waits = "Il attend la VALIDATION de l'utilisateur, d'un clic : il le voit déjà à l'écran. Présente-le en "
+                + "une phrase au plus, puis termine ton tour ; ne modifie rien avant qu'il l'ait validé.";
         return prefixed(chantier, switch (change.outcome()) {
             case SET -> Outcome.ok("Plan v" + change.version() + " posé (" + plan.steps().size() + " étapes). "
-                    + "Il attend la VALIDATION de l'utilisateur, d'un clic : il le voit déjà à l'écran. "
-                    + "Présente-le en une phrase au plus, puis termine ton tour ; ne modifie rien avant qu'il "
-                    + "l'ait validé.");
+                    + (turn.headless() ? waits : "C'est le premier plan du chantier. " + GO_COVERS_FIRST_PLAN
+                            + " Sans ce go : " + waits));
             case AMENDMENT -> Outcome.ok("Amendement : plan v" + change.version() + " posé. L'objectif change : il "
                     + "remplace le plan validé et doit être REVALIDÉ par l'utilisateur (un clic, ou un « go » écrit "
-                    + "→ valider_plan). Dis-lui ce qui change et pourquoi, et ne modifie rien avant sa validation.");
+                    + "APRÈS cet amendement → valider_plan ; un go donné avant ne le couvre pas). Dis-lui ce qui "
+                    + "change et pourquoi, et ne modifie rien avant sa validation.");
             case AMENDMENT_APPLIED -> Outcome.ok("Amendement dans l'objectif : plan v" + change.version()
                     + " appliqué SANS CLIC et journalisé ; le plan reste validé. Annonce-le en une phrase dans ta "
                     + "réponse (ce qui change et pourquoi), puis continue l'exécution.");
             case AMENDMENT_EXTERNAL -> Outcome.ok("Amendement : plan v" + change.version() + " posé, mais il AJOUTE "
                     + "ou MODIFIE une étape externe / irréversible : même dans l'objectif, il n'est pas appliqué sans "
-                    + "clic. Il doit être REVALIDÉ par l'utilisateur (un clic, ou un « go » écrit → valider_plan). "
-                    + "Dis-lui ce qui change et pourquoi, et ne modifie rien avant sa validation.");
+                    + "clic. Il doit être REVALIDÉ par l'utilisateur (un clic, ou un « go » écrit APRÈS cet "
+                    + "amendement → valider_plan ; un go donné avant ne couvre pas une étape externe qu'il n'a pas "
+                    + "vue). Dis-lui en une phrase quelle étape externe change et pourquoi, et ne modifie rien avant "
+                    + "sa validation.");
             case NOT_GUIDED -> Outcome.error("Le sujet est en mode Libre : le plan structuré sert au mode "
                     + "guidé. Utilise set_plan pour organiser ton tour, ou propose le mode guidé.");
             case CLOSED -> Outcome.error("Le sujet est clos : rien à planifier. S'il faut reprendre, "
@@ -188,14 +219,18 @@ public class JourneyToolExecutor {
         });
     }
 
-    private Outcome submitDiagnosis(UUID userId, Workspace workspace, JsonNode input) {
+    private Outcome submitDiagnosis(UUID userId, Workspace workspace, JsonNode input, TurnContext turn) {
         Integer chantier = chantierOf(input, workspace);
         SubjectJourneyService.DiagnosisOutcome outcome = service.submitDiagnosis(userId, workspace.getId(),
                 chantier, text(input, "diagnosis"), text(input, "evidence"), text(input, "confidence"));
         return prefixed(chantier, switch (outcome) {
             case PROPOSED -> Outcome.ok("Diagnostic posé. L'utilisateur voit « Prêt à planifier » : [Planifier] "
-                    + "[Continuer l'investigation]. Résume-lui le diagnostic et tes preuves en quelques lignes, "
-                    + "et attends son choix avant de poser le plan.");
+                    + "[Continuer l'investigation]. " + (turn.headless() ? ""
+                            : "S'il t'a demandé dans CE tour de planifier, de faire ou de livrer, c'est son choix : "
+                                    + "confirmer_diagnostic avec ses mots exacts, puis set_subject_plan dans le même "
+                                    + "tour. Sinon : ")
+                    + "résume-lui le diagnostic et tes preuves en quelques lignes, et attends son choix avant de "
+                    + "poser le plan.");
             case NOT_INVESTIGATING -> Outcome.error("Le sujet n'est pas en Investigation : le diagnostic est déjà "
                     + "posé. S'il est contredit, utilise reopen_investigation.");
             case NOT_GUIDED -> Outcome.error("Le sujet est en mode Libre : le diagnostic sert au mode guidé.");
@@ -295,13 +330,18 @@ public class JourneyToolExecutor {
         }
         service.confirmDiagnosis(userId, workspace.getId(), chantier);
         return prefixed(chantier, Outcome.ok("Diagnostic confirmé : le chantier passe en PLAN. Pose maintenant le "
-                + "plan (set_subject_plan, chantier=" + chantier + ") ; il attendra la validation de l'utilisateur."));
+                + "plan (set_subject_plan, chantier=" + chantier + ") ; il attendra la validation de l'utilisateur, "
+                + "sauf go explicite de sa part dans ce tour (valider_plan aussitôt)."));
     }
 
     /**
      * La validation écrite du plan (F-222 / SF-222-01, durcie par SF-222-04) : un « go » vaut le clic [Valider]. Le
      * chantier et la <b>version lue</b> sont explicites ; la citation doit figurer dans ce que l'utilisateur a écrit
      * pendant ce tour ; jamais dans un tour sans utilisateur (course autonome, routine). Le journal garde le canal.
+     *
+     * <p>F-290 / SF-290-01 : un go écrit AVANT le premier plan (« livre les besoins », dans le message qui ouvre le
+     * chantier) le valide, dans le même tour. Un amendement à revalider posé dans CE tour, lui, n'est couvert que par
+     * des mots écrits après lui : le go couvrait le plan d'avant. Le journal nomme le message qui porte le go.</p>
      */
     private Outcome validatePlan(UUID userId, Workspace workspace, JsonNode input, TurnContext turn) {
         Integer chantier = chantier(input); // explicite : jamais déduit du fil
@@ -322,11 +362,24 @@ public class JourneyToolExecutor {
             return Outcome.error("Une course autonome (ou une routine) ne valide jamais un plan : personne n'y écrit. "
                     + "Laisse le plan en attente ; l'utilisateur le validera d'un clic ou par écrit.");
         }
-        if (!quoted(words, turn.userWords())) {
+        int said = quotedAt(words, turn.userWords());
+        if (said < 0) {
             return Outcome.error("Ces mots ne figurent pas dans ce que l'utilisateur a écrit pendant ce tour : cite-le "
                     + "exactement. Sans validation écrite de sa part dans ce tour, laisse le plan en attente.");
         }
-        service.validatePlan(userId, workspace.getId(), chantier, version, channel(words));
+        // F-290 / SF-290-01 : un amendement posé dans CE tour ne se valide que par des mots écrits APRÈS lui.
+        Integer firstAfter = wordsAfterAmendment(userId, workspace.getId(), chantier, version, turn);
+        if (firstAfter != null) {
+            said = lastQuotedAt(words, turn.userWords());
+        }
+        if (firstAfter != null && said < firstAfter) {
+            return Outcome.error("Cet amendement (v" + version + ") a été posé APRÈS ces mots : le go de l'utilisateur "
+                    + "couvrait le plan d'avant, pas ce changement. Laisse-le en attente, dis-lui en une phrase ce qui "
+                    + "change ; il le validera d'un clic ou d'un nouveau go écrit.");
+        }
+        service.validatePlan(userId, workspace.getId(), chantier, version, channel(words) + " · "
+                + messageOfTurn(said));
+        forgetAmendment(userId, workspace.getId(), chantier, version);
         return prefixed(chantier, Outcome.ok("Plan v" + version + " validé par l'utilisateur : le chantier passe en "
                 + "EXÉCUTION. Exécute ses étapes jusqu'au bout (update_plan_step après chacune)."));
     }
@@ -480,22 +533,102 @@ public class JourneyToolExecutor {
         return n >= 1 ? n : null;
     }
 
+    /** Le message du tour qui porte le go, pour le journal : le message d'ouverture, ou la précision n. */
+    static String messageOfTurn(int index) {
+        return index == 0 ? "message d'ouverture du tour" : "précision " + index + " du tour";
+    }
+
+    /** Amendements à revalider posés dans un tour d'utilisateur, au plus (mémoire bornée, par pod). */
+    static final int MAX_REMEMBERED_AMENDMENTS = 512;
+
+    /** Un amendement posé dans un tour : le tour (par identité, faible) et le nombre de textes écrits avant lui. */
+    private record PostedAmendment(java.lang.ref.WeakReference<Object> turn, int wordsBefore) {
+    }
+
+    private final java.util.Map<String, PostedAmendment> amendments = java.util.Collections.synchronizedMap(
+            new java.util.LinkedHashMap<>(16, 0.75f, false) {
+                @Override
+                protected boolean removeEldestEntry(java.util.Map.Entry<String, PostedAmendment> eldest) {
+                    return size() > MAX_REMEMBERED_AMENDMENTS;
+                }
+            });
+
+    private static String amendmentKey(UUID userId, UUID workspaceId, int chantier, int version) {
+        return userId + "|" + workspaceId + "|" + chantier + "|" + version;
+    }
+
+    /**
+     * Retient qu'un amendement à revalider vient d'être posé dans ce tour (F-290 / SF-290-01), avec le nombre de textes
+     * que l'utilisateur avait écrits avant lui : un go écrit avant ne le couvre pas. Sans identité de tour, rien.
+     */
+    private void rememberAmendment(UUID userId, Workspace workspace, Integer chantier, int version, TurnContext turn) {
+        if (turn.headless() || turn.turn() == null) {
+            return;
+        }
+        Integer number = chantier;
+        if (number == null) {
+            SubjectJourney focus = service.forLane(userId, workspace.getId(), null);
+            number = focus == null ? null : focus.getChantierNumber();
+        }
+        if (number == null) {
+            return;
+        }
+        amendments.put(amendmentKey(userId, workspace.getId(), number, version),
+                new PostedAmendment(new java.lang.ref.WeakReference<>(turn.turn()), turn.userWords().size()));
+    }
+
+    /**
+     * L'index du premier texte écrit APRÈS l'amendement {@code version}, s'il a été posé dans CE tour ; {@code null}
+     * sinon (premier plan, ou amendement d'un tour passé : tout ce que l'utilisateur écrit dans ce tour vient après).
+     */
+    private Integer wordsAfterAmendment(UUID userId, UUID workspaceId, int chantier, int version, TurnContext turn) {
+        if (turn.turn() == null) {
+            return null;
+        }
+        PostedAmendment posted = amendments.get(amendmentKey(userId, workspaceId, chantier, version));
+        return posted != null && posted.turn().get() == turn.turn() ? posted.wordsBefore() : null;
+    }
+
+    private void forgetAmendment(UUID userId, UUID workspaceId, int chantier, int version) {
+        amendments.remove(amendmentKey(userId, workspaceId, chantier, version));
+    }
+
+    /** L'index du premier texte de l'utilisateur qui porte la citation, ou -1. */
+    static int quotedAt(String words, java.util.List<String> userWords) {
+        String needle = normalized(words);
+        if (needle.isEmpty() || userWords == null) {
+            return -1;
+        }
+        for (int i = 0; i < userWords.size(); i++) {
+            String hay = normalized(userWords.get(i));
+            if (!hay.isEmpty() && (" " + hay + " ").contains(" " + needle + " ")) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** L'index du DERNIER texte de l'utilisateur qui porte la citation, ou -1. */
+    static int lastQuotedAt(String words, java.util.List<String> userWords) {
+        String needle = normalized(words);
+        if (needle.isEmpty() || userWords == null) {
+            return -1;
+        }
+        for (int i = userWords.size() - 1; i >= 0; i--) {
+            String hay = normalized(userWords.get(i));
+            if (!hay.isEmpty() && (" " + hay + " ").contains(" " + needle + " ")) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     /**
      * Vrai si la citation figure, mot pour mot, dans l'un des textes de l'utilisateur — casse, accents, ponctuation
      * et espaces ignorés (F-222 / SF-222-04). Une citation sans aucun mot ne vaut rien.
      */
     public static boolean quoted(String words, java.util.List<String> userWords) {
-        String needle = normalized(words);
-        if (needle.isEmpty() || userWords == null) {
-            return false;
-        }
-        for (String said : userWords) {
-            String hay = normalized(said);
-            if (!hay.isEmpty() && (" " + hay + " ").contains(" " + needle + " ")) {
-                return true;
-            }
-        }
-        return false;
+        return quotedAt(words, userWords) >= 0;
     }
 
     /** Minuscules, sans accents, la ponctuation remplacée par des espaces, les espaces resserrés. */

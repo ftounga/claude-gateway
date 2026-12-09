@@ -19,7 +19,10 @@ class JourneyToolCatalogGuideTest {
         // La validation du plan elle-même (F-176) est gardée.
         assertThat(JourneyToolCatalog.GUIDE).contains("L'utilisateur valide le PREMIER plan d'un chantier d'un clic");
         // F-222 / SF-222-04 : version et mots exacts, jamais en autonome ; l'externe ne passe pas sans clic ; sommeil.
-        assertThat(JourneyToolCatalog.GUIDE).contains("la version qu'il a lue (vN) et ses mots EXACTS de ce tour")
+        assertThat(JourneyToolCatalog.GUIDE).contains("la version (vN) et ses mots EXACTS de ce tour")
+                // F-290 / SF-290-01 : le go écrit avant le premier plan le valide ; un amendement exige un go d'après.
+                .contains("vaut validation du premier plan : pose-le, valide-le aussitôt avec ses mots")
+                .contains("ne se valide que par un clic ou un go écrit APRÈS lui")
                 .contains("jamais dans une course autonome ni une routine")
                 .contains("Une étape EXTERNE ajoutée ou modifiée n'entre jamais sans clic")
                 .contains("EN SOMMEIL : un chantier en Exécution sans aucun geste depuis 3 jours")

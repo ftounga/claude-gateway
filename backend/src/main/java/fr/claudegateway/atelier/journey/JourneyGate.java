@@ -56,7 +56,9 @@ public final class JourneyGate {
                             + "l'utilisateur."
                     : "Le plan (v" + journey.getPlanVersion() + ") attend la validation de l'utilisateur.")
                     + " Attends sa validation (un clic, ou un « go » écrit : valider_plan) : n'essaie pas d'autre "
-                    + "chemin pour modifier, et dis-lui que le plan attend sa validation.";
+                    + "chemin pour modifier, et dis-lui que le plan attend sa validation. S'il t'a donné un go "
+                    + "explicite dans CE tour (« go », « vas-y », « livre … »), c'est sa validation : valider_plan "
+                    + "avec ses mots exacts, puis refais.";
             case EXECUTION -> "Aucun plan validé ne couvre cette modification : amende le plan avec "
                     + "set_subject_plan — same_objective=true s'il garde l'objectif du chantier (appliqué sans "
                     + "clic, à annoncer), sinon il repassera par la validation de l'utilisateur.";
