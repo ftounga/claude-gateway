@@ -153,7 +153,16 @@ public enum PushEvent {
      * contenu (D4 de F-153) : le détail est sur le poste (bulle) et dans le sujet (carte).
      */
     TEAMS_AWAITING_VALIDATION("Des messages Teams attendent votre validation",
-            "Ouvrez le sujet pour les voir et les envoyer.", true);
+            "Ouvrez le sujet pour les voir et les envoyer.", true),
+
+    /**
+     * F-293 / SF-293-01 (D10) — un process de fond d'au moins 2 minutes est allé au bout. Corps neutre : ni nom de
+     * process, ni sujet (D4 de F-153). Soumis à D7 de F-185 : rien si le terminal est regardé.
+     */
+    PROCESS_DONE("Un travail de fond est terminé", "Ouvrez l'application pour voir le résultat."),
+
+    /** F-293 / SF-293-01 (D10) — un process de fond s'est arrêté en échec ou a été perdu de vue. */
+    PROCESS_FAILED("Un travail de fond s'est arrêté", "Ouvrez l'application pour voir pourquoi.");
 
     private final String title;
     private final String body;

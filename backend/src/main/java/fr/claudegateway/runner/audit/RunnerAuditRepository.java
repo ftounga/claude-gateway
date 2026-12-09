@@ -91,4 +91,18 @@ public interface RunnerAuditRepository extends JpaRepository<RunnerAudit, UUID> 
      */
     long countByUserIdAndHostIdAndCreatedAtGreaterThanEqual(UUID userId, UUID hostId,
             java.time.OffsetDateTime since);
+
+    /**
+     * Le sujet de l'appel d'outil qui a lancé un process de fond (F-293 / SF-293-01). Filtré par {@code user_id}
+     * <b>et</b> {@code host_id} (index {@code idx_runner_audit_user_host_created}) : un identifiant d'appel venu d'un
+     * poste ne désigne jamais le sujet d'un autre poste ni d'un autre compte.
+     */
+    @Query("""
+            select a.workspaceId from RunnerAudit a
+            where a.userId = :userId and a.hostId = :hostId and a.callId = :callId
+              and a.workspaceId is not null and a.createdAt >= :since
+            order by a.createdAt desc
+            """)
+    List<UUID> findWorkspaceOfCall(@Param("userId") UUID userId, @Param("hostId") UUID hostId,
+            @Param("callId") String callId, @Param("since") OffsetDateTime since, Pageable pageable);
 }
