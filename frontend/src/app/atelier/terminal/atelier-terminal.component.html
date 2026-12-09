@@ -1681,6 +1681,14 @@
               (changed)="onRoutinesChanged()"
             />
           }
+          @case ('corbeille') {
+            <!-- F-292 / SF-292-04 — LES SUJETS RANGÉS : corbeille du poste et historiques repris. Aucun tour. -->
+            <app-atelier-slash-corbeille
+              [hostId]="hostId"
+              [workspaceId]="projectId"
+              (changed)="subjectsChanged.emit()"
+            />
+          }
           @case ('compact') {
             <app-atelier-slash-action [message]="panel.actionMessage ?? ''" />
           }

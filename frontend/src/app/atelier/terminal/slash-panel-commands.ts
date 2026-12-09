@@ -160,6 +160,16 @@ export const SLASH_PANEL_COMMANDS: readonly SlashPanelCommand[] = [
     panelKind: 'veilles',
   },
   {
+    // F-292 / SF-292-04 : les sujets rangés — corbeille du poste (restaurer) et historiques repris du sujet.
+    name: 'corbeille',
+    title: '/corbeille',
+    description: 'Les sujets supprimés du poste (restaurables 30 jours) et les historiques repris',
+    kind: 'action',
+    takesArgument: false,
+    icon: 'restore_from_trash',
+    panelKind: 'corbeille',
+  },
+  {
     name: 'compacter',
     title: '/compacter',
     description: 'Compaction douce : résume les vieux tours, garde la mémoire',
