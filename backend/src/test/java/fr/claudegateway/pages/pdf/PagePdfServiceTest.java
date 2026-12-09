@@ -61,6 +61,16 @@ class PagePdfServiceTest {
     }
 
     @Test
+    @DisplayName("F-291 / CA10 — le PDF d'un site imprime son entrée : les pages sœurs .html n'entrent pas dans le lot")
+    void siteSisterPagesStayOutOfTheLot() {
+        page("<h1>x</h1>", Map.of("findings.html", new byte[] {'<'}, "style.css", new byte[] {'a'}));
+
+        service.print(user, pageId, null);
+
+        assertThat(lotUrls()).containsExactly("https://page.cg.local/style.css");
+    }
+
+    @Test
     @DisplayName("CA5 — une feuille Google Fonts est jointe ET dépliée en fichiers de police")
     void googleFontsAreUnfolded() {
         page("<link rel=\"stylesheet\" href=\"https://fonts.googleapis.com/css2?family=Inter\">", Map.of());
