@@ -1,4 +1,4 @@
-import { Component, computed, inject, input } from '@angular/core';
+import { Component, ElementRef, computed, inject, input, output, viewChild } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 
 /**
@@ -16,6 +16,45 @@ export function isPageUrl(url: string | null | undefined): boolean {
   return !!url && url.startsWith(PAGE_URL_PREFIX) && !url.includes('..');
 }
 
+/** Une position dans un site (F-291) : la page sœur affichée (`''` = l'entrée) et son ancre (`''` ou `#…`). */
+export interface SitePosition {
+  file: string;
+  hash: string;
+}
+
+const SITE_FILE = /^[A-Za-z0-9][A-Za-z0-9._-]*\.html$/;
+const SITE_HASH = /^#[^\s"'<>\\]{0,255}$/;
+
+/** Vrai si `file` désigne une page d'un site (`''` = l'entrée). */
+export function isSiteFile(file: string): boolean {
+  return file === '' || (file.length <= 100 && SITE_FILE.test(file));
+}
+
+/** Vrai si `hash` est une ancre sûre à poser dans une adresse de lecture (`''` ou `#…`). */
+export function isSiteHash(hash: string): boolean {
+  return hash === '' || (SITE_HASH.test(hash) && !hash.includes('..'));
+}
+
+/**
+ * Lit un message du routeur d'un site (F-291 / SF-291-01, `PageSiteRouter`) : `{cgSite:'at'|'go', file, hash}`.
+ * Tout ce qui n'a pas exactement cette forme est ignoré (`null`) — le cadre exécute du code écrit par un modèle.
+ */
+export function readSiteMessage(data: unknown): { kind: 'at' | 'go'; position: SitePosition } | null {
+  if (!data || typeof data !== 'object') {
+    return null;
+  }
+  const message = data as { cgSite?: unknown; file?: unknown; hash?: unknown };
+  if (message.cgSite !== 'at' && message.cgSite !== 'go') {
+    return null;
+  }
+  const file = typeof message.file === 'string' ? message.file : null;
+  const hash = typeof message.hash === 'string' ? message.hash : '';
+  if (file === null || !isSiteFile(file) || !isSiteHash(hash)) {
+    return null;
+  }
+  return { kind: message.cgSite, position: { file: file === 'index.html' ? '' : file, hash } };
+}
+
 /**
  * **L'`iframe` d'une page** (F-109 / SF-109-03, décision D1) — l'unique fabrique : la vignette, le panneau,
  * le plein écran et la page partagée l'emploient, pour que la politique d'écran ne dérive nulle part.
@@ -29,6 +68,7 @@ export function isPageUrl(url: string | null | undefined): boolean {
   template: `
     @if (safeUrl(); as url) {
       <iframe
+        #frame
         class="page-frame"
         [class.page-frame--thumbnail]="thumbnail()"
         [src]="url"
@@ -41,6 +81,7 @@ export function isPageUrl(url: string | null | undefined): boolean {
       ></iframe>
     }
   `,
+  host: { '(window:message)': 'onMessage($event)' },
   styles: `
     :host {
       display: block;
@@ -84,4 +125,35 @@ export class PageFrameComponent {
     // produit qui contourne l'assainissement d'Angular pour une iframe, et il ne le fait que pour elles.
     return isPageUrl(url) ? this.sanitizer.bypassSecurityTrustResourceUrl(url as string) : null;
   });
+
+  /**
+   * Hôte d'un site (F-291 / SF-291-03) : l'écran prend en charge la navigation entre les pages sœurs. Faux par
+   * défaut : la vignette, le panneau et la page partagée laissent le navigateur naviguer seul dans le cadre.
+   */
+  readonly siteHost = input(false);
+  /** La page affichée dans le cadre a changé (chargement, ancre). */
+  readonly siteAt = output<SitePosition>();
+  /** Le cadre demande d'ouvrir une autre page du site. */
+  readonly siteGo = output<SitePosition>();
+
+  private readonly frame = viewChild<ElementRef<HTMLIFrameElement>>('frame');
+
+  /** Un message reçu par la fenêtre : seul celui de NOTRE cadre, bien formé, est lu. */
+  onMessage(event: MessageEvent): void {
+    const target = this.frame()?.nativeElement.contentWindow;
+    if (!this.siteHost() || !target || event.source !== target) {
+      return;
+    }
+    const message = readSiteMessage(event.data);
+    if (!message) {
+      return;
+    }
+    if (message.kind === 'at') {
+      // Le cadre est en origine opaque : '*' est la seule cible possible, et rien de sensible ne part.
+      target.postMessage({ cgSite: 'host' }, '*');
+      this.siteAt.emit(message.position);
+    } else {
+      this.siteGo.emit(message.position);
+    }
+  }
 }
