@@ -3,6 +3,7 @@ import { Observable, Subscription, catchError, forkJoin, map, of } from 'rxjs';
 import {
   ApplicationRef,
   Component,
+  HostListener,
   NgZone,
   OnDestroy,
   OnInit,
@@ -15,7 +16,7 @@ import {
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { MatButtonModule } from '@angular/material/button';
-import { MatDialog } from '@angular/material/dialog';
+import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
 import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
@@ -99,6 +100,7 @@ import {
 } from '../chat/library-picker/library-picker-dialog.component';
 import { ApiKeyService } from '../core/services/api-key.service';
 import { AtelierService, TURN_STREAM_PROBE_MS } from '../core/services/atelier.service';
+import { RecentSubjectsService } from '../core/services/recent-subjects.service';
 import { JarvisThreadService } from '../core/services/jarvis-thread.service';
 import { AtelierGuideService } from '../core/services/atelier-guide.service';
 import { HostPresenceService } from '../core/services/host-presence.service';
@@ -145,6 +147,10 @@ import {
   WorkspaceExecutionTarget,
   WorkspaceSummary,
 } from '../core/models/atelier.models';
+import { RunnerHostOverview } from '../core/models/atelier.models';
+import { TerminalFilService } from '../core/services/terminal-fil.service';
+import { SubjectSwitcherDialogComponent, SubjectSwitcherData } from './switcher/subject-switcher-dialog.component';
+import { shortcutTargets, subjectSignals } from './switcher/subject-switcher';
 import {
   RunnerAuditDialogComponent,
   RunnerAuditDialogData,
@@ -323,6 +329,106 @@ export class AtelierComponent implements OnInit, OnDestroy {
   /** F-214 / SF-214-02 : la galerie (autre onglet) propose les retours d'une vidéo à la saisie de ce terminal. */
   private readonly draftBridge = inject(TerminalDraftBridge);
   private stopDraftBridge: (() => void) | null = null;
+  /** F-294 / SF-294-01 : les sujets récents du compte et le brouillon de chaque sujet. */
+  private readonly recentSubjects = inject(RecentSubjectsService);
+  /**
+   * F-294 / SF-294-01 : le brouillon appartient au sujet affiché — rangé à chaque frappe, il survit à la bascule, au
+   * départ de l'écran et au rechargement de l'onglet.
+   */
+  // ------------------------------------------------------------ F-294 / SF-294-02 : le sélecteur de sujets
+
+  /** La bande « fil des tâches » relit déjà le poste toutes les 5 s : le sélecteur lit sa dernière lecture. */
+  private readonly filTurns = inject(TerminalFilService);
+  /** La vue d'ensemble des postes, lue à l'ouverture du sélecteur (autres postes, dernière activité). */
+  private readonly switchOverview = signal<RunnerHostOverview[] | null>(null);
+  /** Tourne / à vous / dernière activité, par sujet. */
+  readonly switchSignals = computed(() =>
+    subjectSignals(this.switchOverview(), this.filTurns.latest?.()?.turns ?? null));
+  /** Sujets du poste (hors sujet affiché) qui attendent une autorisation ou une réponse : le chiffre du bouton. */
+  readonly switchWaiting = computed(() => {
+    const current = this.activeWorkspaceId();
+    return new Set((this.filTurns.latest?.()?.turns ?? [])
+      .filter((t) => t.state === 'waiting' && t.workspaceId !== current)
+      .map((t) => t.workspaceId)).size;
+  });
+  private switcherRef: MatDialogRef<SubjectSwitcherDialogComponent, string> | null = null;
+
+  /**
+   * Ouvre le sélecteur (bouton de l'en-tête ou Ctrl/⌘+K). Le sujet choisi s'ouvre par l'adresse — même chemin que le
+   * fil des tâches et le bouton « précédent » : l'écran est réutilisé (pas de rechargement), le tour du sujet quitté
+   * continue côté serveur (F-198), son brouillon l'attend (SF-294-01).
+   */
+  openSubjectSwitcher(): void {
+    if (this.switcherRef || !this.activeWorkspaceId()) {
+      return;
+    }
+    this.atelier.runnerHostsOverview().subscribe({
+      next: (hosts) => this.switchOverview.set(hosts),
+      error: () => undefined,
+    });
+    const data: SubjectSwitcherData = {
+      workspaces: this.workspaces(),
+      currentId: this.activeWorkspaceId(),
+      currentHostId: this.activeHostId(),
+      recents: this.recentSubjects.recents(this.workspaces()),
+      signals: this.switchSignals,
+    };
+    const full = this.narrowScreen();
+    const ref = this.dialog.open<SubjectSwitcherDialogComponent, SubjectSwitcherData, string>(
+      SubjectSwitcherDialogComponent, {
+        data,
+        width: full ? '100vw' : '640px',
+        maxWidth: full ? '100vw' : 'calc(100vw - 32px)',
+        height: full ? '100%' : undefined,
+        position: full ? undefined : { top: '12vh' },
+        panelClass: 'cg-subject-switcher',
+        ariaLabel: 'Changer de sujet',
+        autoFocus: false,
+        restoreFocus: true,
+      });
+    this.switcherRef = ref;
+    ref.afterClosed().subscribe((id) => {
+      this.switcherRef = null;
+      if (id) {
+        this.switchToSubject(id);
+      }
+    });
+  }
+
+  /** Ouvre un autre sujet par l'adresse (aucune nouvelle route, gardes inchangées). */
+  switchToSubject(id: string): void {
+    if (!id || id === this.activeWorkspaceId()) {
+      return;
+    }
+    void this.router.navigate(['/atelier', id]);
+  }
+
+  /** Ctrl/⌘+K ouvre le sélecteur ; Alt+1…3 ouvrent les trois sujets récents. Seulement quand un sujet est affiché. */
+  @HostListener('document:keydown', ['$event'])
+  onSwitchKeydown(event: KeyboardEvent): void {
+    if (!this.activeWorkspaceId() || event.defaultPrevented || event.repeat) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key?.toLowerCase() === 'k') {
+      event.preventDefault();
+      this.openSubjectSwitcher();
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && /^Digit[1-3]$/.test(event.code ?? '') && !this.switcherRef) {
+      const targets = shortcutTargets(this.recentSubjects.entries(), this.workspaces(), this.activeWorkspaceId());
+      const id = targets[Number(event.code.slice(5)) - 1];
+      if (id) {
+        event.preventDefault();
+        this.switchToSubject(id);
+      }
+    }
+  }
+
+  private readonly draftKeeper = effect(() => {
+    const id = this.activeWorkspaceId();
+    const text = this.draft();
+    untracked(() => this.recentSubjects.saveDraft(id, text));
+  });
   private readonly zone = inject(NgZone);
   private readonly appRef = inject(ApplicationRef);
   private readonly dialog = inject(MatDialog);
@@ -2099,7 +2205,19 @@ export class AtelierComponent implements OnInit, OnDestroy {
     if (this.handoffOrigin()?.targetId !== workspace.id) {
       this.handoffOrigin.set(null);
     }
+    // F-294 / SF-294-01 : le brouillon du sujet quitté reste à ce sujet ; celui du sujet ouvert revient. Seule
+    // exception, la toute première ouverture : une phrase déjà déposée (brouillon Radar, lien) garde la priorité.
+    // La passation et les actions rapides déposent leur phrase APRÈS cette sélection : elles gagnent aussi.
+    const leaving = this.activeWorkspaceId();
+    if (leaving) {
+      this.recentSubjects.saveDraft(leaving, this.draft());
+      this.recentSubjects.leave(leaving);
+    }
     this.activeWorkspaceId.set(workspace.id);
+    this.recentSubjects.visit(workspace.id);
+    if (leaving !== null || this.draft().trim().length === 0) {
+      this.draft.set(this.recentSubjects.draftOf(workspace.id));
+    }
     // F-221 / SF-221-03 : le fil et le split appartenaient au sujet quitté.
     this.resetSplit();
     // F-245 / SF-245-03 : le chantier demandé par une ligne-lien vient au volet de gauche AVANT la lecture du fil.
@@ -5176,6 +5294,11 @@ export class AtelierComponent implements OnInit, OnDestroy {
 
   /** Quitter l'écran ne doit laisser tourner ni le chronomètre, ni le sondage du statut runner. */
   ngOnDestroy(): void {
+    // F-294 / SF-294-01 : quitter l'écran est un dernier passage sur le sujet affiché.
+    const shown = this.activeWorkspaceId();
+    if (shown) {
+      this.recentSubjects.leave(shown);
+    }
     // F-217 / SF-217-03 : quitter le terminal annule les rejeux de son en attente (le tour vit dans le flux).
     this.sound.settleAll();
     this.paramsSubscription?.unsubscribe();

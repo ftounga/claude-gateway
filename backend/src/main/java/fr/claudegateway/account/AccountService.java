@@ -598,7 +598,8 @@ public class AccountService {
         // seulement userId/workspaceId), et il efface fichiers, messages et ligne d'un seul geste.
         // Recalculer ce préfixe ici, c'est prendre le risque d'effacer à côté — donc de laisser les
         // fichiers en place en croyant les avoir supprimés.
-        for (Workspace workspace : workspaceRepository.findByUserIdOrderByCreatedAtDesc(userId)) {
+        // F-292 / SF-292-02 : archivés compris (corbeille, sujets fusionnés) — leurs fichiers doivent partir aussi.
+        for (Workspace workspace : workspaceRepository.findAllIncludingArchived(userId)) {
             workspaceService.delete(userId, workspace.getId());
         }
         // Les pages (F-109 / SF-109-04) : leurs objets d'abord — des documents qui portent souvent des données

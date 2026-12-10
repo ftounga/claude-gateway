@@ -142,6 +142,11 @@ public class SubjectsStateService {
             }
             UUID id = w.getId();
             out.append("\n## ").append(w.getName()).append('\n');
+            // F-292 / SF-292-02 : le périmètre redéfini par l'utilisateur, quand il existe — il sert à aiguiller.
+            if (w.getScopeDescription() != null && !w.getScopeDescription().isBlank()) {
+                out.append("- Périmètre : ").append(w.getScopeDescription().replaceAll("\\s+", " ").strip())
+                        .append('\n');
+            }
             OffsetDateTime at = lastAt.get(id);
             out.append("- Dernière activité : ").append(at == null ? "aucune conversation" : at.toLocalDate())
                     .append('\n');

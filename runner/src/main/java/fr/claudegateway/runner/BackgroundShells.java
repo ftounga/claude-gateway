@@ -27,11 +27,59 @@ public final class BackgroundShells {
     private final AtomicInteger counter = new AtomicInteger();
 
     /**
+     * F-293 / SF-293-02 : les registres vivants de ce runner, que le suivi des process relit sans les posséder
+     * (références faibles : un registre abandonné — tests, montage remplacé — disparaît seul).
+     */
+    private static final java.util.Set<BackgroundShells> LIVE =
+            java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>()));
+
+    public BackgroundShells() {
+        LIVE.add(this);
+    }
+
+    /**
+     * F-293 / SF-293-02 : l'instantané de toutes les commandes de fond de ce runner — en cours, ou finies depuis
+     * moins de 24 h (une commande finie reste relisible tant que le registre ne l'a pas libérée).
+     */
+    public static java.util.List<fr.claudegateway.runner.progress.TrackedProcess> trackedAll() {
+        java.util.List<BackgroundShells> registries;
+        synchronized (LIVE) {
+            registries = new java.util.ArrayList<>(LIVE);
+        }
+        java.util.List<fr.claudegateway.runner.progress.TrackedProcess> out = new java.util.ArrayList<>();
+        for (BackgroundShells registry : registries) {
+            out.addAll(registry.tracked());
+        }
+        return out;
+    }
+
+    /** Les commandes de CE registre à montrer : en cours, ou finies depuis moins de 24 h. */
+    java.util.List<fr.claudegateway.runner.progress.TrackedProcess> tracked() {
+        long horizon = System.currentTimeMillis() - java.time.Duration.ofHours(24).toMillis();
+        java.util.List<fr.claudegateway.runner.progress.TrackedProcess> out = new java.util.ArrayList<>();
+        for (BackgroundShell shell : shells.values()) {
+            Long ended = shell.endedAt();
+            if (ended == null || ended >= horizon) {
+                out.add(shell.snapshot());
+            }
+        }
+        return out;
+    }
+
+    /**
      * Enregistre un processus déjà démarré et rend son identifiant, ou {@link Optional#empty()} si le
      * registre est plein (après ménage). L'appelant ({@link BashTool}) a construit et démarré le
      * processus ; ici on ne fait que le suivre.
      */
     public synchronized Optional<String> register(String command, Process process) {
+        return register(command, process, null);
+    }
+
+    /**
+     * Même chose, en retenant l'appel d'outil qui a lancé la commande (F-293 / SF-293-02) : la gateway en déduit
+     * le sujet.
+     */
+    public synchronized Optional<String> register(String command, Process process, String callId) {
         // Ménage SEULEMENT sous pression : un processus terminé garde sa sortie finale (et son code)
         // relisible par bash_output tant qu'il reste de la place — on ne l'efface que pour libérer un
         // emplacement au profit d'une nouvelle commande.
@@ -42,7 +90,7 @@ public final class BackgroundShells {
             return Optional.empty();
         }
         String id = "bash_" + counter.incrementAndGet();
-        shells.put(id, new BackgroundShell(id, command, process));
+        shells.put(id, new BackgroundShell(id, command, process, callId));
         return Optional.of(id);
     }
 

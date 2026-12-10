@@ -177,6 +177,7 @@ class SubjectJourneyApiIntegrationTest {
         com.fasterxml.jackson.databind.node.ObjectNode input =
                 new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
         input.put("reason", reason);
+        input.put("motif", "RISQUE"); // F-295 / SF-295-01 : une proposition porte son motif
         return journeyTools.execute(ws.getUserId(), ws, JourneyToolCatalog.PROPOSE_GUIDED, input);
     }
 
@@ -205,6 +206,29 @@ class SubjectJourneyApiIntegrationTest {
                 .andExpect(jsonPath("$.guidedProposal", nullValue()));
         // F-206 : sur un sujet guidé, la proposition est celle d'un chantier DE PLUS (les autres restent ouverts).
         org.assertj.core.api.Assertions.assertThat(propose("x").content()).contains("[Ouvrir le chantier]");
+        // F-295 / SF-295-01 : le motif est journalisé — la mesure compte les propositions par motif.
+        org.assertj.core.api.Assertions.assertThat(eventRepository.findAll())
+                .filteredOn(e -> SubjectJourneyEvent.GUIDED_PROPOSED.equals(e.getType()))
+                .extracting(SubjectJourneyEvent::getDetail)
+                .containsExactlyInAnyOrder("motif RISQUE", "chantier de plus · motif RISQUE");
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-01 : demande courante (sans motif) → rien n'est proposé ni journalisé ; Bob ne voit rien")
+    void ordinaryRequestProposesNothing() throws Exception {
+        fr.claudegateway.atelier.Workspace ws = aliceWorkspace();
+        com.fasterxml.jackson.databind.node.ObjectNode input =
+                new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        input.put("reason", "Renommer une variable");
+        JourneyToolExecutor.Outcome out = journeyTools.execute(ws.getUserId(), ws, JourneyToolCatalog.PROPOSE_GUIDED,
+                input);
+        org.assertj.core.api.Assertions.assertThat(out.error()).isTrue();
+        org.assertj.core.api.Assertions.assertThat(out.content()).startsWith("Pas de chantier pour une demande courante");
+        org.assertj.core.api.Assertions.assertThat(eventRepository.count()).isZero();
+        getJourney(aliceToken).andExpect(jsonPath("$.mode", is("LIBRE")))
+                .andExpect(jsonPath("$.guidedProposal", nullValue()));
+        propose("Bascule DNS de prod.");
+        getJourney(bobToken).andExpect(status().isNotFound());
     }
 
     @Test

@@ -208,6 +208,11 @@ public final class RunnerConfig {
         return gatewayBaseUrl + "/runner/mail-deposit";
     }
 
+    /** L'instantané des process de fond (F-293 / SF-293-02), {@code {gateway}/runner/processes}. */
+    public String processesUrl() {
+        return gatewayBaseUrl + "/runner/processes";
+    }
+
     /** Arrêt propre du repli, {@code {gateway}/runner/disconnect}. */
     public String disconnectUrl() {
         return gatewayBaseUrl + "/runner/disconnect";

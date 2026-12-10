@@ -391,6 +391,11 @@ public final class ToolDispatcher implements AutoCloseable {
         public boolean cancelled() {
             return call.done.get();
         }
+
+        @Override
+        public String callId() {
+            return call.id;
+        }
     }
 
     /** Appel en vol : garde d'unicité de la trame terminale, worker, chronomètre et compteur seq. */

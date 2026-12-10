@@ -252,7 +252,8 @@ public final class BashTool {
         try {
             preemptLow();
             if (background != null && input != null && input.path("background").asBoolean(false)) {
-                return startInBackground(command, line, workingDirectory);
+                return startInBackground(command, line, workingDirectory,
+                        context == null ? null : context.callId());
             }
             if (!slot.tryAcquire()) {
                 // Pas d'exécution concurrente non bornée : N processus au plus (F-195 / SF-195-02).
@@ -422,17 +423,19 @@ public final class BashTool {
      * sortie est bufferisée dans le registre, et l'identifiant rendu ({@code bash_N}) sert ensuite à
      * {@code bash_output} et {@code kill_shell}. Rend la main immédiatement, sans attendre la fin.
      */
-    private ToolOutcome startInBackground(String command, List<String> commandLine, Path workingDirectory) {
+    private ToolOutcome startInBackground(String command, List<String> commandLine, Path workingDirectory,
+            String callId) {
         ProcessBuilder builder = new ProcessBuilder(commandLine)
                 .directory(workingDirectory.toFile());
         builder.redirectErrorStream(false);
+        withProgressDir(builder, callId);
         Process process;
         try {
             process = builder.start();
         } catch (IOException | RuntimeException e) {
             return ToolOutcome.error("exec_failed", "La commande n'a pas pu être démarrée.");
         }
-        java.util.Optional<String> id = background.register(command, process);
+        java.util.Optional<String> id = background.register(command, process, callId);
         if (id.isEmpty()) {
             // Registre plein : on ne laisse pas un processus orphelin derrière un refus.
             process.destroyForcibly();
@@ -442,6 +445,21 @@ public final class BashTool {
         }
         return ToolOutcome.ok("Commande lancée en arrière-plan. Identifiant : " + id.get()
                 + ". Relis sa sortie avec bash_output, arrête-la avec kill_shell.");
+    }
+
+    /**
+     * F-293 / SF-293-02 — pose {@code CG_PROGRESS_DIR} dans l'environnement de la commande : le dossier où un process
+     * long publie sa progression ({@code <racine>/<appel>}). Un {@code nohup} l'hérite ; le dossier n'est pas créé
+     * ici (le script le crée s'il publie : {@code mkdir -p}), pour ne rien laisser derrière les milliers de commandes
+     * qui ne publient rien.
+     */
+    static void withProgressDir(ProcessBuilder builder, String callId) {
+        try {
+            builder.environment().put(fr.claudegateway.runner.progress.ProgressConvention.DIR_ENV,
+                    fr.claudegateway.runner.progress.ProgressPaths.forCall(callId).toString());
+        } catch (RuntimeException e) {
+            // Environnement non modifiable (politique de sécurité) : la commande part sans, rien d'autre ne change.
+        }
     }
 
     /** Sortie nouvelle d'une commande de fond (F-121 / SF-121-07) ; {@code not_found} si l'id est inconnu. */
@@ -497,6 +515,7 @@ public final class BashTool {
         ProcessBuilder builder = new ProcessBuilder(commandLine)
                 .directory(workingDirectory.toFile());
         builder.redirectErrorStream(false); // stdout et stderr restent distinguables (contrat §2.3)
+        withProgressDir(builder, context == null ? null : context.callId());
 
         Process process;
         try {

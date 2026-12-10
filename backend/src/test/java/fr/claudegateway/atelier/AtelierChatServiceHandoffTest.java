@@ -258,6 +258,143 @@ class AtelierChatServiceHandoffTest {
     }
 
     @Test
+    @DisplayName("SF-292-01 : create_subject crée le dossier sur le poste AVANT d'enregistrer le sujet")
+    void createSubjectCreatesTheFolderFirst() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        Workspace created = subject("pentests", hostId);
+        when(folders.ensureFolder(org.mockito.ArgumentMatchers.eq(userId), any(), org.mockito.ArgumentMatchers.eq("pentests")))
+                .thenReturn(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.DONE);
+        when(workspaceService.openOnHost(userId, hostId, "pentests", "Terminal du poste")).thenReturn(created);
+        agentProvider.enqueueToolCall("create_subject", "name", "pentests");
+        agentProvider.enqueueFinal("créé");
+
+        service.chatStreaming(userId, workspaceId, "crée pentests", listener);
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(folders, workspaceService);
+        order.verify(folders).ensureFolder(org.mockito.ArgumentMatchers.eq(userId),
+                org.mockito.ArgumentMatchers.argThat(t -> hostId.equals(t.hostId()) && "".equals(t.projectPath())),
+                org.mockito.ArgumentMatchers.eq("pentests"));
+        order.verify(workspaceService).openOnHost(userId, hostId, "pentests", "Terminal du poste");
+        assertThat(savedTranscripts()).contains("dossier créé sur le poste").contains("id : " + created.getId());
+    }
+
+    @Test
+    @DisplayName("SF-292-01 : dossier non créé (poste injoignable) → le sujet existe, l'échec est dit")
+    void createSubjectSaysWhenTheFolderFailed() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        Workspace created = subject("pentests", hostId);
+        when(folders.ensureFolder(any(), any(), any()))
+                .thenReturn(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.UNREACHABLE);
+        when(workspaceService.openOnHost(userId, hostId, "pentests", "Terminal du poste")).thenReturn(created);
+        agentProvider.enqueueToolCall("create_subject", "name", "pentests");
+        agentProvider.enqueueFinal("créé");
+
+        service.chatStreaming(userId, workspaceId, "crée pentests", listener);
+
+        assertThat(savedTranscripts()).contains("n'a PAS pu être créé sur le poste").contains("poste injoignable");
+    }
+
+    @Test
+    @DisplayName("SF-292-01 : un nom inexploitable n'atteint ni le poste ni la base")
+    void createSubjectInvalidNameTouchesNothing() {
+        fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
+        service.setSubjectFolderOps(folders);
+        agentProvider.enqueueToolCall("create_subject", "name", "../evasion");
+        agentProvider.enqueueFinal("non");
+
+        service.chatStreaming(userId, workspaceId, "crée ../evasion", listener);
+        agentProvider.enqueueToolCall("create_subject", "name", "x'; rm -rf ~");
+        agentProvider.enqueueFinal("non");
+        service.chatStreaming(userId, workspaceId, "crée x", listener);
+
+        org.mockito.Mockito.verifyNoInteractions(folders);
+        org.mockito.Mockito.verify(workspaceService, org.mockito.Mockito.never())
+                .openOnHost(any(), any(), any(), any());
+        assertThat(savedTranscripts()).contains("Nom de sujet inexploitable");
+    }
+
+    @Test
+    @DisplayName("SF-292-02 : supprimer_sujet est offert au poste et passe par la porte Autoriser / Refuser")
+    void deleteSubjectGoesThroughTheGate() {
+        fr.claudegateway.atelier.sujets.SubjectToolExecutor executor =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectToolExecutor.class);
+        service.setSubjectTools(new fr.claudegateway.atelier.sujets.SubjectToolCatalog(), executor);
+        List<AtelierProgressListener.AtelierConfirmRequest> requests = new ArrayList<>();
+        when(executor.execute(org.mockito.ArgumentMatchers.eq(userId), org.mockito.ArgumentMatchers.eq(terminal),
+                org.mockito.ArgumentMatchers.eq("supprimer_sujet"), any(), any())).thenAnswer(inv -> {
+                    fr.claudegateway.atelier.sujets.SubjectToolExecutor.Confirmer confirmer = inv.getArgument(4);
+                    boolean allowed = confirmer.confirm("Mettre le sujet « x » à la corbeille");
+                    return new fr.claudegateway.atelier.sujets.SubjectToolExecutor.Outcome(!allowed,
+                            allowed ? "mis à la corbeille" : "non autorisée");
+                });
+        AtelierProgressListener answering = new AtelierProgressListener() {
+            @Override
+            public void onConfirmRequest(AtelierConfirmRequest request) {
+                requests.add(request);
+                service.confirmToolUse(userId, workspaceId, request.toolUseId(), true, null);
+            }
+
+            @Override
+            public void onAction(AtelierStepEvent step) {
+            }
+
+            @Override
+            public void onText(String text) {
+            }
+        };
+        agentProvider.enqueueToolCall("supprimer_sujet", "sujet", "x");
+        agentProvider.enqueueFinal("fait");
+
+        service.chatStreaming(userId, workspaceId, "supprime x", answering);
+
+        assertThat(agentProvider.lastRequest.tools().stream().map(fr.claudegateway.agent.AgentTool::name))
+                .contains("supprimer_sujet", "restaurer_sujet", "renommer_sujet", "perimetre_sujet");
+        assertThat(requests).hasSize(1);
+        assertThat(requests.get(0).tool()).isEqualTo("supprimer_sujet");
+        assertThat(requests.get(0).allowAlwaysOffered()).isFalse();
+        assertThat(savedTranscripts()).contains("mis à la corbeille");
+    }
+
+    @Test
+    @DisplayName("SF-292-02 : sans réponse de l'utilisateur, la suppression n'a pas lieu")
+    void deleteSubjectSilenceIsARefusal() {
+        fr.claudegateway.atelier.sujets.SubjectToolExecutor executor =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectToolExecutor.class);
+        service.setSubjectTools(new fr.claudegateway.atelier.sujets.SubjectToolCatalog(), executor);
+        when(executor.execute(any(), any(), org.mockito.ArgumentMatchers.eq("supprimer_sujet"), any(), any()))
+                .thenAnswer(inv -> {
+                    fr.claudegateway.atelier.sujets.SubjectToolExecutor.Confirmer confirmer = inv.getArgument(4);
+                    boolean allowed = confirmer.confirm("Mettre le sujet « x » à la corbeille");
+                    return new fr.claudegateway.atelier.sujets.SubjectToolExecutor.Outcome(!allowed,
+                            allowed ? "mis à la corbeille" : "non autorisée");
+                });
+        agentProvider.enqueueToolCall("supprimer_sujet", "sujet", "x");
+        agentProvider.enqueueFinal("fait");
+
+        service.chatStreaming(userId, workspaceId, "supprime x", listener);
+
+        assertThat(savedTranscripts()).contains("non autorisée");
+    }
+
+    @Test
+    @DisplayName("SF-292-02 : les outils de gestion des sujets n'existent pas dans un sujet")
+    void subjectToolsOnlyAtTheHostTerminal() {
+        service.setSubjectTools(new fr.claudegateway.atelier.sujets.SubjectToolCatalog(),
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectToolExecutor.class));
+        terminal.setHostTerminal(false);
+        terminal.setProjectPath("projet");
+        agentProvider.enqueueFinal("ok");
+        service.chatStreaming(userId, workspaceId, "bonjour", listener);
+        assertThat(agentProvider.lastRequest.tools().stream().map(fr.claudegateway.agent.AgentTool::name))
+                .doesNotContain("supprimer_sujet", "renommer_sujet");
+    }
+
+    @Test
     @DisplayName("Le bornage d'une transcription conserve le bloc de passation")
     void boundingKeepsTheHandoff() {
         SubjectHandoff handoff = new SubjectHandoff(UUID.randomUUID(), "data-platform", "Reprends.");

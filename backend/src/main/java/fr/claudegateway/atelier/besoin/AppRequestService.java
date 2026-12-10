@@ -54,6 +54,13 @@ public class AppRequestService {
     /** Statuts d'un besoin d'origine qu'on peut compléter (F-205 / SF-205-04) : enregistré, non rejeté. */
     static final Set<String> COMPLETABLE_STATUSES = Set.of(AppRequest.EN_ATTENTE, AppRequest.CADRE,
             AppRequest.LIVRE);
+    /**
+     * Statuts d'un besoin d'origine qu'on peut <b>désigner</b> pour le compléter (F-292 / SF-292-05) : les complétables,
+     * plus une carte encore {@code PROPOSE} — l'enregistrement du complément l'enregistrera avec lui. Sans cela, un
+     * besoin posé puis jamais enregistré devenait introuvable et l'agent en reposait un autre (constat du 04/12).
+     */
+    static final Set<String> ORIGIN_STATUSES = Set.of(AppRequest.PROPOSE, AppRequest.EN_ATTENTE, AppRequest.CADRE,
+            AppRequest.LIVRE);
     /** Candidats montrés à l'agent quand {@code complete} ne désigne rien (ou trop de choses). */
     static final int MAX_CANDIDATES = 5;
 
@@ -189,7 +196,7 @@ public class AppRequestService {
         }
         if (found == null) {
             List<AppRequest> recent = requests.findByUserIdAndAmendsRequestIdIsNullAndStatusInOrderByCreatedAtDesc(
-                    userId, COMPLETABLE_STATUSES);
+                    userId, ORIGIN_STATUSES);
             throw new AppRequestInvalidException("complete : aucun besoin ne correspond à « " + ref + " ». "
                     + (recent.isEmpty() ? "Aucun besoin enregistré : signale un nouveau besoin (sans complete)."
                             : "Besoins récents : " + candidates(recent) + "."));
@@ -198,10 +205,7 @@ public class AppRequestService {
             throw new AppRequestInvalidException("complete : le besoin « " + found.getTitle()
                     + " » a été rejeté — signale un nouveau besoin (sans complete).");
         }
-        if (AppRequest.PROPOSE.equals(found.getStatus())) {
-            throw new AppRequestInvalidException("complete : le besoin « " + found.getTitle()
-                    + " » n'est pas encore enregistré — fais d'abord cliquer [Enregistrer] sur sa carte.");
-        }
+        // F-292 / SF-292-05 : une carte d'origine encore PROPOSE se complète — elle sera enregistrée avec le complément.
         return found;
     }
 
@@ -309,6 +313,25 @@ public class AppRequestService {
     private void joinOrigin(UUID userId, AppRequest complement, OffsetDateTime now) {
         AppRequest origin = requests.findByIdAndUserId(complement.getAmendsRequestId(), userId)
                 .orElseThrow(() -> new AppRequestNotFoundException("Besoin d'origine introuvable."));
+        if (AppRequest.PROPOSE.equals(origin.getStatus())) {
+            // F-292 / SF-292-05 : la carte d'origine n'avait jamais été enregistrée — elle entre au registre avec son
+            // complément (même geste que son [Enregistrer] : statut, date, copie de ses pièces).
+            origin.setStatus(AppRequest.EN_ATTENTE);
+            origin.setRecordedAt(now);
+            origin.setUpdatedAt(now);
+            requests.save(origin);
+            List<AppRequestAttachment> originPieces =
+                    attachments.findByRequestIdAndUserIdOrderBySeqAsc(origin.getId(), userId);
+            for (AppRequestAttachment piece : originPieces) {
+                piece.setCopyStatus(AppRequestAttachment.PENDING);
+                attachments.save(piece);
+            }
+            if (!originPieces.isEmpty()) {
+                UUID originId = origin.getId();
+                afterCommit(() -> copier.copyAsync(userId, originId));
+            }
+            return;
+        }
         if (!COMPLETABLE_STATUSES.contains(origin.getStatus())) {
             throw new AppRequestConflictException("Le besoin d'origine « " + origin.getTitle()
                     + " » ne peut plus être complété (" + origin.getStatus() + ").");

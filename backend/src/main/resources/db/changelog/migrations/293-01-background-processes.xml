@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-293 / SF-293-01 - LES PROCESS DE FOND D'UN POSTE.
+
+      Une ligne par process suivi par le runner (fichier CG_PROGRESS ou commande run_in_background) :
+      etat, etape, avancement (done/total), dernieres lignes, duree. Cle unique (host_id, process_key).
+      Le sujet (workspace_id) est deduit de runner_audit (call_id, meme compte, meme poste) ; il peut rester nul.
+      Persistee parce que plusieurs pods recoivent les instantanes et servent l'ecran. Toute lecture filtre user_id.
+      Lignes finies depuis plus de 7 jours purgees a l'ingestion.
+      Nouvelle table seulement : compatible avec un rollout a deux versions. Rollback : la table se retire.
+    -->
+
+    <changeSet id="293-01-background-processes" author="claude-gateway">
+        <createTable tableName="background_processes">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_background_processes_user"
+                             referencedTableName="users" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="host_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_background_processes_host"
+                             referencedTableName="runner_hosts" referencedColumnNames="id" deleteCascade="true"/>
+            </column>
+            <column name="workspace_id" type="uuid"/>
+            <column name="process_key" type="varchar(200)"><constraints nullable="false"/></column>
+            <column name="source" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="call_id" type="varchar(64)"/>
+            <column name="name" type="varchar(80)"><constraints nullable="false"/></column>
+            <column name="state" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="step" type="varchar(120)"/>
+            <column name="done_count" type="double precision"/>
+            <column name="total_count" type="double precision"/>
+            <column name="unit" type="varchar(16)"/>
+            <column name="message" type="varchar(200)"/>
+            <column name="exit_code" type="int"/>
+            <column name="tail" type="varchar(2000)"/>
+            <column name="started_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="last_signal_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="ended_at" type="timestamp with time zone"/>
+            <column name="first_seen_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="notified" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+        </createTable>
+        <addUniqueConstraint tableName="background_processes" columnNames="host_id, process_key"
+                             constraintName="uk_background_processes_host_key"/>
+        <createIndex tableName="background_processes" indexName="idx_background_processes_user_updated">
+            <column name="user_id"/>
+            <column name="updated_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="background_processes"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
