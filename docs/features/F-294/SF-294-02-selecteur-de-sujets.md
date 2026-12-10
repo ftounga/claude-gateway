@@ -7,7 +7,7 @@
 `F-294` — Basculer d'un sujet à l'autre sans quitter le terminal (cadrage `CADRAGE-F-294-basculer-entre-sujets.md`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09

@@ -174,6 +174,9 @@ public final class ToolRouter implements ToolExecutor {
         // sait d'avance de ne pas émettre ces outils, et le comportement d'un runner ancien est intact.
         if (bash.backgroundEnabled()) {
             capabilities.add("bash_background");
+            // F-293 / SF-293-02 : le poste suit les process de fond (convention CG_PROGRESS, commandes de fond) et
+            // en pousse l'instantané à la gateway. Un runner ancien ne l'annonce pas : ni outil, ni doctrine.
+            capabilities.add(fr.claudegateway.runner.progress.ProcessWatcher.CAPABILITY);
         }
         // Teams (F-87 / SF-87-03) : annoncée seulement si la machine l'autorise. Sans elle, la
         // gateway sait d'avance que ce poste ne lira pas Teams, et l'écran le dit sans appeler.

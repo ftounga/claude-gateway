@@ -47,7 +47,7 @@ class ToolRouterTest {
         PathResolver guard = new PathResolver(root);
         ToolRouter withBackground = new ToolRouter(new FileTools(guard),
                 new BashTool(guard, true, ShellElection.elect(), new BackgroundShells()));
-        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "bash_background", "mail_deposit"), withBackground.capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
+        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "bash_background", "process_progress", "mail_deposit"), withBackground.capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
         // Sans registre : pas d'arrière-plan annoncé (retro-compat).
         assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "mail_deposit"), router(true).capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
     }
