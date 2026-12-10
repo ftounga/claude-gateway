@@ -194,6 +194,7 @@ import {
 } from './terminal-dock';
 import { PushActivationService } from '../../core/services/push-activation.service';
 import { TerminalFilComponent } from './terminal-fil.component';
+import { SubjectSwitchButtonComponent } from '../switcher/subject-switch-button.component';
 import { AttenteCardComponent } from './attente-card.component';
 import { TerminalQuickActionsComponent } from './terminal-quick-actions.component';
 import { QuickAction } from '../../core/services/quick-actions.service';
@@ -316,7 +317,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     TeamsPreviewComponent, TeamsCardComponent,
     FormsModule, ForgeBreadcrumbComponent, LiveBadgeComponent, MarkdownPipe, MatButtonModule,
     TeamsLinkBadgeComponent, NgTemplateOutlet, TerminalEmailComponent, PageBlockComponent, PagePanelComponent,
-    TerminalActionsPanelComponent, TerminalAttentesBandComponent, TerminalMorningBandComponent, TerminalFilComponent,
+    TerminalActionsPanelComponent, TerminalAttentesBandComponent, TerminalMorningBandComponent, TerminalFilComponent, SubjectSwitchButtonComponent,
     AttenteCardComponent,
     TerminalQuickActionsComponent,
     HandoffCardComponent, HandoffOriginComponent, ProposalCardComponent, BesoinCardComponent, ProofCapturesComponent, GalleryBlockComponent, VideoBlockComponent, AudioBlockComponent,
@@ -1984,6 +1985,14 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
 
   /** Conduit à la saisie d'un code d'accès (F-89 / SF-89-04) — l'essai du volet Teams. */
   @Output() openAccessCode = new EventEmitter<void>();
+
+  /**
+   * F-294 / SF-294-02 — le bouton « changer de sujet » après le fil d'Ariane (volet principal seulement), et le
+   * nombre de sujets du poste qui attendent un geste. Le sélecteur lui-même est ouvert par l'écran parent.
+   */
+  @Input() subjectSwitch = false;
+  @Input() subjectSwitchWaiting = 0;
+  @Output() openSubjectSwitcher = new EventEmitter<void>();
 
   @Output() draftChange = new EventEmitter<string>();
   /** F-282 / SF-282-04 — l'utilisateur bascule « ↪ Suite ». */

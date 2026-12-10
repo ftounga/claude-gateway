@@ -25,6 +25,14 @@ public interface ToolContext {
     /** Vrai dès que l'appel est terminé côté aiguilleur (annulation, délai dépassé, socket perdue). */
     boolean cancelled();
 
+    /**
+     * L'identifiant de l'appel d'outil (F-293 / SF-293-02), ou {@code null} hors d'un appel de la gateway. Il nomme le
+     * dossier {@code CG_PROGRESS_DIR} de la commande : c'est par lui que la gateway retrouve le sujet d'un process.
+     */
+    default String callId() {
+        return null;
+    }
+
     /** Contexte neutre : rien n'est diffusé, délai par défaut du contrat, jamais annulé. */
     static ToolContext none() {
         return new ToolContext() {

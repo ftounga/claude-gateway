@@ -5,9 +5,9 @@ package fr.claudegateway.atelier.journey;
  * Préfixé à la <b>consigne du tour</b>, jamais à la consigne système (le préfixe stable du cache,
  * F-134 / F-171) ; le message persisté reste la parole de l'utilisateur.
  *
- * <p>En mode Libre, rien — la consigne est inchangée à l'octet près (décision Q4) — sauf deux cas
- * prévus par la décision Q1 : le <b>premier message</b> d'un sujet (qualifier la demande) et une
- * <b>proposition</b> du mode guidé qui attend le choix de l'utilisateur.</p>
+ * <p>En mode Libre, rien — la consigne est inchangée à l'octet près (décision Q4) — sauf une
+ * <b>proposition</b> du mode guidé qui attend le choix de l'utilisateur. Le rappel « qualifie la demande » du
+ * premier message (Q1) est retiré par F-295 : le travail direct est le mode par défaut.</p>
  *
  * <p>En mode Guidé : la phase, et le plan (version, validé ou non, étapes) — borné.</p>
  */
@@ -22,18 +22,12 @@ public final class JourneyTurnNote {
     private JourneyTurnNote() {
     }
 
-    /** Le bloc à préfixer, sans contexte de premier message. */
-    public static String render(SubjectJourney journey) {
-        return render(journey, false);
-    }
-
     /**
      * Le bloc à préfixer, ou la chaîne vide.
      *
-     * @param journey   le parcours du terminal (Libre si {@code null})
-     * @param firstTurn vrai si c'est le premier message du sujet (aucun tour rejoué)
+     * @param journey le parcours du terminal (Libre si {@code null})
      */
-    public static String render(SubjectJourney journey, boolean firstTurn) {
+    public static String render(SubjectJourney journey) {
         if (journey != null && journey.isGuided() && journey.getPhase() != null) {
             if (journey.getOtherOpenChantiers().isEmpty()) {
                 return HEADER + guided(journey) + actorsToQualify(journey) + proposalPending(journey) + FOOTER;
@@ -45,17 +39,8 @@ public final class JourneyTurnNote {
                     + "l'utilisateur : n'en reparle pas, ne modifie rien de plus que ce qu'il demande.\n"
                     + FOOTER;
         }
-        boolean declined = journey != null && journey.getGuidedDeclinedAt() != null;
-        if (journey != null && !declined && journey.getPhase() == JourneyPhase.CLOS && journey.getChantierNumber() > 0) {
-            // SF-176-11 : le chantier précédent est clos ; un chantier distinct en ouvre un nouveau.
-            return HEADER + "Mode LIBRE · chantier " + journey.getChantierNumber() + " clos. Si la demande "
-                    + "ouvre un chantier distinct, propose_guided_mode (un nouveau chantier, plan neuf).\n"
-                    + FOOTER;
-        }
-        if (firstTurn && !declined) {
-            return HEADER + "Mode LIBRE · premier message de ce sujet : qualifie la demande (question, "
-                    + "petit geste ou chantier). Chantier → propose_guided_mode.\n" + FOOTER;
-        }
+        // F-295 / SF-295-01 : en Libre, plus d'invitation à qualifier la demande ni à proposer un chantier — ni au
+        // premier message, ni après un chantier clos. Le travail direct est le mode par défaut.
         return "";
     }
 

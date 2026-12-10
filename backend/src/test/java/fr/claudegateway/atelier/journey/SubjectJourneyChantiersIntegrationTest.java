@@ -676,10 +676,10 @@ class SubjectJourneyChantiersIntegrationTest {
         chantierOneExecuting();
         // Sujet guidé : propose_guided_mode propose un chantier DE PLUS (carte), sans rien ouvrir.
         JourneyToolExecutor.Outcome proposed = tool(JourneyToolCatalog.PROPOSE_GUIDED,
-                "{\"reason\":\"Migration DNS, distincte de l'incident\"}");
+                "{\"motif\":\"LONG\",\"reason\":\"Migration DNS, distincte de l'incident\"}");
         assertThat(proposed.error()).isFalse();
         assertThat(proposed.content()).contains("[Ouvrir le chantier]");
-        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"encore\"}").content())
+        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"motif\":\"LONG\",\"reason\":\"encore\"}").content())
                 .contains("attend déjà");
         getJourney(aliceToken).andExpect(jsonPath("$.guidedProposal.newChantier", is(true)))
                 .andExpect(jsonPath("$.chantiers.length()", is(1)));
@@ -716,10 +716,10 @@ class SubjectJourneyChantiersIntegrationTest {
     @DisplayName("SF-206-02 : « Pas maintenant » sur un chantier de plus ne bloque pas les propositions suivantes")
     void declineAlongside() throws Exception {
         chantierOneExecuting();
-        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"DNS\"}");
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"motif\":\"LONG\",\"reason\":\"DNS\"}");
         post(aliceToken, "guided-proposal/decline", null).andExpect(jsonPath("$.guidedDeclined", is(false)))
                 .andExpect(jsonPath("$.mode", is("GUIDE")));
-        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"DNS bis\"}").content())
+        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"motif\":\"LONG\",\"reason\":\"DNS bis\"}").content())
                 .contains("[Ouvrir le chantier]");
     }
 
@@ -945,7 +945,7 @@ class SubjectJourneyChantiersIntegrationTest {
     void openOnUserWordsRefused() throws Exception {
         // Citation inventée : rien n'est ouvert, la carte est posée.
         JourneyToolExecutor.Outcome invented = tool(JourneyToolCatalog.PROPOSE_GUIDED,
-                "{\"reason\":\"Topic SNS\",\"ticket\":\"LDIC-325\",\"user_words\":\"ouvre le chantier\"}",
+                "{\"motif\":\"LONG\",\"reason\":\"Topic SNS\",\"ticket\":\"LDIC-325\",\"user_words\":\"ouvre le chantier\"}",
                 saidNow("Qu'est-ce que demande LDIC-325 ?"));
         assertThat(invented.error()).isFalse();
         assertThat(invented.content()).startsWith("Chantier NON ouvert").contains("ne figurent pas")
@@ -965,9 +965,9 @@ class SubjectJourneyChantiersIntegrationTest {
     @Test
     @DisplayName("SF-271-01 : un « Rester libre » passé ne bloque pas une demande explicite d'ouvrir")
     void openOnUserWordsAfterDecline() throws Exception {
-        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"Chantier\"}");
+        tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"motif\":\"LONG\",\"reason\":\"Chantier\"}");
         post(aliceToken, "guided-proposal/decline", null).andExpect(status().isOk());
-        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"reason\":\"Encore\"}").content()).contains("RESTER LIBRE");
+        assertThat(tool(JourneyToolCatalog.PROPOSE_GUIDED, "{\"motif\":\"LONG\",\"reason\":\"Encore\"}").content()).contains("RESTER LIBRE");
         JourneyToolExecutor.Outcome out = tool(JourneyToolCatalog.PROPOSE_GUIDED,
                 "{\"reason\":\"Topic SNS\",\"ticket\":\"LDIC-325\",\"user_words\":\"ouvre un chantier pour "
                         + "LDIC-325\"}", saidNow("ouvre un chantier pour LDIC-325"));

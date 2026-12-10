@@ -146,11 +146,40 @@ public class JourneyToolExecutor {
                         + "rien avant un plan validé.");
             }
         }
+        // F-295 / SF-295-01 : hors demande explicite, un chantier ne se propose que pour un travail LONG ou RISQUE.
+        String motif = motifOf(text(input, "motif"));
+        if (motif == null) {
+            return refusal == null ? Outcome.error(NO_MOTIF)
+                    : Outcome.error("Chantier NON ouvert : " + refusal + " " + NO_MOTIF);
+        }
         SubjectJourneyService.ProposalOutcome outcome =
-                service.proposeGuided(userId, workspace.getId(), reason, ticket);
+                service.proposeGuided(userId, workspace.getId(), reason, ticket, motif);
         Outcome proposed = proposalText(outcome);
         return refusal == null ? proposed : new Outcome("Chantier NON ouvert : " + refusal + " "
                 + proposed.content(), proposed.error());
+    }
+
+    /**
+     * Le refus d'une proposition sans motif (F-295 / SF-295-01) : la demande courante se fait directement, avec la même
+     * rigueur. Dit dans le résultat de l'outil, jamais dans la consigne système.
+     */
+    static final String NO_MOTIF = "Pas de chantier pour une demande courante : aucune proposition n'est posée. Un "
+            + "chantier ne se propose que pour un travail LONG (plusieurs jours ou plusieurs sessions) ou RISQUE (prod, "
+            + "suppression, envoi externe, geste irréversible) — passe motif. Sinon, fais la demande directement dans "
+            + "le sujet, avec la même rigueur : lis avant de conclure, vérifie ce que tu as fait, preuve à l'appui.";
+
+    /** {@code LONG} ou {@code RISQUE} (casse et accents tolérés), ou {@code null} : motif absent ou inconnu. */
+    static String motifOf(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String v = java.text.Normalizer.normalize(raw.strip().toUpperCase(java.util.Locale.ROOT),
+                java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
+        return switch (v) {
+            case JourneyToolCatalog.MOTIF_LONG -> JourneyToolCatalog.MOTIF_LONG;
+            case JourneyToolCatalog.MOTIF_RISQUE -> JourneyToolCatalog.MOTIF_RISQUE;
+            default -> null;
+        };
     }
 
     private static Outcome proposalText(SubjectJourneyService.ProposalOutcome outcome) {

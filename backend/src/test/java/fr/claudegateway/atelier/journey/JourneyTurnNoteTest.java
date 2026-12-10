@@ -44,12 +44,10 @@ class JourneyTurnNoteTest {
     }
 
     @Test
-    @DisplayName("SF-176-11 : en Libre après un chantier clos, une ligne invite à proposer un NOUVEAU chantier")
-    void closedChantierInvitesNext() {
+    @DisplayName("F-295 / SF-295-01 : en Libre après un chantier clos, plus d'invitation à proposer un chantier")
+    void closedChantierSaysNothing() {
         SubjectJourney closed = journey(JourneyMode.LIBRE, JourneyPhase.CLOS);
         closed.setChantierNumber(2);
-        assertThat(JourneyTurnNote.render(closed)).contains("chantier 2 clos").contains("propose_guided_mode");
-        closed.setGuidedDeclinedAt(java.time.OffsetDateTime.now());
         assertThat(JourneyTurnNote.render(closed)).isEmpty();
     }
 
@@ -132,15 +130,11 @@ class JourneyTurnNoteTest {
     }
 
     @Test
-    @DisplayName("SF-176-02 : premier message en Libre → qualifier ; après « rester libre » → rien")
-    void firstTurnQualifies() {
+    @DisplayName("F-295 / SF-295-01 : demande courante en Libre → aucune note, aucune invitation à qualifier")
+    void ordinaryRequestNoProposal() {
         SubjectJourney libre = journey(JourneyMode.LIBRE, null);
-        assertThat(JourneyTurnNote.render(libre, true)).contains("qualifie la demande")
-                .contains("propose_guided_mode");
-        assertThat(JourneyTurnNote.render(libre, false)).isEmpty();
-        assertThat(JourneyTurnNote.render(null, true)).contains("qualifie la demande");
-        libre.setGuidedDeclinedAt(java.time.OffsetDateTime.now());
-        assertThat(JourneyTurnNote.render(libre, true)).isEmpty();
+        assertThat(JourneyTurnNote.render(libre)).isEmpty();
+        assertThat(JourneyTurnNote.render(null)).isEmpty();
     }
 
     @Test
@@ -148,7 +142,7 @@ class JourneyTurnNoteTest {
     void pendingProposal() {
         SubjectJourney libre = journey(JourneyMode.LIBRE, null);
         libre.setGuidedProposedAt(java.time.OffsetDateTime.now());
-        assertThat(JourneyTurnNote.render(libre, false)).contains("attend le choix");
+        assertThat(JourneyTurnNote.render(libre)).contains("attend le choix").contains("n'en reparle pas");
     }
 
     @Test
