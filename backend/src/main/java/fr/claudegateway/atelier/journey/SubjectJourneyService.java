@@ -230,12 +230,19 @@ public class SubjectJourneyService {
 
     /**
      * <b>L'agent propose le mode guidé</b> (SF-176-02). Le terminal est celui <b>du tour</b>, déjà
-     * possédé ; la lecture filtre quand même {@code user_id}.
+     * possédé ; la lecture filtre quand même {@code user_id}. Titrée par la clé du ticket qu'elle traite (F-271 /
+     * SF-271-01, D3 — clé illisible ignorée) ; le {@code motif} ({@code LONG} ou {@code RISQUE}, vérifié par
+     * l'appelant — F-295 / SF-295-01) est journalisé dans {@link SubjectJourneyEvent#GUIDED_PROPOSED}.
      *
      * @throws InvalidJourneyException raison vide
      */
     @Transactional
-    public ProposalOutcome proposeGuided(UUID userId, UUID workspaceId, String reason) {
+    public ProposalOutcome proposeGuided(UUID userId, UUID workspaceId, String reason, String ticket, String motif) {
+        String clean = reason == null ? "" : reason.strip();
+        return propose(userId, workspaceId, clean.isEmpty() ? clean : ChantierTicket.title(ticket, clean), motif);
+    }
+
+    private ProposalOutcome propose(UUID userId, UUID workspaceId, String reason, String motif) {
         String cleanReason = reason == null ? "" : reason.strip();
         if (cleanReason.isEmpty()) {
             throw new InvalidJourneyException("reason est requise : pourquoi ce sujet est un chantier.");
@@ -256,7 +263,7 @@ public class SubjectJourneyService {
             journey.setGuidedProposedAt(now);
             journey.setGuidedProposalReason(cleanReason);
             SubjectJourney saved = save(journey, now);
-            record(saved, SubjectJourneyEvent.GUIDED_PROPOSED, "chantier de plus");
+            record(saved, SubjectJourneyEvent.GUIDED_PROPOSED, "chantier de plus · motif " + motif);
             return ProposalOutcome.PROPOSED_NEW_CHANTIER;
         }
         if (journey.getGuidedDeclinedAt() != null) {
@@ -269,15 +276,8 @@ public class SubjectJourneyService {
         journey.setGuidedProposedAt(now);
         journey.setGuidedProposalReason(cleanReason);
         SubjectJourney saved = save(journey, now);
-        record(saved, SubjectJourneyEvent.GUIDED_PROPOSED, null);
+        record(saved, SubjectJourneyEvent.GUIDED_PROPOSED, "motif " + motif);
         return ProposalOutcome.PROPOSED;
-    }
-
-    /** Même proposition, titrée par la clé du ticket qu'elle traite (F-271 / SF-271-01, D3) — clé illisible ignorée. */
-    @Transactional
-    public ProposalOutcome proposeGuided(UUID userId, UUID workspaceId, String reason, String ticket) {
-        String clean = reason == null ? "" : reason.strip();
-        return proposeGuided(userId, workspaceId, clean.isEmpty() ? clean : ChantierTicket.title(ticket, clean));
     }
 
     /** Ce qu'une ouverture demandée par l'utilisateur a produit (F-271 / SF-271-01). */

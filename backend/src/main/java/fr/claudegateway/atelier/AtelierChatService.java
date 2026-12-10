@@ -775,8 +775,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "(\"etape\" null) : un message ou un mail utile hors du plan, un approfondissement, au "
                     + "plus UNE option d'un autre chantier ouvert — ne les sacrifie pas au chantier. Tant "
                     + "qu'une étape reste à faire, la colonne Chantier n'est jamais vide. 7 options au plus "
-                    + "en tout. Une fois le chantier clos, une option peut proposer d'ouvrir un nouveau "
-                    + "chantier si un besoin distinct apparaît. Hors mode guidé : 2 à 4 options, pas de "
+                    + "en tout. Une option ne propose d'ouvrir un chantier que pour un travail long (plusieurs "
+                    + "jours) ou risqué (prod, suppression, envoi externe, irréversible). Hors mode guidé : 2 à 4 options, pas de "
                     + "champ \"etape\".\n"
                     + "- Aucun bloc si aucune suite n'est évidente, si tu poses une question à "
                     + "l'utilisateur, ou si le tour est inachevé : pas de suggestion de remplissage.\n"
@@ -1111,7 +1111,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                     fr.claudegateway.atelier.poste.PosteToolCatalog.RADAR_SUJETS,
                     fr.claudegateway.atelier.poste.PosteToolCatalog.PAGES_LISTER,
                     fr.claudegateway.atelier.poste.PosteToolCatalog.PAGE_LIRE,
-                    fr.claudegateway.atelier.poste.PosteToolCatalog.COMPTE_CONSOMMATION);
+                    fr.claudegateway.atelier.poste.PosteToolCatalog.COMPTE_CONSOMMATION,
+                    // F-293 / SF-293-03 : lire l'avancement des travaux de fond ne modifie rien.
+                    fr.claudegateway.runner.process.ProcessToolCatalog.STATUS);
     /** Nom de l'outil serveur qui interroge la carte du poste (F-174 / SF-174-05, D8). */
     static final String MAP_SEARCH_TOOL_NAME = "carte_chercher";
     /** Nom de l'outil de passation vers un sujet (F-179 / SF-179-01), au terminal du poste seulement. */
@@ -2351,25 +2353,16 @@ public class AtelierChatService implements RelayInterruptTarget {
     }
 
     /**
-     * Préfixe la consigne du tour par le parcours du sujet (F-176) : rien en Libre (Q4).
+     * Préfixe la consigne du tour par le parcours du sujet (F-176) : rien en Libre (Q4). La proposition en attente
+     * n'est dite que là où les outils du parcours sont donnés — sinon l'agent lirait une consigne qu'il ne peut pas
+     * suivre. F-295 / SF-295-01 : plus aucune invitation à qualifier la demande ni à proposer un chantier.
      * Best-effort : un échec laisse la consigne telle quelle.
      */
     String withJourney(UUID userId, Workspace workspace, String consigne) {
-        return withJourney(userId, workspace, consigne, false);
-    }
-
-    /**
-     * Même chose, en sachant si c'est le premier message du sujet (F-176 / SF-176-02). La qualification
-     * et la proposition en attente ne sont dites que là où les outils du parcours sont donnés — sinon
-     * l'agent lirait une consigne qu'il ne peut pas suivre.
-     */
-    String withJourney(UUID userId, Workspace workspace, String consigne, boolean firstTurn) {
         fr.claudegateway.atelier.journey.SubjectJourney journey = journeyOf(userId, workspace);
         boolean toolsOpen = journeyToolExecutor != null && journeyToolCatalog.isOpenFor(userId, workspace);
-        String note = toolsOpen
-                ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey, firstTurn)
-                : (journey != null && journey.isGuided()
-                        ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey) : "");
+        String note = toolsOpen || (journey != null && journey.isGuided())
+                ? fr.claudegateway.atelier.journey.JourneyTurnNote.render(journey) : "";
         // F-221 / SF-221-01 : un tour de chantier le sait — dans le MESSAGE, jamais au système (F-134).
         Integer lane = workspace == null ? null : workspace.getTurnChantier();
         if (lane != null) {
@@ -2592,6 +2585,36 @@ public class AtelierChatService implements RelayInterruptTarget {
             fr.claudegateway.atelier.quickaction.QuickActionToolExecutor executor) {
         this.quickActionToolCatalog = catalog;
         this.quickActionToolExecutor = executor;
+    }
+
+    /**
+     * L'outil qui lit l'avancement des travaux de fond (F-293 / SF-293-03) — par mutateur, comme les autres outils de
+     * la gateway : sans exécuteur (formes historiques / tests), l'outil n'est jamais donné ni la convention écrite.
+     */
+    private fr.claudegateway.runner.process.ProcessToolExecutor processToolExecutor;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setProcessTools(fr.claudegateway.runner.process.ProcessToolExecutor executor) {
+        this.processToolExecutor = executor;
+    }
+
+    /** Exécute {@code process_status} (F-293) : le terminal et le compte sont ceux du tour. */
+    private ToolOutcome applyProcessTool(UUID userId, Workspace workspace, AgentToolCall call) {
+        if (processToolExecutor == null) {
+            return ToolOutcome.error("Le suivi des travaux de fond n'est pas disponible ici : réponds sans lui.");
+        }
+        fr.claudegateway.runner.process.ProcessToolExecutor.Outcome outcome =
+                processToolExecutor.execute(userId, workspace, call.input());
+        return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
+    }
+
+    /**
+     * Vrai si ce terminal suit les travaux de fond (F-293 / SF-293-03) : poste qui annonce {@code process_progress}
+     * (propriété STABLE du poste : le préfixe caché ne bouge pas d'un tour à l'autre), hors terminal Teams.
+     */
+    private boolean supportsProcessTracking(Workspace workspace) {
+        return processToolExecutor != null && !workspace.isTeamsTerminal()
+                && supportsCapability(workspace, fr.claudegateway.runner.process.ProcessToolCatalog.CAPABILITY);
     }
 
     /** Exécute l'outil des actions rapides (F-275) : le terminal et le compte sont ceux du tour. */
@@ -3719,9 +3742,7 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
         List<AgentMessage> messages = buildReplayMessages(userId, workspace, replayFacts);
-        // F-176 / SF-176-02 : aucun tour rejoué = premier message du sujet (ou nouveau départ) — l'agent
-        // y qualifie la demande. Posé APRÈS la relecture de l'historique pour le savoir.
-        consigne = withJourney(userId, workspace, consigne, messages.isEmpty());
+        consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
         // parole de l'utilisateur ; le message PERSISTÉ reste sa parole. Tour tapé : consigne inchangée à l'octet près.
@@ -4792,6 +4813,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                             log.debug("Relais du parcours ignoré : {}", ex.getMessage());
                         }
                     }
+                } else if (fr.claudegateway.runner.process.ProcessToolCatalog.isProcessTool(call.name())) {
+                    // F-293 / SF-293-03 : l'avancement des travaux de fond est lu dans la gateway, sans le poste.
+                    outcome = applyProcessTool(userId, workspace, call);
                 } else if (fr.claudegateway.atelier.routine.RoutineToolCatalog.isRoutineTool(call.name())) {
                     // F-183 / SF-183-01 : la proposition de routine est rangée par la gateway, inactive.
                     outcome = applyRoutineTool(userId, workspace, call);
@@ -11325,6 +11349,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                         + "tour, passe run_in_background à true : la commande démarre détachée et tu "
                         + "reçois un identifiant à relire avec bash_output et à arrêter avec kill_shell.");
             }
+            // F-293 / SF-293-03 (D6) : la convention CG_PROGRESS — littéral STABLE, donné selon une propriété stable
+            // du poste (capacité process_progress) : le préfixe caché reste intact d'un tour à l'autre.
+            boolean processes = supportsProcessTracking(workspace);
+            if (processes) {
+                bashDesc.append(fr.claudegateway.runner.process.ProcessToolCatalog.BASH_CONVENTION);
+            }
             // F-190 / SF-190-01 : regarder une vidéo — déclaré seulement si le runner annonce la
             // capacité `video` (un runner ancien ne l'annonce pas). Propriété STABLE du poste.
             if (supportsVideo(workspace)) {
@@ -11372,6 +11402,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                         Map.of("type", "object",
                                 "properties", Map.of("shell_id", stringProp),
                                 "required", List.of("shell_id"))));
+            }
+            if (processes) {
+                tools.add(fr.claudegateway.runner.process.ProcessToolCatalog.tool());
             }
         }
         // L'exploration est déclarée sur les deux cibles, et seulement si elle est autorisée

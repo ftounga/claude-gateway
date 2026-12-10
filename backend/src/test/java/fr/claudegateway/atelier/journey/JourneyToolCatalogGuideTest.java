@@ -58,6 +58,26 @@ class JourneyToolCatalogGuideTest {
     }
 
     @Test
+    void directWorkByDefaultChantierOnDemand() {
+        // F-295 / SF-295-01 : plus de qualification ni de cérémonie pour une demande courante ; un chantier ne se
+        // propose que pour un travail LONG ou RISQUE ; une demande explicite l'ouvre ; la rigueur reste.
+        assertThat(JourneyToolCatalog.GUIDE).doesNotContain("QUALIFIER").doesNotContain("qualifie la demande")
+                .contains("PAR DÉFAUT, TRAVAILLE DIRECTEMENT")
+                .contains("avec la même rigueur (lire avant de conclure, vérifier ce que tu as fait, preuve à l'appui)")
+                .contains("LONG (un travail qui s'étale sur plusieurs jours ou plusieurs sessions)")
+                .contains("RISQUE (prod, suppression, envoi externe, geste irréversible)")
+                .contains("sans lui, la gateway refuse la proposition")
+                .contains("le chantier s'ouvre sans clic, quel que soit le motif")
+                .contains("Un chantier DE PLUS suit la même règle");
+        String schema = JourneyToolCatalog.proposeGuidedDefinition().inputSchema().toString();
+        assertThat(schema).contains("motif").contains("LONG").contains("RISQUE");
+        assertThat(JourneyToolCatalog.proposeGuidedDefinition().description()).contains("SEULEMENT pour un travail LONG")
+                .doesNotContain("incident, changement d'infra, plusieurs étapes");
+        // Préfixe stable : la consigne ne contient aucune date ni aucun identifiant.
+        assertThat(JourneyToolCatalog.GUIDE).doesNotContainPattern("\\d{4}-\\d{2}-\\d{2}");
+    }
+
+    @Test
     void readPlanOfAnotherChantier() {
         // F-274 / SF-274-02 : le plan d'un autre chantier se lit pour l'amender, sans le recopier de mémoire.
         assertThat(JourneyToolCatalog.GUIDE).contains("complet se lit avec lire_plan_chantier, pour l'amender");
