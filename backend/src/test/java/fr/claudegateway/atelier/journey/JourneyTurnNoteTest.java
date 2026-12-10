@@ -114,6 +114,9 @@ class JourneyTurnNoteTest {
         assertThat(note).contains("== Chantier 4 — Vivant").contains("== Chantier 5 — Attente")
                 .doesNotContain("Zombie 3").doesNotContain("Zombie 6")
                 .contains("En sommeil (en Exécution sans geste depuis 3 jours ou plus, non détaillés) : chantier(s) 3, 6.")
+                // F-295 / SF-295-02 : la fermeture automatique est dite, réouvrable.
+                .contains("Sans geste pendant 14 jours, la gateway les ferme d'elle-même, sans perte (réouvrables : "
+                        + "rouvrir_chantier).")
                 .doesNotContain("ACTEURS À PRÉCISER");
         assertThat(others.get(0).isStale(java.time.OffsetDateTime.now())).isTrue();
         assertThat(others.get(2).isStale(java.time.OffsetDateTime.now())).isFalse();

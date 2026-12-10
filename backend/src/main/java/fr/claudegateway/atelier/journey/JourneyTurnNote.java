@@ -152,7 +152,9 @@ public final class JourneyTurnNote {
             // F-222 / SF-222-03 : un chantier en Exécution sans geste depuis des jours n'alourdit plus chaque tour.
             note.append("En sommeil (en Exécution sans geste depuis ").append(SubjectJourneyChantier.STALE_DAYS)
                     .append(" jours ou plus, non détaillés) : chantier(s) ").append(String.join(", ", asleep))
-                    .append(". N'y touche pas sans demande ; si l'utilisateur en parle, propose de les clore.\n");
+                    .append(". N'y touche pas sans demande ; si l'utilisateur en parle, propose de les clore. Sans geste pendant ")
+                    .append(SubjectJourneyChantier.AUTO_CLOSE_DAYS).append(" jours, la gateway les ferme d'elle-même, "
+                            + "sans perte (réouvrables : rouvrir_chantier).\n");
         }
         note.append(actorsToQualify(journey));
         note.append(proposalPending(journey));

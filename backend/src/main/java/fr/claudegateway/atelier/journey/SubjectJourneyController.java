@@ -172,6 +172,14 @@ public class SubjectJourneyController {
         return respond(userId, workspaceId, service.close(userId, workspaceId, number));
     }
 
+    /** [Rouvrir] un chantier fermé automatiquement après 14 jours sans geste (F-295 / SF-295-02). */
+    @PostMapping("/chantiers/{number}/reopen")
+    public SubjectJourneyResponse reopenChantier(@PathVariable UUID workspaceId, @PathVariable int number) {
+        UUID userId = currentUser.requireId();
+        return respond(userId, workspaceId, service.reopenAutoClosed(userId, workspaceId, number,
+                SubjectJourneyService.CHANNEL_CLICK));
+    }
+
     /** [Pas encore] sur le chantier N (F-206). */
     @PostMapping("/chantiers/{number}/close/dismiss")
     public SubjectJourneyResponse dismissChantierClose(@PathVariable UUID workspaceId, @PathVariable int number) {
