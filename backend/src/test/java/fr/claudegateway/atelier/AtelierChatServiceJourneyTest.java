@@ -327,6 +327,88 @@ class AtelierChatServiceJourneyTest {
         assertThat(events).containsExactly(JourneyToolCatalog.REOPEN + "@2");
     }
 
+    // ------------------------------------------------------------------ F-295 / SF-295-03 : rattachement actif
+
+    private AtelierMessage savedAssistant() {
+        org.mockito.ArgumentCaptor<AtelierMessage> saved = org.mockito.ArgumentCaptor.forClass(AtelierMessage.class);
+        verify(messageRepository, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        return saved.getAllValues().stream().filter(m -> "ASSISTANT".equals(m.getRole())).reduce((a, b) -> b)
+                .orElseThrow();
+    }
+
+    private void focusOn(int number) {
+        when(journeyService.forTurn(userId, workspaceId)).thenReturn(SubjectJourney.builder()
+                .userId(userId).workspaceId(workspaceId).mode(JourneyMode.GUIDE).phase(JourneyPhase.EXECUTION)
+                .validatedVersion(1).planVersion(1).chantierNumber(number).build());
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-03 : le tour du fil du sujet qui fait avancer UN chantier lui est rattaché")
+    void turnThatAdvancesAChantierIsAttachedToIt() {
+        focusOn(4);
+        when(journeyService.reopenInvestigation(eq(userId), eq(workspaceId), eq(null), eq("502 persiste")))
+                .thenReturn(true);
+        agentProvider.enqueueToolCall(JourneyToolCatalog.REOPEN, "reason", "502 persiste");
+        agentProvider.enqueueFinal("Retour en investigation.");
+
+        service.chatStreaming(userId, workspaceId, "ça ne marche pas", listener);
+
+        assertThat(savedAssistant().getChantierNumber()).isEqualTo(4);
+        verify(messageRepository).attachToChantier(eq(userId), eq(workspaceId),
+                org.mockito.ArgumentMatchers.argThat(ids -> ids.size() == 1), eq(4));
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-03 : un chantier ouvert sans action sur son plan ne capte pas le tour")
+    void openChantierAloneDoesNotCaptureTheTurn() {
+        focusOn(4);
+        agentProvider.enqueueFinal("Voici la réponse.");
+
+        service.chatStreaming(userId, workspaceId, "quelle heure est-il à Tokyo ?", listener);
+
+        assertThat(savedAssistant().getChantierNumber()).isNull();
+        verify(messageRepository, never()).attachToChantier(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-03 : proposer ou lire un plan n'est pas faire avancer ; deux chantiers non plus")
+    void proposalReadOrTwoChantiersStayInTheSubject() {
+        focusOn(4);
+        when(journeyService.proposeGuided(any(), any(), any(), any(), any()))
+                .thenReturn(SubjectJourneyService.ProposalOutcome.PROPOSED_NEW_CHANTIER);
+        when(journeyService.reopenInvestigation(eq(userId), eq(workspaceId), any(), any())).thenReturn(true);
+        agentProvider.enqueueToolCall(JourneyToolCatalog.PROPOSE_GUIDED, "reason", "Migration", "motif", "LONG");
+        agentProvider.enqueueToolCall(JourneyToolCatalog.REOPEN, "reason", "a", "chantier", "2");
+        agentProvider.enqueueToolCall(JourneyToolCatalog.REOPEN, "reason", "b", "chantier", "3");
+        agentProvider.enqueueFinal("Fait.");
+
+        service.chatStreaming(userId, workspaceId, "repars sur les deux", listener);
+
+        assertThat(savedAssistant().getChantierNumber()).isNull();
+        verify(messageRepository, never()).attachToChantier(any(), any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-03 : Workspace.turnAttributedChantier — fil du chantier, un seul avancé, zéro, plusieurs")
+    void attributionRule() {
+        Workspace w = new Workspace();
+        assertThat(w.turnAttributedChantier()).isNull();
+        w.noteTurnAdvancedChantier(3);
+        w.noteTurnAdvancedChantier(3);
+        assertThat(w.turnAttributedChantier()).isEqualTo(3);
+        w.noteTurnAdvancedChantier(5);
+        assertThat(w.turnAttributedChantier()).isNull();
+        w.setTurnChantier(7);
+        assertThat(w.turnAttributedChantier()).isEqualTo(7);
+        w.setTurnChantier(null);
+        w.resetTurnAdvancedChantiers();
+        w.noteTurnAdvancedChantier(null);
+        assertThat(w.turnAttributedChantier()).isNull();
+        assertThat(JourneyToolCatalog.ADVANCING).contains(JourneyToolCatalog.SET_PLAN, JourneyToolCatalog.UPDATE_STEP,
+                JourneyToolCatalog.REOPEN_CHANTIER).doesNotContain(JourneyToolCatalog.PROPOSE_GUIDED,
+                JourneyToolCatalog.OUT_OF_PLAN, JourneyToolCatalog.READ_PLAN);
+    }
+
     private static final String CAP_BLOCK = "Fait.\n<<suites>>\n["
             + "{\"titre\":\"Rétention KMS\",\"pourquoi\":\"vu\",\"etiquette\":\"Risque\",\"demande\":\"KMS.\",\"etape\":null},"
             + "{\"titre\":\"Export SIEM\",\"pourquoi\":\"vu\",\"etiquette\":\"Continuer\",\"demande\":\"SIEM.\"},"

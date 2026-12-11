@@ -69,11 +69,14 @@ oubliés gardent donc le sujet guidé et forcent le couloir `geste_hors_chantier
   (`status = 'OPEN' AND updated_at < seuil`), un seul pod la gagne, un seul événement. À la première exécution, les
   chantiers inactifs depuis plus de 14 jours (15 au 09/12) ferment ; les autres fermeront à leur tour s'ils restent
   inactifs.
-- **D8 — Plus de rattachement passif.** À l'arrivée sur un sujet, l'écran montre le **fil du sujet** : un message
-  n'entre dans le fil d'un chantier que si l'utilisateur l'a mis à l'écran (carte des volets, onglet, « Basculer »,
-  lien), ou si un chantier vient d'être ouvert à sa demande. Les dispositions gardées avant F-295 (posées en partie
-  par l'arrivée automatique) sont oubliées une fois (clé de stockage versionnée). Le rattachement d'un message
-  reste le fil où il est écrit : on ne réécrit jamais un message après coup (le rejeu du fil en dépend).
+- **D8 — Plus de rattachement passif.** Un message est rattaché à un chantier s'il y travaille réellement :
+  (a) il est écrit dans le fil d'un chantier que l'utilisateur a mis à l'écran ; (b) le tour, écrit dans le fil du
+  sujet, a fait avancer le plan d'UN chantier (plan, diagnostic, étape, validation, clôture, réouverture) — le tour
+  (message de l'utilisateur, précisions, réponse) est alors rattaché à ce chantier à la fin du tour. À l'arrivée sur un
+  sujet, l'écran montre le **fil du sujet**, sauf si l'utilisateur avait lui-même mis un chantier à l'écran
+  (disposition gardée) ou si un tour tourne en ce moment dans le fil d'un chantier. Les dispositions gardées avant
+  F-295 (posées en partie par l'arrivée automatique) sont oubliées une fois (clé de stockage versionnée). Les
+  messages passés ne sont jamais réécrits.
 - **D9 — Les garde-fous ne bougent pas.** La porte du mode guidé, `valider_plan`/F-290, `geste_hors_chantier`, les
   confirmations des actions sensibles restent tels quels. Le préfixe système reste stable : les textes changés sont
   des littéraux (une réécriture du cache, une fois).
@@ -86,8 +89,9 @@ oubliés gardent donc le sujet guidé et forcent le couloir `geste_hors_chantier
 |---|---|---|---|
 | SF-295-01 | Le chantier à la demande | doctrine stable (D1–D3), `motif` obligatoire hors demande explicite (garde + journal), notes du tour et suites qui relançaient la proposition retirées | 1 j |
 | SF-295-02 | Fermeture automatique à 14 jours, réouverture | colonne `auto_closed_from`, fermeture conditionnelle multi-pods, tâche au démarrage + nuit, `rouvrir_chantier` + `POST …/chantiers/{n}/reopen`, doctrine « en sommeil » | 1,5 j |
-| SF-295-03 | Écran : fil du sujet à l'arrivée, [Rouvrir] | arrivée sans placement automatique du focus, disposition v2, bouton [Rouvrir] des chantiers fermés automatiquement | 1 j |
-| SF-295-04 | Mesure J+7 | endpoint admin étendu (propositions par motif, chantiers ouverts/fermés/auto-fermés/rouverts, hors plan, rattachement, erreurs d'outils, reprises, corrections), requêtes documentées | 1 j |
+| SF-295-03 | Rattachement actif (gateway) | un tour du fil du sujet qui fait avancer UN chantier lui est rattaché en fin de tour (D8 b) | 1 j |
+| SF-295-04 | Écran : fil du sujet à l'arrivée, [Rouvrir] | arrivée sans placement passif du focus (D8 a), disposition v2, bouton [Rouvrir] des chantiers fermés automatiquement | 1 j |
+| SF-295-05 | Mesure J+7 | endpoint admin étendu (propositions par motif, chantiers ouverts/fermés/auto-fermés/rouverts, hors plan, rattachement, erreurs d'outils, reprises, corrections), requêtes documentées | 1 j |
 
 ## 5. Hors périmètre
 

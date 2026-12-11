@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-295 / SF-295-02 - FERMETURE AUTOMATIQUE DES CHANTIERS INACTIFS.
+
+      auto_closed_from : la phase quittee par un chantier ferme automatiquement apres 14 jours sans geste
+                         (INVESTIGATION, PLAN, EXECUTION, VERIFICATION) ; NULL pour un chantier ouvert ou
+                         clos par l'utilisateur. Marque le chantier comme reouvrable et donne la phase a
+                         restaurer ; effacee a la reouverture.
+
+      Colonne NULLABLE, sans valeur par defaut : compatible avec un rollout a deux versions (l'ancienne
+      version l'ignore et ne ferme rien automatiquement).
+      Rollback : la colonne se retire (les chantiers fermes automatiquement restent clos, non reouvrables).
+    -->
+
+    <changeSet id="295-02-chantier-auto-close" author="claude-gateway">
+        <addColumn tableName="subject_journey_chantiers">
+            <column name="auto_closed_from" type="varchar(16)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="subject_journey_chantiers" columnName="auto_closed_from"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
