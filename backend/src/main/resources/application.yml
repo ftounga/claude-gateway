@@ -81,6 +81,10 @@ management:
         readiness:
           include: readinessState,db
 app:
+  # F-296 / SF-296-04 — un tour lancé par le déclencheur d'un skill part d'un contexte neuf (historique du fil non
+  # rejoué). Coupe-circuit : APP_ROUTINE_FRESH_CONTEXT=false.
+  routine:
+    fresh-context: ${APP_ROUTINE_FRESH_CONTEXT:true}
   notifications:
     digest:
       # F-185 / SF-185-07 — Récapitulatif quotidien des attentes à relancer : chaque jour ouvré à 9 h,
