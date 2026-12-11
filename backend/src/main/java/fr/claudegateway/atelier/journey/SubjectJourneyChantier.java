@@ -116,6 +116,20 @@ public class SubjectJourneyChantier {
     @Column(name = "plan_version")
     private Integer planVersion;
 
+    /**
+     * La phase quittée par une <b>fermeture automatique</b> après {@code app.journey.auto-close.days} jours sans geste
+     * (F-295 / SF-295-02) ; {@code null} pour un chantier ouvert ou clos par l'utilisateur. Marque le chantier comme
+     * réouvrable et donne la phase à restaurer.
+     */
+    @Column(name = "auto_closed_from", length = 16)
+    @Enumerated(EnumType.STRING)
+    private JourneyPhase autoClosedFrom;
+
+    /** Vrai si le chantier a été fermé automatiquement, et peut donc être rouvert (F-295 / SF-295-02). */
+    public boolean isAutoClosed() {
+        return !isOpen() && autoClosedFrom != null;
+    }
+
     /** Statut d'un chantier ouvert (F-206). */
     public static final String OPEN = "OPEN";
     /** Statut d'un chantier clos. */
@@ -125,6 +139,12 @@ public class SubjectJourneyChantier {
     public boolean isOpen() {
         return OPEN.equals(status);
     }
+
+    /**
+     * Au-delà, un chantier ouvert sans aucun geste est fermé par la gateway (F-295 / SF-295-02) — défaut de
+     * {@code app.journey.auto-close.days}, repris tel quel dans la doctrine stable.
+     */
+    public static final int AUTO_CLOSE_DAYS = 14;
 
     /** Au-delà, un chantier en Exécution sans aucun geste est « en sommeil » (F-222 / SF-222-03). */
     public static final int STALE_DAYS = 3;

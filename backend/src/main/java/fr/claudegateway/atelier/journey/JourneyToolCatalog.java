@@ -62,16 +62,27 @@ public class JourneyToolCatalog {
     /** Lire le plan complet d'un chantier ouvert, depuis n'importe quel fil (F-274 / SF-274-02). */
     public static final String READ_PLAN = "lire_plan_chantier";
 
+    /** Rouvrir un chantier fermé automatiquement, quand l'utilisateur le demande par écrit (F-295 / SF-295-02). */
+    public static final String REOPEN_CHANTIER = "rouvrir_chantier";
+
     /** Motif d'une proposition de chantier : un travail sur plusieurs jours ou plusieurs sessions (F-295). */
     public static final String MOTIF_LONG = "LONG";
 
     /** Motif d'une proposition de chantier : prod, suppression, envoi externe, irréversible (F-295). */
     public static final String MOTIF_RISQUE = "RISQUE";
 
+    /**
+     * Les outils qui <b>font avancer</b> un chantier (F-295 / SF-295-03) : un tour du fil du sujet qui en réussit un
+     * est rattaché à ce chantier. Hors liste : proposer (ce n'est pas du travail), le geste hors chantier (hors plan
+     * par définition) et la lecture du plan.
+     */
+    public static final Set<String> ADVANCING = Set.of(SET_PLAN, SUBMIT_DIAGNOSIS, CONFIRM_DIAGNOSIS, VALIDATE_PLAN,
+            UPDATE_STEP, UPDATE_SUB_STEPS, REOPEN, LAUNCH_AUTONOMOUS, CLOSE_CHANTIER, REOPEN_CHANTIER);
+
     /** Tous les noms d'outils du parcours. */
     public static final Set<String> NAMES = Set.of(PROPOSE_GUIDED, SET_PLAN, SUBMIT_DIAGNOSIS, UPDATE_STEP, REOPEN,
             UPDATE_SUB_STEPS, LAUNCH_AUTONOMOUS, CONFIRM_DIAGNOSIS, VALIDATE_PLAN, CLOSE_CHANTIER, OUT_OF_PLAN,
-            READ_PLAN);
+            READ_PLAN, REOPEN_CHANTIER);
 
     /** Le guide ajouté à la consigne système quand les outils sont donnés (stable). */
     public static final String GUIDE = "--- Parcours du sujet (Libre / Guidé) ---\n"
@@ -157,7 +168,11 @@ public class JourneyToolCatalog {
             + "sans remède) : update_plan_step status=BLOQUE avec la raison, et arrête-toi sur ce chantier.\n"
             + "EN SOMMEIL : un chantier en Exécution sans aucun geste depuis 3 jours, et qui n'attend pas un tiers "
             + "(un chantier qui attend quelqu'un attend, il ne dort pas). N'y touche pas sans demande ; si "
-            + "l'utilisateur en parle, propose de le clore — jamais de clôture en silence.\n"
+            + "l'utilisateur en parle, propose de le clore. FERMETURE AUTOMATIQUE : un chantier ouvert sans aucun geste "
+            + "sur son état (plan, étapes, diagnostic, validation) depuis 14 jours est fermé par la gateway, journalisé, "
+            + "sans rien perdre. Il se rouvre dans sa phase d'avant d'un clic [Rouvrir] dans les chantiers clos, ou "
+            + "quand l'utilisateur te le demande par écrit (« rouvre le chantier 7 ») — alors rouvrir_chantier avec le "
+            + "chantier et ses mots EXACTS de ce tour ; jamais de ta propre initiative.\n"
             + "LA PORTE : en mode guidé, le harnais REFUSE toute modification hors des notes du sujet "
             + "(édition de fichier, commande qui écrit, push, apply, envoi…) tant que le plan n'est pas "
             + "validé ; la lecture et les notes (STATE.md, PLAN-ACTION.md, notes/, carte/) restent libres. "
@@ -244,6 +259,7 @@ public class JourneyToolCatalog {
         tools.add(closeChantierDefinition());
         tools.add(outOfPlanDefinition());
         tools.add(readPlanDefinition());
+        tools.add(reopenChantierDefinition());
         return tools;
     }
 
@@ -323,6 +339,24 @@ public class JourneyToolCatalog {
                                 "user_words", Map.of("type", "string",
                                         "description", "Les mots EXACTS de l'utilisateur qui demandent la clôture, "
                                                 + "cités tels qu'il les a écrits dans ce tour.")),
+                        "required", List.of("chantier", "user_words")));
+    }
+
+    static AgentTool reopenChantierDefinition() {
+        return new AgentTool(REOPEN_CHANTIER,
+                "Rouvre un chantier que la gateway a FERMÉ AUTOMATIQUEMENT après 14 jours sans geste, quand "
+                        + "l'utilisateur te le demande explicitement dans son message de ce tour (« rouvre le chantier "
+                        + "7 », « reprends le chantier DNS ») : il revient dans sa phase d'avant, au focus, plan et "
+                        + "diagnostic intacts. Un chantier clos par l'utilisateur ne se rouvre pas ainsi. Jamais de ta "
+                        + "propre initiative, ni sur un accord d'un tour passé, ni dans une course autonome ou une "
+                        + "routine.",
+                Map.of("type", "object",
+                        "properties", Map.of(
+                                "chantier", Map.of("type", "integer",
+                                        "description", "Le numéro du chantier à rouvrir."),
+                                "user_words", Map.of("type", "string",
+                                        "description", "Les mots EXACTS de l'utilisateur qui demandent la "
+                                                + "réouverture, cités tels qu'il les a écrits dans ce tour.")),
                         "required", List.of("chantier", "user_words")));
     }
 

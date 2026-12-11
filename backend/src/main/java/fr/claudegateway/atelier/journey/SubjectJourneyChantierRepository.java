@@ -42,6 +42,19 @@ public interface SubjectJourneyChantierRepository extends JpaRepository<SubjectJ
      */
     List<SubjectJourneyChantier> findByStatusAndUpdatedAtBefore(String status, java.time.OffsetDateTime before);
 
+    /**
+     * <b>Ferme un chantier inactif</b>, si et seulement s'il est encore ouvert et sans geste depuis {@code threshold}
+     * (F-295 / SF-295-02) : mise à jour <b>conditionnelle</b> — de plusieurs pods qui la tentent, un seul la gagne
+     * (rend 1), les autres rendent 0. La phase quittée est gardée dans {@code autoClosedFrom} ; le plan, le diagnostic
+     * et {@code updatedAt} (la dernière activité) ne sont pas touchés. Toujours sous {@code user_id}.
+     */
+    @Modifying(flushAutomatically = true, clearAutomatically = true)
+    @Query("update SubjectJourneyChantier c set c.status = 'CLOSED', c.closedAt = :now, c.autoClosedFrom = c.phase, "
+            + "c.phase = fr.claudegateway.atelier.journey.JourneyPhase.CLOS, c.closeProposedAt = null "
+            + "where c.id = :id and c.userId = :userId and c.status = 'OPEN' and c.updatedAt < :threshold")
+    int closeIfIdle(@Param("id") UUID id, @Param("userId") UUID userId,
+            @Param("threshold") java.time.OffsetDateTime threshold, @Param("now") java.time.OffsetDateTime now);
+
     /** Purge à la suppression du compte. */
     @Modifying
     @Query("delete from SubjectJourneyChantier c where c.userId = :userId")
