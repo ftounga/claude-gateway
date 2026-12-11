@@ -139,7 +139,11 @@ public final class JourneyRiskClassifier {
         if (fr.claudegateway.teams.TeamsToolCatalog.isWrite(tool)) {
             return JourneyPlan.Risk.EXTERNE;
         }
+        if (fr.claudegateway.office.SpreadsheetEditToolCatalog.READ_SPREADSHEET.equals(tool)) {
+            return JourneyPlan.Risk.LECTURE;
+        }
         if (fr.claudegateway.decks.DeckToolCatalog.isDeckTool(tool)
+                || fr.claudegateway.office.SpreadsheetEditToolCatalog.EDIT_SPREADSHEET.equals(tool)
                 || fr.claudegateway.office.OfficeToolCatalog.isOfficeTool(tool)
                 || fr.claudegateway.diagrams.DiagramToolCatalog.isDiagramTool(tool)
                 || fr.claudegateway.images.ImageToolCatalog.isImageTool(tool)) {
