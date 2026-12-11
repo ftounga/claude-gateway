@@ -193,11 +193,12 @@ public record SubjectJourneyResponse(
     /**
      * Un chantier clos, tel que la liste de l'en-tête le montre (SF-176-11).
      *
-     * @param plan les étapes du plan validé final (lecture seule)
+     * @param plan       les étapes du plan validé final (lecture seule)
+     * @param autoClosed fermé automatiquement après 14 jours sans geste, donc réouvrable (F-295 / SF-295-02)
      */
     public record ClosedChantier(int number, String title, OffsetDateTime openedAt, OffsetDateTime closedAt,
                                  String diagnosis, String diagnosisConfidence, Integer planVersion,
-                                 List<Step> plan) {
+                                 List<Step> plan, boolean autoClosed) {
 
         public static ClosedChantier from(SubjectJourneyChantier c) {
             List<Step> steps = new ArrayList<>();
@@ -206,7 +207,8 @@ public record SubjectJourneyResponse(
                 steps.add(Step.of(plan, i, null, false, null));
             }
             return new ClosedChantier(c.getNumber(), c.getTitle(), c.getOpenedAt(), c.getClosedAt(),
-                    c.getDiagnosis(), c.getDiagnosisConfidence(), c.getPlanVersion(), List.copyOf(steps));
+                    c.getDiagnosis(), c.getDiagnosisConfidence(), c.getPlanVersion(), List.copyOf(steps),
+                    c.isAutoClosed());
         }
     }
 

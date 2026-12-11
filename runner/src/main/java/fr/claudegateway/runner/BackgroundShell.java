@@ -38,10 +38,25 @@ final class BackgroundShell {
     private State state = State.RUNNING;
     private Integer exitCode;
 
+    /** F-293 / SF-293-02 : l'appel d'outil qui l'a lancé (sujet retrouvé par la gateway), ou {@code null}. */
+    private final String callId;
+    /** Ligne de sortie en cours d'arrivée (pas encore terminée par un saut de ligne). */
+    private final StringBuilder partialLine = new StringBuilder();
+    /** Ce que la commande a dit d'elle par la convention CG_PROGRESS ou OSC 9;4. */
+    private fr.claudegateway.runner.progress.ProgressState progress =
+            fr.claudegateway.runner.progress.ProgressState.EMPTY;
+    private long lastSignalAt = startedAt;
+    private Long endedAt;
+
     BackgroundShell(String id, String command, Process process) {
+        this(id, command, process, null);
+    }
+
+    BackgroundShell(String id, String command, Process process, String callId) {
         this.id = id;
         this.command = command;
         this.process = process;
+        this.callId = callId;
         // stdin fermé tout de suite : une commande qui lit l'entrée standard reçoit EOF plutôt que de
         // pendre indéfiniment en fond (même garde que le bash synchrone).
         try {
@@ -111,8 +126,12 @@ final class BackgroundShell {
 
     /** Recalcule l'état sans thread d'attente : un processus qui ne vit plus a un code de sortie. */
     private void refreshState() {
+        if (state != State.RUNNING && endedAt == null) {
+            endedAt = System.currentTimeMillis();
+        }
         if (state == State.RUNNING && !process.isAlive()) {
             state = State.EXITED;
+            endedAt = System.currentTimeMillis();
             try {
                 exitCode = process.exitValue();
             } catch (IllegalThreadStateException e) {
@@ -126,6 +145,8 @@ final class BackgroundShell {
             return;
         }
         buffer.append(text);
+        lastSignalAt = System.currentTimeMillis();
+        readProgress(text);
         if (buffer.length() > MAX_BUFFER_CHARS) {
             int drop = buffer.length() - MAX_BUFFER_CHARS;
             buffer.delete(0, drop);
@@ -166,6 +187,58 @@ final class BackgroundShell {
 
     String command() {
         return command;
+    }
+
+    /**
+     * F-293 / SF-293-02 : lit au passage les lignes {@code CG_PROGRESS {…}} et les séquences OSC 9;4 de la sortie.
+     * Seules les lignes complètes comptent ; la ligne en cours attend son saut de ligne (bornée à 4 096 caractères).
+     */
+    private void readProgress(String text) {
+        fr.claudegateway.runner.progress.ProgressConvention.parseOsc(text).ifPresent(p -> progress = progress.merge(p));
+        int from = 0;
+        int nl;
+        while ((nl = text.indexOf('\n', from)) >= 0) {
+            partialLine.append(text, from, nl);
+            fr.claudegateway.runner.progress.ProgressConvention.parseOutputLine(partialLine.toString())
+                    .ifPresent(p -> progress = progress.merge(p));
+            partialLine.setLength(0);
+            from = nl + 1;
+        }
+        if (from < text.length() && partialLine.length() < 4_096) {
+            partialLine.append(text, from, Math.min(text.length(), from + 4_096 - partialLine.length()));
+        }
+    }
+
+    /**
+     * F-293 / SF-293-02 : ce que l'instantané dit de cette commande — suivie <b>même muette</b> : état, durée,
+     * dernières lignes, code de fin ; et son avancement si elle le publie.
+     */
+    synchronized fr.claudegateway.runner.progress.TrackedProcess snapshot() {
+        refreshState();
+        String st = switch (state) {
+            case RUNNING -> "RUNNING";
+            case KILLED -> "KILLED";
+            case EXITED -> exitCode != null && exitCode == 0 ? "DONE" : "FAILED";
+        };
+        java.time.Instant start = java.time.Instant.ofEpochMilli(startedAt);
+        String name = progress.name() != null ? progress.name() : shortCommand(command);
+        return new fr.claudegateway.runner.progress.TrackedProcess("bg:" + id + "@" + startedAt, "BACKGROUND", name,
+                callId, st, progress, exitCode, start, java.time.Instant.ofEpochMilli(lastSignalAt),
+                endedAt == null ? null : java.time.Instant.ofEpochMilli(endedAt),
+                fr.claudegateway.runner.progress.ProgressFiles.lastLines(
+                        buffer.substring(Math.max(0, buffer.length() - 16_384)), 8));
+    }
+
+    /** Le début de la commande, sur une ligne, pour la nommer quand elle ne se nomme pas. */
+    static String shortCommand(String command) {
+        String oneLine = command == null ? "" : command.replaceAll("\\s+", " ").strip();
+        return oneLine.length() <= 80 ? oneLine : oneLine.substring(0, 79) + "…";
+    }
+
+    /** Fin de la commande (ms epoch), ou {@code null} tant qu'elle tourne. */
+    synchronized Long endedAt() {
+        refreshState();
+        return endedAt;
     }
 
     long startedAt() {

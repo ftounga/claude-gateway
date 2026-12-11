@@ -2,8 +2,11 @@ package fr.claudegateway.pages;
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -12,6 +15,8 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceService;
@@ -145,10 +150,13 @@ public class PageToolExecutor {
         String title = text(input, "title");
         String html = input == null || !input.hasNonNull("html") ? null : input.get("html").asText();
         String path = text(input, "path");
+        String folder = text(input, "folder");
         boolean hasHtml = html != null && !html.isEmpty();
         boolean hasPath = !path.isEmpty();
-        if (hasHtml == hasPath) {
-            return Outcome.error("Donne exactement un de html (le document) ou path (un fichier .html de la machine).");
+        boolean hasFolder = !folder.isEmpty();
+        if ((hasHtml ? 1 : 0) + (hasPath ? 1 : 0) + (hasFolder ? 1 : 0) != 1) {
+            return Outcome.error("Donne exactement un de html (le document), path (un fichier .html de la machine) "
+                    + "ou folder (un dossier de pages liées, publié comme un site).");
         }
 
         UUID pageId = null;
@@ -159,6 +167,10 @@ public class PageToolExecutor {
             } catch (IllegalArgumentException e) {
                 return Outcome.error(unknownPage());
             }
+        }
+
+        if (hasFolder) {
+            return publishFolder(userId, workspace, callId, input, title, pageId, folder);
         }
 
         long cap = pageLimits.maxPageBytes();
@@ -203,6 +215,16 @@ public class PageToolExecutor {
             }
         }
 
+        return publish(userId, workspace, input, title, pageId, html, attachments, null);
+    }
+
+    /**
+     * Range la page (ou le site) au lieu du terminal, après la porte de SF-142-11.
+     *
+     * @param site le résumé d'un site publié depuis un dossier (F-291), ou {@code null} pour une page
+     */
+    private Outcome publish(UUID userId, Workspace workspace, JsonNode input, String title, UUID pageId, String html,
+            Map<String, byte[]> attachments, String site) {
         // F-142 / SF-142-11 : LA PORTE. Une architecture cloud dessinée À LA MAIN en Mermaid sort en
         // rectangles nommés, sans une seule icône officielle — c'est ce qui est arrivé à la page du
         // 2026-09-26. Refus AVANT publication : aucune page fausse n'est écrite, aucun appel modèle
@@ -222,14 +244,217 @@ public class PageToolExecutor {
         try {
             PageService.PublishedPage published = pageService.publish(place, pageId, title,
                     text(input, "description"), html, attachments);
-            return new Outcome("Page publiée : « " + published.page().getTitle() + " » — version "
-                    + published.version().getVersion() + ". page_id : " + published.page().getId()
+            String what = site == null ? "Page publiée" : "Site publié";
+            return new Outcome(what + " : « " + published.page().getTitle() + " » — version "
+                    + published.version().getVersion() + (site == null ? "" : ", " + site) + ". page_id : "
+                    + published.page().getId()
                     + ". L'utilisateur la voit dans l'application ; pour la modifier, republie avec ce page_id.",
                     false, published);
         } catch (PageNotFoundException e) {
             return Outcome.error(unknownPage());
         } catch (PageRejectedException e) {
             return Outcome.error(e.getMessage());
+        }
+    }
+
+    // ------------------------------------------------------------------ dossier (F-291 / SF-291-02)
+
+    /** Ce qu'un dossier publie en binaire : les images et les polices. */
+    private static final Set<String> FOLDER_BINARY = Set.of("png", "jpg", "jpeg", "gif", "webp", "woff2");
+
+    /** Les points d'entrée reconnus sans {@code entry}, par ordre de préférence. */
+    private static final List<String> ENTRIES = List.of(PageAttachments.ENTRY, "dashboard.html");
+
+    /** Noms de fichiers cités au plus dans un message. */
+    private static final int MAX_NAMED = 10;
+
+    /**
+     * Publie un dossier comme un <b>site</b> (F-291 / SF-291-02, cadrage D4) : listé en un appel, ses fichiers
+     * directs d'extension servie lus un à un, l'entrée choisie, le tout rangé en une version.
+     */
+    private Outcome publishFolder(UUID userId, Workspace workspace, String callId, JsonNode input, String title,
+            UUID pageId, String rawFolder) {
+        JsonNode given = input.get("attachments");
+        if (given != null && given.isArray() && !given.isEmpty()) {
+            return Outcome.error("folder publie tout le dossier : retire attachments (les fichiers du dossier sont "
+                    + "joints d'office).");
+        }
+        String folder = folderPath(rawFolder);
+        if (folder == null) {
+            return Outcome.error("Dossier invalide : « " + rawFolder + " ». Donne un chemin relatif au projet, sans "
+                    + "« .. » ni « / » initial (ex. security-assessment/reports).");
+        }
+        Listing listing = listFolder(userId, workspace, callId, folder);
+        if (listing.error() != null) {
+            return Outcome.error(listing.error());
+        }
+        List<String> kept = new ArrayList<>();
+        List<String> ignored = new ArrayList<>();
+        int nested = 0;
+        for (String relative : listing.paths()) {
+            String name = relative.substring(folder.length() + 1);
+            if (name.contains("/")) {
+                nested++;
+                continue;
+            }
+            String ext = extension(name);
+            boolean served = TEXT_ATTACHMENTS.contains(ext) || FOLDER_BINARY.contains(ext) || "html".equals(ext);
+            if (served && PageAttachments.isValidName(name)) {
+                kept.add(name);
+            } else {
+                ignored.add(name);
+            }
+        }
+        Collections.sort(kept);
+        List<String> pagesFound = kept.stream().filter(PageAttachments::isHtmlPage).toList();
+        if (pagesFound.isEmpty()) {
+            return Outcome.error("Aucune page .html directement dans « " + folder + " » (dossier vide, introuvable, "
+                    + "ou pages rangées dans des sous-dossiers, qui ne sont pas publiés).");
+        }
+        String entry = text(input, "entry");
+        if (!entry.isEmpty()) {
+            if (!pagesFound.contains(entry)) {
+                return Outcome.error("entry « " + entry + " » n'est pas une page .html du dossier « " + folder
+                        + " ». Pages trouvées : " + summarize(pagesFound) + ".");
+            }
+        } else {
+            entry = ENTRIES.stream().filter(pagesFound::contains).findFirst()
+                    .orElse(pagesFound.size() == 1 ? pagesFound.get(0) : null);
+            if (entry == null) {
+                return Outcome.error("Plusieurs pages et ni index.html ni dashboard.html dans « " + folder
+                        + " » : précise entry, le point d'entrée du site. Pages trouvées : " + summarize(pagesFound)
+                        + ".");
+            }
+        }
+        boolean entryIsIndex = PageAttachments.ENTRY.equals(entry);
+        int files = kept.size() + (entryIsIndex ? 0 : 1);
+        if (files > pageLimits.maxSiteFiles()) {
+            return Outcome.error("Dossier trop grand : " + pageLimits.maxSiteFiles() + " fichiers au plus par site ("
+                    + files + " retenus dans « " + folder + " »). Retire les fichiers inutiles, ou publie le site en "
+                    + "plusieurs pages.");
+        }
+
+        long cap = pageLimits.maxPageBytes();
+        long total = 0;
+        String html = null;
+        Map<String, byte[]> attachments = new LinkedHashMap<>();
+        int index = 0;
+        for (String name : kept) {
+            index++;
+            String path = folder + "/" + name;
+            Read read = FOLDER_BINARY.contains(extension(name))
+                    ? readBytes(userId, workspace, callId + "#" + index, name, path, cap)
+                    : readText(userId, workspace, callId + "#" + index, path);
+            if (read.error() != null) {
+                return Outcome.error(read.error());
+            }
+            // L'entrée nommée autrement qu'index.html est rangée deux fois (entrée + son nom) : elle compte double.
+            total += read.content().length * (name.equals(entry) && !entryIsIndex ? 2L : 1L);
+            if (total > cap) {
+                return Outcome.error("Dossier trop volumineux : " + (cap / (1024 * 1024)) + " Mo au plus par site "
+                        + "(dépassés à « " + name + " »). Allège les images, ou retire des fichiers du dossier.");
+            }
+            if (name.equals(entry)) {
+                html = new String(read.content(), StandardCharsets.UTF_8);
+            }
+            // Cadrage D1 : une entrée nommée autrement qu'index.html est AUSSI rangée sous son nom, car les pages
+            // sœurs y renvoient.
+            if (!PageAttachments.ENTRY.equals(name)) {
+                attachments.put(name, read.content());
+            }
+        }
+        StringBuilder site = new StringBuilder().append(pagesFound.size()).append(" pages, ").append(files)
+                .append(" fichiers, entrée ").append(entry);
+        if (nested > 0 || !ignored.isEmpty()) {
+            site.append(" ; non publiés :");
+            if (nested > 0) {
+                site.append(' ').append(nested).append(" fichier(s) de sous-dossiers");
+            }
+            if (!ignored.isEmpty()) {
+                site.append(nested > 0 ? "," : "").append(' ').append(summarize(ignored))
+                        .append(" (extension non servie)");
+            }
+        }
+        return publish(userId, workspace, input, title, pageId, html, attachments, site.toString());
+    }
+
+    /** Les chemins des fichiers sous le dossier, relatifs au projet — sur le poste ({@code glob}) ou dans le stockage. */
+    private Listing listFolder(UUID userId, Workspace workspace, String callId, String folder) {
+        String prefix = folder + "/";
+        if (workspace.isRunnerTarget()) {
+            RunnerTarget target = RunnerTargets.of(workspace);
+            ObjectNode glob = JsonNodeFactory.instance.objectNode();
+            glob.put("pattern", escapeGlob(folder) + "/**");
+            glob.put("path", folder);
+            String listId = callId + "#ls";
+            RunnerCallResult result = runnerToolGateway.glob(target, listId, glob);
+            runnerAuditService.recordCall(userId, target, listId, PageToolCatalog.PUBLISH, folder, result);
+            if (!result.ok()) {
+                return Listing.error(unreadable(folder, result));
+            }
+            if (result.truncated()) {
+                return Listing.error("Dossier trop grand pour être listé (" + folder + ") : publie un dossier qui ne "
+                        + "contient que le site.");
+            }
+            String content = result.content() == null ? "" : result.content();
+            return Listing.ok(content.lines().map(String::strip).filter(line -> line.startsWith(prefix)).toList());
+        }
+        try {
+            return Listing.ok(workspaceService.tree(userId, workspace.getId()).stream()
+                    .filter(line -> line.startsWith(prefix)).toList());
+        } catch (RuntimeException e) {
+            return Listing.error("Dossier illisible dans le projet hébergé (" + folder + ") : " + reason(e));
+        }
+    }
+
+    /** Un dossier relatif au projet, normalisé ({@code a/b}), ou {@code null} s'il est vide, absolu ou remonte. */
+    static String folderPath(String raw) {
+        String normalized = raw == null ? "" : raw.replace('\\', '/').strip();
+        if (normalized.isEmpty() || normalized.startsWith("/") || normalized.length() > 1024
+                || normalized.indexOf('\0') >= 0 || normalized.matches("^[A-Za-z]:.*")) {
+            return null;
+        }
+        List<String> parts = new ArrayList<>();
+        for (String segment : normalized.split("/")) {
+            if (segment.isEmpty() || segment.equals(".")) {
+                continue;
+            }
+            if (segment.equals("..")) {
+                return null;
+            }
+            parts.add(segment);
+        }
+        return parts.isEmpty() ? null : String.join("/", parts);
+    }
+
+    /** Échappe les métacaractères d'un motif glob : le dossier est pris à la lettre. */
+    static String escapeGlob(String text) {
+        StringBuilder out = new StringBuilder(text.length());
+        for (char c : text.toCharArray()) {
+            if ("\\*?[]{}".indexOf(c) >= 0) {
+                out.append('\\');
+            }
+            out.append(c);
+        }
+        return out.toString();
+    }
+
+    private static String summarize(List<String> names) {
+        if (names.size() <= MAX_NAMED) {
+            return String.join(", ", names);
+        }
+        return String.join(", ", names.subList(0, MAX_NAMED)) + "… (" + names.size() + " au total)";
+    }
+
+    /** Le résultat d'un listing : des chemins relatifs au projet, ou un motif d'erreur. */
+    private record Listing(List<String> paths, String error) {
+
+        static Listing ok(List<String> paths) {
+            return new Listing(paths, null);
+        }
+
+        static Listing error(String message) {
+            return new Listing(List.of(), message);
         }
     }
 

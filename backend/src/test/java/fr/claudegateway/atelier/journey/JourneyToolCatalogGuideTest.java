@@ -78,6 +78,19 @@ class JourneyToolCatalogGuideTest {
     }
 
     @Test
+    void autoCloseAndWrittenReopen() {
+        // F-295 / SF-295-02 : 14 jours sans geste → fermé par la gateway, sans perte ; rouvert d'un clic ou par écrit.
+        assertThat(JourneyToolCatalog.GUIDE).contains("FERMETURE AUTOMATIQUE : un chantier ouvert sans aucun geste")
+                .contains("depuis 14 jours est fermé par la gateway, journalisé, sans rien perdre")
+                .contains("alors rouvrir_chantier avec le chantier et ses mots EXACTS de ce tour")
+                .doesNotContain("jamais de clôture en silence");
+        assertThat(JourneyToolCatalog.GUIDE).contains(String.valueOf(SubjectJourneyChantier.AUTO_CLOSE_DAYS) + " jours");
+        assertThat(JourneyToolCatalog.NAMES).contains(JourneyToolCatalog.REOPEN_CHANTIER);
+        assertThat(JourneyToolCatalog.reopenChantierDefinition().inputSchema().get("required"))
+                .isEqualTo(java.util.List.of("chantier", "user_words"));
+    }
+
+    @Test
     void readPlanOfAnotherChantier() {
         // F-274 / SF-274-02 : le plan d'un autre chantier se lit pour l'amender, sans le recopier de mémoire.
         assertThat(JourneyToolCatalog.GUIDE).contains("complet se lit avec lire_plan_chantier, pour l'amender");

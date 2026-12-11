@@ -21,6 +21,7 @@
     "submit_diagnosis": { "scene": "S9", "cible": "S9", "libelle": "Diagnostic posé" },
     "confirmer_diagnostic": { "scene": "S9", "cible": "S9", "libelle": "Diagnostic confirmé" },
     "cloturer_chantier": { "scene": "S9", "cible": "S9", "libelle": "Chantier clos" },
+    "rouvrir_chantier": { "scene": "S9", "cible": "S9", "libelle": "Chantier rouvert" },
     "geste_hors_chantier": { "scene": "S9", "cible": "S9", "libelle": "Geste hors chantier" },
     "lire_plan_chantier": { "scene": "S9", "cible": "S9", "libelle": "Plan d'un chantier lu" },
     "reopen_investigation": { "scene": "S9", "cible": "S9", "libelle": "Investigation rouverte" },
@@ -85,7 +86,8 @@
     "routine_proposer": { "scene": "S17", "cible": "S17", "libelle": "Routine proposée" },
     "veille_poser": { "scene": "S17", "cible": "S17", "libelle": "Veille posée" },
     "veille_etat": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Lecture de l'état des veilles" },
-    "action_rapide": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Action rapide rangée" }
+    "action_rapide": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Action rapide rangée" },
+    "process_status": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Avancement des travaux de fond" }
   },
   "prefixes": {
     "courriel_": {
