@@ -15,6 +15,7 @@ import {
   untracked,
 } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { SubjectArchiveService, frenchDay } from '../core/services/subject-archive.service';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
@@ -320,6 +321,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
   private readonly teamsLinkService = inject(TeamsLinkService);
   private readonly apiKeyService = inject(ApiKeyService);
   private readonly router = inject(Router);
+  private readonly subjectArchive = inject(SubjectArchiveService);
   private readonly route = inject(ActivatedRoute);
   /** Le client courant de toute l'application (F-199 / SF-199-01), que le terminal ouvert impose. */
   private readonly currentClient = inject(CurrentClientService);
@@ -1669,10 +1671,45 @@ export class AtelierComponent implements OnInit, OnDestroy {
     }
     const found = list.find((w) => w.id === id);
     if (!found) {
-      this.notifyError('Projet introuvable.');
+      this.explainMissing(id);
       return;
     }
     this.selectWorkspace(found);
+  }
+
+  /**
+   * **Un lien vers un sujet rangé** (F-292 / SF-292-04) : un sujet fusionné ouvre sa cible (l'adresse suit) ; un
+   * sujet à la corbeille le dit, avec [Restaurer] ; sinon « Projet introuvable. ».
+   */
+  private explainMissing(id: string): void {
+    this.subjectArchive.fate(id).subscribe({
+      next: (fate) => {
+        if (fate.state === 'MERGED' && fate.mergedIntoId) {
+          this.snackBar.open(`« ${fate.name} » a été fusionné dans « ${fate.mergedIntoName ?? 'un autre sujet'} » : `
+            + 'ouverture de ce sujet.', 'OK', { duration: 5000 });
+          void this.router.navigate(['/atelier', fate.mergedIntoId]);
+          return;
+        }
+        if (fate.state === 'TRASHED') {
+          this.snackBar.open(`« ${fate.name} » est à la corbeille (restaurable jusqu'au ${frenchDay(fate.restoreUntil)}).`,
+            'Restaurer', { duration: 10000 })?.onAction().subscribe(() => this.restoreAndOpen(id));
+          return;
+        }
+        this.notifyError('Projet introuvable.');
+      },
+      error: () => this.notifyError('Projet introuvable.'),
+    });
+  }
+
+  private restoreAndOpen(id: string): void {
+    this.subjectArchive.restore(id).subscribe({
+      next: () => {
+        this.requestedWorkspaceId = id;
+        this.loadWorkspaces();
+      },
+      error: (error: HttpErrorResponse) =>
+        this.notifyError(error?.error?.message ?? 'La restauration a échoué. Réessayez dans un instant.'),
+    });
   }
 
   /** F-245 / SF-245-01 — crée (au besoin) le fil Jarvis puis relit la liste s'il n'y figurait pas. Jamais bloquant. */
@@ -2426,6 +2463,14 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * F-183 / SF-183-02 — « Lancer maintenant » : la routine a ouvert un tour vivant sur ce sujet ; l'écran
    * s'y rebranche comme à l'ouverture d'un sujet dont un tour tourne déjà (F-84 / SF-84-02).
    */
+  /** F-292 / SF-292-04 — un sujet restauré depuis `/corbeille` revient dans la liste. */
+  onSubjectsChanged(): void {
+    this.atelier.listWorkspaces().subscribe({
+      next: (list) => this.workspaces.set(list),
+      error: () => undefined,
+    });
+  }
+
   onRoutineStarted(): void {
     const id = this.activeWorkspaceId();
     if (id) {

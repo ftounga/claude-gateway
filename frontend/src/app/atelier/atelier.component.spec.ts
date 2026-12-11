@@ -5953,10 +5953,38 @@ describe('AtelierComponent — projet demandé par l\'URL (F-30 SF-30-10)', () =
 
   it('un projet inconnu retombe sur l\'écran habituel avec un message', () => {
     const fixture = setupWithUrl('inconnu', 'terminal');
+    // F-292 / SF-292-04 : le devenir est demandé d'abord ; un 404 = vraiment introuvable.
+    TestBed.inject(HttpTestingController).expectOne('/api/workspaces/inconnu/devenir')
+      .flush({ message: 'introuvable' }, { status: 404, statusText: 'Not Found' });
 
     expect(fixture.componentInstance.activeWorkspaceId()).toBeNull();
     expect(fixture.nativeElement.querySelector('app-atelier-terminal')).toBeNull();
     expect(snackBar.open.calls.mostRecent().args[0]).toBe('Projet introuvable.');
+  });
+
+  it('F-292 : un lien vers un sujet fusionné ouvre sa cible et le dit', () => {
+    setupWithUrl('opera', 'terminal');
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.returnValue(Promise.resolve(true));
+    TestBed.inject(HttpTestingController).expectOne('/api/workspaces/opera/devenir').flush({
+      id: 'opera', name: 'pentest-opera', state: 'MERGED', archivedAt: '2026-12-09T10:00:00Z', restoreUntil: null,
+      mergedIntoId: 'pentests', mergedIntoName: 'pentests',
+    });
+
+    expect(router.navigate).toHaveBeenCalledWith(['/atelier', 'pentests']);
+    expect(snackBar.open.calls.mostRecent().args[0]).toContain('fusionné dans « pentests »');
+  });
+
+  it('F-292 : un lien vers un sujet à la corbeille le dit, avec [Restaurer]', () => {
+    setupWithUrl('aemi', 'terminal');
+    TestBed.inject(HttpTestingController).expectOne('/api/workspaces/aemi/devenir').flush({
+      id: 'aemi', name: 'pentest-aemi', state: 'TRASHED', archivedAt: '2026-12-09T10:00:00Z',
+      restoreUntil: '2027-01-08T10:00:00Z', mergedIntoId: null, mergedIntoName: null,
+    });
+
+    const args = snackBar.open.calls.mostRecent().args;
+    expect(args[0]).toContain('« pentest-aemi » est à la corbeille');
+    expect(args[1]).toBe('Restaurer');
   });
 
 });

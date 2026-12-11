@@ -100,6 +100,7 @@ import { AtelierSlashRoutinesComponent } from './atelier-slash-routines.componen
 import { AtelierSlashCostRoutinesComponent } from './atelier-slash-cost-routines.component';
 import { TerminalRoutinesBandComponent } from './terminal-routines-band.component';
 import { AtelierSlashVeillesComponent } from './atelier-slash-veilles.component';
+import { AtelierSlashCorbeilleComponent } from './atelier-slash-corbeille.component';
 import { TerminalVeillesBandComponent } from './terminal-veilles-band.component';
 import { BackgroundProcessesComponent } from '../../shared/background-processes/background-processes.component';
 import { TerminalJarvisAbsenceComponent } from './terminal-jarvis-absence.component';
@@ -331,7 +332,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     AtelierSlashPosteComponent, AtelierSlashSujetComponent,
     AtelierSlashRecallComponent, AtelierSlashActionComponent, AtelierSlashPassationComponent,
     AtelierSlashRoutinesComponent, TerminalRoutinesBandComponent, AtelierSlashCostRoutinesComponent,
-    AtelierSlashVeillesComponent, TerminalVeillesBandComponent,
+    AtelierSlashVeillesComponent, AtelierSlashCorbeilleComponent, TerminalVeillesBandComponent,
     BackgroundProcessesComponent, TerminalJarvisAbsenceComponent,
     MatButtonToggleModule, MatIconModule, MatMenuModule, MatProgressBarModule, MatProgressSpinnerModule,
     MatTooltipModule, RouterLink,
@@ -2049,6 +2050,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() compactNow = new EventEmitter<void>();
   /** F-183 / SF-183-02 — une routine vient d'être lancée ici : le parent se rebranche sur son tour. */
   @Output() routineStarted = new EventEmitter<void>();
+  /** F-292 / SF-292-04 — un sujet a été restauré depuis `/corbeille` : le parent relit la liste des sujets. */
+  @Output() subjectsChanged = new EventEmitter<void>();
   @Output() resetSandbox = new EventEmitter<void>();
   @Output() openFiles = new EventEmitter<void>();
   @Output() publish = new EventEmitter<void>();
