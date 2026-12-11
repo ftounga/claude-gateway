@@ -200,6 +200,24 @@ class AtelierChatServiceSkillInvocationTest {
     }
 
     @Test
+    void subjectsDeclaredForAnotherTriggerLaunchNoPass() {
+        history();
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo"))).thenReturn(Optional.of(
+                new SkillCatalogService.LoadedSkill(entry,
+                        "---\nsujets:\n  point hebdo: [appsec]\n---\nÉTAPES_DU_SUIVI")));
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> {
+            throw new AssertionError("« suivi du jour » n'a pas de sujets");
+        });
+        agentProvider.enqueueFinal("ok");
+
+        service.chat(userId, workspaceId, "suivi du jour");
+
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ÉTAPES_DU_SUIVI")
+                .doesNotContain("Passages par sujet");
+    }
+
+    @Test
     void aPassTurnStartsFreshAndNeverLaunchesPasses() {
         history();
         SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
