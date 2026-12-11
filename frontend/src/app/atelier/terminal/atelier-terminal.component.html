@@ -705,6 +705,17 @@
        F-158 / SF-158-22 : le rail est rendu AVANT le fil dans le DOM — « en tête sur mobile » devient
        l'ordre NATUREL (flux), plus un artifice `order: -1`, et le rail (aide-navigation) est premier
        au clavier et au lecteur d'écran. En desktop il reste à DROITE via `order: 1` (rendu inchangé). -->
+  <!-- F-293 / SF-293-04 — LES TRAVAUX DE FOND DU POSTE, d'un coup d'œil, au-dessus du fil (hors défilement) :
+       en cours ou finis depuis 30 min, 3 lignes puis « +N ». Absente quand il n'y a rien. -->
+  @if (hostId) {
+    <app-background-processes
+      class="terminal-processes"
+      [hostId]="hostId"
+      [workspaceId]="projectId"
+      [refreshKey]="routinesTick()"
+    ></app-background-processes>
+  }
+
   <div
     class="terminal-scrollback"
     [class.terminal-scrollback--railed]="!readOnly && userQuestions.length > 0"
