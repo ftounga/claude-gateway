@@ -1727,6 +1727,37 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     });
   }
 
+  /** Le chantier en cours de réouverture (F-295 / SF-295-02). */
+  readonly chantierReopening = signal<number | null>(null);
+
+  /**
+   * **[Rouvrir]** un chantier fermé automatiquement (F-295 / SF-295-02) : il revient dans sa phase d'avant, au focus ;
+   * le parcours et la liste sont relus, et le chantier est mis à l'écran — l'utilisateur vient de le demander.
+   */
+  onReopenChantier(number: number): void {
+    const workspaceId = this.projectId;
+    if (!workspaceId || this.readOnly) {
+      return;
+    }
+    this.chantierReopening.set(number);
+    this.journeys.reopenChantier(workspaceId, number).subscribe({
+      next: journey => {
+        this.chantierReopening.set(null);
+        if (this.projectId !== workspaceId) {
+          return;
+        }
+        this.journey.set(journey);
+        this.chantiersOpen.set(false);
+        this.showChantier.emit(number);
+      },
+      error: () => {
+        this.chantierReopening.set(null);
+        this.snackBar.open('Le chantier ' + number + ' n\'a pas pu être rouvert.', 'OK', { duration: 4000 });
+        this.onShowChantiers();
+      },
+    });
+  }
+
   /** Relit le parcours ; un échec laisse l'affichage tel quel (jamais un faux « Guidé »). */
   loadJourney(workspaceId: string): void {
     this.journeys.get(workspaceId, this.laneChantier).subscribe({

@@ -1777,7 +1777,7 @@
     <!-- F-176 — LE PARCOURS DU SUJET : en Guidé, les phases ; en Libre, rien, sauf la carte
          [Passer en guidé] [Rester libre] quand l'agent a qualifié la demande de chantier (SF-176-02). -->
     @if (chantiersOpen()) {
-      <app-terminal-journey-chantiers [chantiers]="chantiersList()" [loading]="chantiersLoading()" (closed)="chantiersOpen.set(false)"></app-terminal-journey-chantiers>
+      <app-terminal-journey-chantiers [chantiers]="chantiersList()" [loading]="chantiersLoading()" [reopening]="chantierReopening()" (closed)="chantiersOpen.set(false)" (reopen)="onReopenChantier($event)"></app-terminal-journey-chantiers>
     }
     <!-- F-207 / SF-207-03 — UNE SEULE BARRE D'ÉTAT. Parcours guidé, plan reporté, point du matin et attentes
          ne s'empilent plus au-dessus de la saisie : une rangée de puces les résume, et leur contenu
