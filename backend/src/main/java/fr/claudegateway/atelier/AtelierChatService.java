@@ -2104,7 +2104,7 @@ public class AtelierChatService implements RelayInterruptTarget {
      * Best-effort : un skill introuvable laisse le message partir tel quel.
      */
     String withInvokedSkill(UUID userId, Workspace workspace, String userText, String consigne) {
-        return withInvokedSkill(userId, workspace, userText, consigne, label -> { });
+        return withInvokedSkill(userId, workspace, userText, consigne, (label, skill) -> { });
     }
 
     /**
@@ -2116,7 +2116,8 @@ public class AtelierChatService implements RelayInterruptTarget {
      * </ul>
      */
     String withInvokedSkill(UUID userId, Workspace workspace, String userText, String consigne,
-            java.util.function.Consumer<String> loaded) {
+            java.util.function.BiConsumer<String, fr.claudegateway.atelier.skills.SkillCatalogService.LoadedSkill>
+                    loaded) {
         if (skillCatalog == null || workspace.isTeamsTerminal()
                 // F-182 / SF-182-02 : `/agent` est réservé — jamais chargé comme un skill.
                 || fr.claudegateway.atelier.agents.NamedAgentPrompts.invocationOf(userText).isPresent()) {
@@ -2148,7 +2149,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                     loadedSkill.entry().name(), loadedSkill.entry().origin(), loadedSkill.originalChars(),
                     shortDigest(loadedSkill.digest()), trigger == null ? "" : ", par son déclencheur",
                     loadedSkill.truncated() ? ", TRONQUÉ" : "");
-            loaded.accept(label);
+            loaded.accept(label, loadedSkill);
+            // F-296 / SF-296-06 : les écarts restés ouverts au passage précédent de ce skill ouvrent celui-ci.
+            String carried = outputContractCarry.get(contractCarryKey(userId, workspace, loadedSkill.entry().name()));
+            if (carried != null) {
+                consigne = carried + "\n\n" + consigne;
+            }
             String where = " (" + loadedSkill.entry().path() + ", "
                     + loadedSkill.entry().origin().toLowerCase(java.util.Locale.ROOT) + ") ---\n";
             return trigger == null
@@ -3809,7 +3815,17 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-296 / SF-296-02 : un message égal à un déclencheur charge aussi son skill ; la ligne de trace est rendue
         // à l'écran et rangée avec le tour (plus bas, quand la transcription existe).
         String[] invokedSkillLabel = {null};
-        consigne = withInvokedSkill(userId, workspace, userText, consigne, label -> invokedSkillLabel[0] = label);
+        // F-296 / SF-296-06 : le contrat de sortie déclaré par le skill chargé, vérifié en fin de tour.
+        fr.claudegateway.atelier.skills.SkillOutputContract[] outputContract = {null};
+        String[] outputContractSkill = {null};
+        consigne = withInvokedSkill(userId, workspace, userText, consigne, (label, skill) -> {
+            invokedSkillLabel[0] = label;
+            outputContract[0] = fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content())
+                    .orElse(null);
+            outputContractSkill[0] = skill.entry().name();
+        });
+        int outputContractChecks = 0;
+        List<String> outputContractKos = List.of();
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
 
@@ -4589,6 +4605,27 @@ public class AtelierChatService implements RelayInterruptTarget {
                     log.info("Fin de tour rendue au modèle après {} blocage(s) (workspace={})",
                             endOfTurnBlocks, workspaceId);
                 }
+                // F-296 / SF-296-06 — LE CONTRAT DE SORTIE du skill chargé, vérifié MÉCANIQUEMENT par la gateway
+                // (code de sortie du contrôle, fichier d'actions, pages publiées, accès refusés, attentes) : une
+                // relance unique avec la liste des écarts (même mécanique que la porte de complétude), puis, si
+                // l'écart persiste, un bandeau INCOMPLET joint à la réponse. Aucune IA ne juge.
+                if (outputContract[0] != null && outputContractGate != null && outputContractChecks < 2) {
+                    outputContractChecks++;
+                    outputContractKos = outputContractGate.check(userId, workspace, outputContract[0],
+                            (backgroundText == null ? "" : backgroundText) + "\n" + finalText,
+                            publishedPagesOf(transcript), toolOutputsOf(trace));
+                    if (!outputContractKos.isEmpty() && outputContractChecks == 1) {
+                        String correction = fr.claudegateway.atelier.skills.OutputContractCheck
+                                .relaunchMessage(outputContractKos);
+                        List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
+                        blockedBlocks.add(new AgentContentBlock.Text(modelGuardText(finalText)));
+                        messages.add(AgentMessage.assistant(blockedBlocks));
+                        messages.add(AgentMessage.userText(correction));
+                        transcript.add(new AtelierTurnReport.Block(CHECKPOINT_BLOCK_LABEL, null,
+                                null, null, correction, true, true, false));
+                        continue;
+                    }
+                }
                 // F-125 / SF-125-07 + SF-125-08 — CEINTURE « jamais un tour vide » ET « jamais la
                 // plomberie de carte », à la clôture NORMALE du tour (seul point où le modèle rend la
                 // main de lui-même ; les autres sorties sont des arrêts subis, avec leur propre
@@ -5315,6 +5352,18 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .readable(nextStepsExtraction.text(), questionsSnapshot)));
         // F-296 / SF-296-03 : une lecture déléguée en échec est dite par la gateway, même si l'agent l'omet.
         reply = reply + ReadDelegationFailures.turnNote(readDelegationTally);
+        // F-296 / SF-296-06 : l'écart au contrat de sortie qui persiste après la relance se voit, et ouvre le
+        // prochain passage du même skill dans ce terminal.
+        if (outputContractSkill[0] != null && outputContract[0] != null && outputContractChecks > 0) {
+            String carryKey = contractCarryKey(userId, workspace, outputContractSkill[0]);
+            if (outputContractKos.isEmpty()) {
+                outputContractCarry.remove(carryKey);
+            } else {
+                reply = reply + fr.claudegateway.atelier.skills.OutputContractCheck.incompleteBanner(outputContractKos);
+                outputContractCarry.put(carryKey, "[Contrôle de sortie] Le passage précédent de ce skill s'est arrêté "
+                        + "INCOMPLET. Commence par ces écarts :\n- " + String.join("\n- ", outputContractKos));
+            }
+        }
         long activeSeconds = Math.max(0L, (System.currentTimeMillis() - startedAt) / 1000L);
         // Relevé du tour rangé dans la colonne d'affichage existante (F-39 / SF-39-15, D-L8-6) :
         // sans lui, le coût du tour et le motif de son arrêt disparaîtraient au rechargement — et
@@ -10117,6 +10166,48 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     private void countRunner(UUID userId, Workspace workspace, int index) {
         turnRunnerCounters.computeIfAbsent(turnKey(userId, workspace), key -> new int[2])[index]++;
+    }
+
+    /** La porte du contrat de sortie (F-296 / SF-296-06) ; {@code null} = aucun contrôle. */
+    private fr.claudegateway.atelier.skills.OutputContractGate outputContractGate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setOutputContractGate(fr.claudegateway.atelier.skills.OutputContractGate gate) {
+        this.outputContractGate = gate;
+    }
+
+    /**
+     * Les écarts restés ouverts au dernier passage d'un skill ({@code user:terminal:skill}), qui ouvrent le passage
+     * suivant (F-296 / SF-296-06). En mémoire : un redéploiement les oublie (le bandeau INCOMPLET reste dans le fil).
+     */
+    private final java.util.Map<String, String> outputContractCarry = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String contractCarryKey(UUID userId, Workspace workspace, String skill) {
+        return userId + ":" + workspace.getId() + ":" + skill;
+    }
+
+    /** Les titres des pages publiées pendant le tour (blocs de la transcription). */
+    private static List<String> publishedPagesOf(List<AtelierTurnReport.Block> transcript) {
+        List<String> titles = new ArrayList<>();
+        for (AtelierTurnReport.Block block : transcript) {
+            if (block.page() != null && block.page().title() != null) {
+                titles.add(block.page().title());
+            }
+        }
+        return titles;
+    }
+
+    /** Les sorties des outils du tour (trajectoire), pour repérer un accès refusé. */
+    private static List<String> toolOutputsOf(List<AtelierToolTrace.Step> trace) {
+        List<String> outputs = new ArrayList<>();
+        for (AtelierToolTrace.Step step : trace) {
+            for (AtelierToolTrace.Call call : step.calls()) {
+                if (call.result() != null) {
+                    outputs.add(call.result());
+                }
+            }
+        }
+        return outputs;
     }
 
     /** Délégations de lecture du tour en cours (F-296 / SF-296-03) : appels, échecs, refus d'accès. */
