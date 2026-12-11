@@ -106,7 +106,7 @@ export interface SceneData {
 const CREATION: Record<string, SceneData['creation']> = {
   page_publish: 'page', page_lire: 'page', pages_lister: 'page', page_pdf: 'pdf', render_diagram: 'diagram',
   generate_image: 'image', build_presentation: 'office', presentation_publish: 'office', build_document: 'office',
-  build_spreadsheet: 'office', voix_off: 'audio', audio_publier: 'audio',
+  build_spreadsheet: 'office', edit_spreadsheet: 'office', voix_off: 'audio', audio_publier: 'audio',
 };
 /** S5b — une étape `video` qui regarde (extraction des plans, zoom) plutôt qu'elle ne monte. */
 const WATCH = /^(?:extraction|zoom|suivi de l'extraction)/i;

@@ -64,6 +64,7 @@ public final class SceneStepLabels {
             case "signaler_besoin" -> join(lower(text(input, "type")), text(input, "titre"));
             case "build_presentation", "build_document", "build_spreadsheet", "render_diagram" ->
                     text(input, "filename");
+            case "read_spreadsheet", "edit_spreadsheet" -> text(input, "path");
             default -> null;
         };
         return shorten(label);

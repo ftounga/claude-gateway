@@ -47,6 +47,8 @@
     "presentation_publish": { "scene": "S7", "cible": "S7", "libelle": "Présentation publiée" },
     "build_document": { "scene": "S7", "cible": "S7", "libelle": "Document Word" },
     "build_spreadsheet": { "scene": "S7", "cible": "S7", "libelle": "Tableur" },
+    "read_spreadsheet": { "scene": "S7", "cible": "S7", "libelle": "Lire un classeur" },
+    "edit_spreadsheet": { "scene": "S7", "cible": "S7", "libelle": "Modifier un classeur" },
     "video_images": { "scene": "S5b", "cible": "S5b", "libelle": "Regarder une vidéo" },
     "video_images_status": { "scene": "S5b", "cible": "S5b", "libelle": "Regarder une vidéo" },
     "voix_off": { "scene": "S7", "cible": "S7", "libelle": "Voix off" },
