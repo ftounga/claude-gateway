@@ -57,9 +57,20 @@ public class SkillCatalogService {
     /** {@code /nom} en tête de message, suivi d'un blanc ou de la fin. */
     private static final Pattern INVOCATION = Pattern.compile("^/([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?:\\s+([\\s\\S]*))?$");
 
+    /** Borne de l'index des déclencheurs (terminaux retenus) ; au-delà, il est vidé et se reconstruit. */
+    static final int MAX_TRIGGER_INDEX_TERMINALS = 2_000;
+    /** Marque ajoutée à un skill tronqué. */
+    static final String TRUNCATED_MARK = "\n… (skill tronqué)\n";
+
     private final WorkspaceService workspaceService;
     private final RunnerToolGateway gateway;
     private PromptSourceStore promptSourceStore;
+    /**
+     * F-296 / SF-296-02 — les déclencheurs déclarés par les skills de chaque terminal ({@code user:terminal} →
+     * phrase normalisée → nom du skill), relevés à chaque calcul du catalogue (liste des actions rapides, outil
+     * {@code skill}) : un message égal à un déclencheur charge son skill sans relister le poste.
+     */
+    private final Map<String, Map<String, String>> triggerIndex = new java.util.concurrent.ConcurrentHashMap<>();
 
     public SkillCatalogService(WorkspaceService workspaceService, RunnerToolGateway gateway) {
         this.workspaceService = workspaceService;
@@ -105,7 +116,45 @@ public class SkillCatalogService {
                 byName.put(name, new SkillEntry(name, path, describe(body), SkillEntry.POSTE, SkillTriggers.parse(body)));
             }
         }
-        return List.copyOf(byName.values());
+        List<SkillEntry> entries = List.copyOf(byName.values());
+        indexTriggers(userId, workspace, entries);
+        return entries;
+    }
+
+    private void indexTriggers(UUID userId, Workspace workspace, List<SkillEntry> entries) {
+        Map<String, String> triggers = new LinkedHashMap<>();
+        for (SkillEntry entry : entries) {
+            for (String trigger : entry.launch().triggers()) {
+                triggers.putIfAbsent(SkillTriggers.key(trigger), entry.name());
+            }
+        }
+        if (triggerIndex.size() >= MAX_TRIGGER_INDEX_TERMINALS) {
+            triggerIndex.clear();
+        }
+        triggerIndex.put(indexKey(userId, workspace), Map.copyOf(triggers));
+    }
+
+    private static String indexKey(UUID userId, Workspace workspace) {
+        return userId + ":" + workspace.getId();
+    }
+
+    /**
+     * F-296 / SF-296-02 — le skill dont un déclencheur déclaré est <b>exactement</b> ce message (après
+     * normalisation : casse, espaces), ou vide. Aucune devinette : une phrase plus longue, sur plusieurs lignes ou
+     * simplement proche ne charge rien. L'index est celui du dernier catalogue ; s'il n'existe pas encore pour ce
+     * terminal, le catalogue est calculé une fois (seulement pour un message court d'une ligne).
+     */
+    public Optional<String> skillForTrigger(UUID userId, Workspace workspace, String userText) {
+        if (userText == null || userText.isBlank() || userText.strip().contains("\n")
+                || userText.strip().length() > SkillTriggers.MAX_TRIGGER_CHARS) {
+            return Optional.empty();
+        }
+        Map<String, String> triggers = triggerIndex.get(indexKey(userId, workspace));
+        if (triggers == null) {
+            catalog(userId, workspace);
+            triggers = triggerIndex.getOrDefault(indexKey(userId, workspace), Map.of());
+        }
+        return Optional.ofNullable(triggers.get(SkillTriggers.key(userText)));
     }
 
     /** Le skill {@code name} et son contenu (borné), ou vide s'il n'existe pas. */
@@ -120,7 +169,8 @@ public class SkillCatalogService {
                         ? readHost(workspace, entry.path())
                         : readSubject(userId, workspace, entry.path());
                 return body.map(content -> new LoadedSkill(entry, content.length() > MAX_SKILL_CHARS
-                        ? content.substring(0, MAX_SKILL_CHARS) + "\n… (skill tronqué)\n" : content));
+                        ? content.substring(0, MAX_SKILL_CHARS) + TRUNCATED_MARK : content,
+                        content.length(), sha256(content)));
             }
         }
         return Optional.empty();
@@ -285,8 +335,31 @@ public class SkillCatalogService {
         }
     }
 
-    /** Un skill chargé. */
-    public record LoadedSkill(SkillEntry entry, String content) {
+    /**
+     * Un skill chargé : son contenu (borné), sa taille réelle et son empreinte SHA-256 (hex) — la même que celle des
+     * propositions de gouvernance appliquées ({@code applied_digest}), pour dire quelle version a servi.
+     */
+    public record LoadedSkill(SkillEntry entry, String content, int originalChars, String digest) {
+
+        /** Forme d'avant F-296 / SF-296-02. */
+        public LoadedSkill(SkillEntry entry, String content) {
+            this(entry, content, content == null ? 0 : content.length(), content == null ? null : sha256(content));
+        }
+
+        /** Vrai si le contenu a été coupé à {@link #MAX_SKILL_CHARS}. */
+        public boolean truncated() {
+            return originalChars > MAX_SKILL_CHARS;
+        }
+    }
+
+    /** SHA-256 hexadécimal du contenu (même calcul que les propositions de gouvernance). */
+    static String sha256(String content) {
+        try {
+            java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+            return java.util.HexFormat.of().formatHex(sha.digest(content.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            return "h" + content.hashCode();
+        }
     }
 
     /** Une invocation {@code /nom suite}. */

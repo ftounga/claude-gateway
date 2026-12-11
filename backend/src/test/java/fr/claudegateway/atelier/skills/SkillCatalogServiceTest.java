@@ -89,6 +89,66 @@ class SkillCatalogServiceTest {
         assertThat(catalog.get(2).path()).isEqualTo(".claude/skills/explique.md");
     }
 
+    // ------------------------------------------------------------------ F-296 / SF-296-02
+
+    private static final String SUIVI = "---\nname: suivi-hebdo\ndescription: Suivi. Déclenché par « point hebdo », "
+            + "« suivi du jour » ou « prépare le comité ».\n---\n# Suivi\nÉtapes.";
+
+    @Test
+    void aMessageEqualToADeclaredTriggerNamesItsSkill() {
+        listings.put("data-platform", "");
+        listings.put(".claude/skills", "suivi-hebdo.md");
+        files.put("|.claude/skills/suivi-hebdo.md", SUIVI);
+        Workspace subject = subject();
+
+        assertThat(service.skillForTrigger(userId, subject, "  Suivi   du JOUR ")).contains("suivi-hebdo");
+        assertThat(service.skillForTrigger(userId, subject, "point hebdo")).contains("suivi-hebdo");
+    }
+
+    @Test
+    void aLongerOrMultiLineMessageNeverLoadsASkill() {
+        listings.put("data-platform", "");
+        listings.put(".claude/skills", "suivi-hebdo.md");
+        files.put("|.claude/skills/suivi-hebdo.md", SUIVI);
+        Workspace subject = subject();
+
+        assertThat(service.skillForTrigger(userId, subject, "suivi du jour stp")).isEmpty();
+        assertThat(service.skillForTrigger(userId, subject, "suivi du jour\npuis le comité")).isEmpty();
+        assertThat(service.skillForTrigger(userId, subject, "fais le suivi")).isEmpty();
+        assertThat(service.skillForTrigger(userId, subject, "")).isEmpty();
+    }
+
+    @Test
+    void theTriggerIndexIsReusedWithoutListingThePostAgain() {
+        listings.put("data-platform", "");
+        listings.put(".claude/skills", "suivi-hebdo.md");
+        files.put("|.claude/skills/suivi-hebdo.md", SUIVI);
+        Workspace subject = subject();
+        service.catalog(userId, subject);
+        org.mockito.Mockito.clearInvocations(gateway);
+
+        assertThat(service.skillForTrigger(userId, subject, "suivi du jour")).contains("suivi-hebdo");
+        assertThat(service.skillForTrigger(userId, subject, "bonjour")).isEmpty();
+        verify(gateway, never()).listFiles(any(), anyString());
+    }
+
+    @Test
+    void theLoadedSkillCarriesItsRealSizeDigestAndTruncation() {
+        listings.put("data-platform", "");
+        listings.put(".claude/skills", "gros.md\npetit.md");
+        files.put("|.claude/skills/gros.md", "x".repeat(SkillCatalogService.MAX_SKILL_CHARS + 500));
+        files.put("|.claude/skills/petit.md", "abc");
+
+        var big = service.load(userId, subject(), "gros").orElseThrow();
+        var small = service.load(userId, subject(), "petit").orElseThrow();
+
+        assertThat(big.truncated()).isTrue();
+        assertThat(big.originalChars()).isEqualTo(SkillCatalogService.MAX_SKILL_CHARS + 500);
+        assertThat(small.truncated()).isFalse();
+        // SHA-256 de « abc » : même calcul que les propositions de gouvernance appliquées.
+        assertThat(small.digest()).isEqualTo("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+
     @Test
     void loadReadsTheHostSkillAtTheRoot() {
         listings.put("data-platform", "");
