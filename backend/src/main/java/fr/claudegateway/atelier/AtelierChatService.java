@@ -3826,6 +3826,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         });
         int outputContractChecks = 0;
         List<String> outputContractKos = List.of();
+        // F-296 / SF-296-04 : un tour lancé par le déclencheur d'un skill (action rapide, routine) part d'un CONTEXTE
+        // NEUF — ni l'historique du fil ni son résumé ne sont rejoués ; la consigne système (sources du sujet) et le
+        // skill chargé restent. `/nom texte` garde l'historique : c'est une demande au fil de la conversation.
+        boolean freshContext = routineFreshContext && invokedSkillLabel[0] != null
+                && fr.claudegateway.atelier.skills.SkillCatalogService.invocationOf(userText).isEmpty();
+        if (freshContext) {
+            invokedSkillLabel[0] = invokedSkillLabel[0] + " · contexte neuf (historique du fil non rejoué)";
+        }
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
 
@@ -3892,7 +3900,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Libre : rien, consigne inchangée à l'octet près (Q4). Best-effort.
 
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
-        List<AgentMessage> messages = buildReplayMessages(userId, workspace, replayFacts);
+        List<AgentMessage> messages = freshContext ? new ArrayList<>()
+                : buildReplayMessages(userId, workspace, replayFacts);
         consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
@@ -10166,6 +10175,17 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     private void countRunner(UUID userId, Workspace workspace, int index) {
         turnRunnerCounters.computeIfAbsent(turnKey(userId, workspace), key -> new int[2])[index]++;
+    }
+
+    /**
+     * Coupe-circuit du contexte neuf des tours de routine (F-296 / SF-296-04) : {@code APP_ROUTINE_FRESH_CONTEXT=false}
+     * rend l'historique du fil à ces tours.
+     */
+    private boolean routineFreshContext = true;
+
+    @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
+    public void setRoutineFreshContext(boolean routineFreshContext) {
+        this.routineFreshContext = routineFreshContext;
     }
 
     /** La porte du contrat de sortie (F-296 / SF-296-06) ; {@code null} = aucun contrôle. */

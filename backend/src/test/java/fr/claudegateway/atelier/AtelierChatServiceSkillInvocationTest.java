@@ -132,6 +132,46 @@ class AtelierChatServiceSkillInvocationTest {
         });
     }
 
+    // ------------------------------------------------------------------ F-296 / SF-296-04
+
+    private void history() {
+        java.time.OffsetDateTime t = java.time.OffsetDateTime.now().minusHours(1);
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId)).thenReturn(List.of(
+                AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId).userId(userId).role("USER")
+                        .content("ANCIENNE_QUESTION").createdAt(t).build(),
+                AtelierMessage.builder().id(UUID.randomUUID()).workspaceId(workspaceId).userId(userId)
+                        .role("ASSISTANT").content("ANCIENNE_REPONSE").createdAt(t.plusMinutes(1)).build()));
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.skillForTrigger(eq(userId), eq(workspace), eq("suivi du jour")))
+                .thenReturn(Optional.of("suivi-hebdo"));
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo")))
+                .thenReturn(Optional.of(new SkillCatalogService.LoadedSkill(entry, "ÉTAPES_DU_SUIVI")));
+    }
+
+    @Test
+    void aTriggeredRoutineStartsFromAFreshContext() {
+        history();
+        agentProvider.enqueueFinal("ok");
+
+        service.chat(userId, workspaceId, "suivi du jour");
+
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ÉTAPES_DU_SUIVI")
+                .doesNotContain("ANCIENNE_QUESTION").doesNotContain("ANCIENNE_REPONSE");
+    }
+
+    @Test
+    void aSlashInvocationAndTheKillSwitchKeepTheHistory() {
+        history();
+        agentProvider.enqueueFinal("ok");
+        service.chat(userId, workspaceId, "/suivi-hebdo fais-le");
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ANCIENNE_REPONSE");
+
+        service.setRoutineFreshContext(false);
+        agentProvider.enqueueFinal("ok");
+        service.chat(userId, workspaceId, "suivi du jour");
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ANCIENNE_REPONSE");
+    }
+
     @Test
     void aMessageThatIsNotATriggerLoadsNothing() {
         when(skills.skillForTrigger(any(), any(), any())).thenReturn(Optional.empty());
