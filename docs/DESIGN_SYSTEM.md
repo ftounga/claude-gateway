@@ -1101,6 +1101,34 @@ Source unique des gabarits : `frontend/src/app/jarvis/cards/jarvis-card-template
 - **Accessibilité** : chaque pancarte est un bouton « Ouvrir *titre* » (≥ 44 px) ; la couleur ne porte jamais seule
   l'information (forme + mot du type + mot du statut).
 
+## 26 — Les travaux de fond (ajout F-293 / SF-293-04, 2026-12-09)
+
+Un audit, une collecte, un build qui tournent sur un poste sans bloquer le terminal se voient **d'un coup d'œil**,
+sans rien ouvrir. Composant unique `app-background-processes`, deux usages :
+
+- **Terminal** (`variant="terminal"`) : bande au-dessus du fil, **hors défilement**, bornée à 38 vh. Travaux du
+  poste en cours ou finis depuis 30 min ; 3 lignes puis « + N autres ». **Absente** quand il n'y a rien.
+- **Voir travailler** (`variant="panel"`, `skin="light"`) : entre la barre et l'écran, tous les postes et tous les
+  sujets des dernières 24 h, poste et sujet affichés ; message d'attente quand c'est vide.
+
+**Une ligne** : icône d'état · **nom** · **état en mot** · pourcentage (chiffres tabulaires) ; barre fine (6 px) ;
+méta en encre secondaire — compte (`12/48 comptes`), débit (`1,0 comptes/min`), fin estimée (`fin dans ~36 min`),
+durée (`depuis 12 min` / `a duré 3 min`), sujet seulement s'il diffère du terminal ; puis l'étape (ou le message de
+fin). Toute la ligne est un bouton (≥ 44 px, `aria-expanded`) qui déplie les dernières lignes du journal (mono, 12 px).
+
+| État | Mot | Couleur (sombre §21) | Couleur (papier §15) |
+|---|---|---|---|
+| En cours | En cours (icône qui tourne lentement) | `--cg-terminal-success` | `--cg-terminal-teams-add` |
+| Silencieux (> 5 min sans signe) | Silencieux depuis N min | `--cg-orange-2` | `--cg-terminal-teams-warn` |
+| Terminé | Terminé | `--cg-terminal-success` | `--cg-terminal-teams-add` |
+| Échec / perdu de vue | Échec (code N) / Perdu de vue | `--cg-orange-2` (pas de rouge lisible sur le navy) | `--cg-terminal-teams-error` |
+| Arrêté | Arrêté | `--cg-terminal-ink-2` | `--cg-terminal-teams-muted` |
+
+Règles : **aucune couleur nouvelle** ; l'état est toujours dit en mot (la couleur le double) ; sans total, barre
+**indéterminée** (glissement lent) ; `prefers-reduced-motion` coupe rotation, glissement et transition. Les durées
+sont calculées **à l'écran** sur l'horloge partagée (`HostPresenceService.now`, corrigée de l'écart avec la gateway) ;
+relevé 10 s tant qu'un travail tourne, 60 s sinon, rien onglet caché.
+
 ## Logo & marque (ajout 2026-07-03)
 
 - **Logo de l'application** : `frontend/public/ng-portal-logo.png` (« NG Portal » — bouclier hexagonal, tête + étincelle, bulle de chat, orbite). Utilisé comme **favicon** (`index.html`) et sur la **landing** (nav, hero, footer). Nom de marque affiché : **« NG Portal »** (renommé en F-29 SF-29-01 : le terme « Proxy » faisait classer le domaine en catégorie « anonymizer » par les filtres d'entreprise).

@@ -101,6 +101,7 @@ import { AtelierSlashCostRoutinesComponent } from './atelier-slash-cost-routines
 import { TerminalRoutinesBandComponent } from './terminal-routines-band.component';
 import { AtelierSlashVeillesComponent } from './atelier-slash-veilles.component';
 import { TerminalVeillesBandComponent } from './terminal-veilles-band.component';
+import { BackgroundProcessesComponent } from '../../shared/background-processes/background-processes.component';
 import { TerminalJarvisAbsenceComponent } from './terminal-jarvis-absence.component';
 import { AtelierCostService } from '../../core/services/atelier-cost.service';
 import { AtelierContextService } from '../../core/services/atelier-context.service';
@@ -330,7 +331,8 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     AtelierSlashPosteComponent, AtelierSlashSujetComponent,
     AtelierSlashRecallComponent, AtelierSlashActionComponent, AtelierSlashPassationComponent,
     AtelierSlashRoutinesComponent, TerminalRoutinesBandComponent, AtelierSlashCostRoutinesComponent,
-    AtelierSlashVeillesComponent, TerminalVeillesBandComponent, TerminalJarvisAbsenceComponent,
+    AtelierSlashVeillesComponent, TerminalVeillesBandComponent,
+    BackgroundProcessesComponent, TerminalJarvisAbsenceComponent,
     MatButtonToggleModule, MatIconModule, MatMenuModule, MatProgressBarModule, MatProgressSpinnerModule,
     MatTooltipModule, RouterLink,
     WeeklyBudgetComponent, ProviderGaugesComponent, ProjectCostComponent, DictationButtonComponent,

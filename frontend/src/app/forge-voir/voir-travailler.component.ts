@@ -7,6 +7,7 @@ import { map } from 'rxjs';
 import { MosaiqueComponent } from '../mosaique/mosaique.component';
 import { SupervisionComponent } from '../supervision/supervision.component';
 import { ForgeDensity, effectiveDensity, parseDensity, storeDensity } from './forge-density';
+import { BackgroundProcessesComponent } from '../shared/background-processes/background-processes.component';
 
 /**
  * **Voir travailler** (F-98 / SF-98-04) — un seul écran pour regarder travailler ses terminaux.
@@ -20,7 +21,7 @@ import { ForgeDensity, effectiveDensity, parseDensity, storeDensity } from './fo
  */
 @Component({
   selector: 'app-voir-travailler',
-  imports: [RouterLink, MatIconModule, SupervisionComponent, MosaiqueComponent],
+  imports: [RouterLink, MatIconModule, SupervisionComponent, MosaiqueComponent, BackgroundProcessesComponent],
   templateUrl: './voir-travailler.component.html',
   styleUrl: './voir-travailler.component.scss',
 })
