@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-296 / SF-296-03 - LES LECTURES DELEGUEES DU TOUR (explore et sous-taches de lecture).
+
+      read_delegations         : delegations de lecture lancees pendant le tour
+      read_delegation_failures : delegations en echec
+      read_delegation_denials  : echecs dus a un refus d'acces du fournisseur au modele (401/403/404)
+
+      Colonnes NULLABLES, sans valeur par defaut (NULL = aucune delegation) : compatibles avec un rollout a deux
+      versions (l'ancienne version ne les ecrit pas). Des nombres seulement, jamais de contenu.
+      Rollback : les colonnes se retirent.
+    -->
+
+    <changeSet id="296-03-turn-measures-read-delegations" author="claude-gateway">
+        <addColumn tableName="atelier_turn_measures">
+            <column name="read_delegations" type="integer"/>
+            <column name="read_delegation_failures" type="integer"/>
+            <column name="read_delegation_denials" type="integer"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="atelier_turn_measures" columnName="read_delegations"/>
+            <dropColumn tableName="atelier_turn_measures" columnName="read_delegation_failures"/>
+            <dropColumn tableName="atelier_turn_measures" columnName="read_delegation_denials"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

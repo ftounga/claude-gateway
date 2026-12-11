@@ -247,7 +247,8 @@ class AtelierChatServiceParallelReadTaskTest {
 
         AtelierChatResult result = serviceWith(2).chat(userId, workspaceId, "délègue deux lectures");
 
-        assertThat(result.reply()).isEqualTo("done");
+        // F-296 / SF-296-03 : la gateway joint la note de lecture déléguée en échec.
+        assertThat(result.reply()).startsWith("done").contains("1 délégation(s) de lecture sur 2 ont échoué");
         String convo = provider.lastMainConvo;
         assertThat(convo).contains("SYNTHESE-T-ALPHA");
         assertThat(convo).contains("La sous-tâche de lecture a échoué");
