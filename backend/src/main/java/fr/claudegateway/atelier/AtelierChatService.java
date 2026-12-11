@@ -3824,8 +3824,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         boolean subjectPass = SubjectPasses.isPass(userText);
         consigne = withInvokedSkill(userId, workspace, userText, consigne, (label, skill) -> {
             invokedSkillLabel[0] = label;
+            // F-296 / SF-296-07 : le contrat du déclencheur qui a chargé le skill, sinon la forme globale ; `/nom` : la
+            // forme globale seule.
+            String trigger = fr.claudegateway.atelier.skills.SkillCatalogService.invocationOf(userText).isPresent()
+                    ? null : userText;
             outputContract[0] = subjectPass ? null
-                    : fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content()).orElse(null);
+                    : fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content(), trigger).orElse(null);
             outputContractSkill[0] = skill.entry().name();
             invokedSkillContent[0] = skill.content();
         });
