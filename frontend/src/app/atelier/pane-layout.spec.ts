@@ -25,11 +25,27 @@ describe('pane-layout (F-246)', () => {
 
     it('un chantier gardé mais clos depuis ne revient pas', () => {
       expect(arrivalLayout(layout(9, 11), 10, [], [9, 10])).toEqual(layout(9, null));
-      expect(arrivalLayout(layout(9, 11), 10, [], [10, 11])).toEqual(layout(10, null));
+      // F-295 : le focus 10 ne tourne pas — la gauche retombe sur le fil du sujet.
+      expect(arrivalLayout(layout(9, 11), 10, [], [10, 11])).toEqual(NO_PANES);
     });
 
     it('chantiers pas encore connus : la disposition gardée est crue', () => {
       expect(arrivalLayout(layout(9, 11), 10, [], null)).toEqual(layout(9, 11));
+    });
+
+    it('F-295 : un focus dont aucun tour ne tourne ne capte pas le fil — la gauche montre le fil du sujet', () => {
+      expect(arrivalLayout(null, 10, [], [9, 10])).toEqual(NO_PANES);
+      expect(arrivalLayout(null, 10, [lane(10, 1, false)], [9, 10])).toEqual(NO_PANES);
+      // Un autre chantier tourne : il va à droite, la gauche reste le fil du sujet.
+      expect(arrivalLayout(null, 10, [lane(11, 2)], [10, 11])).toEqual(layout(null, 11));
+      // Un focus en course autonome est un vrai travail : il vient à gauche.
+      expect(arrivalLayout(null, 10, [lane(10, 1, false, true)], [10])).toEqual(layout(10, null));
+    });
+
+    it('F-295 : la clé de stockage est versionnée — une disposition d\'avant F-295 est oubliée', () => {
+      localStorage.setItem('cg.atelier.panes.w-old', JSON.stringify({ left: 4, right: null }));
+      expect(readLayout('w-old')).toBeNull();
+      localStorage.removeItem('cg.atelier.panes.w-old');
     });
 
     it('sujet non guidé : aucun volet', () => {
@@ -129,7 +145,7 @@ describe('pane-layout (F-246)', () => {
   });
 
   describe('gardée sur l\'appareil, par sujet', () => {
-    afterEach(() => localStorage.removeItem('cg.atelier.panes.w-test'));
+    afterEach(() => localStorage.removeItem('cg.atelier.panes.v2.w-test'));
 
     it('écrite puis relue (rechargement)', () => {
       writeLayout('w-test', layout(9, 11));
@@ -144,11 +160,11 @@ describe('pane-layout (F-246)', () => {
     });
 
     it('illisible ou trafiquée : ignorée', () => {
-      localStorage.setItem('cg.atelier.panes.w-test', '{pas du json');
+      localStorage.setItem('cg.atelier.panes.v2.w-test', '{pas du json');
       expect(readLayout('w-test')).toBeNull();
-      localStorage.setItem('cg.atelier.panes.w-test', JSON.stringify({ left: 'x', right: 2 }));
+      localStorage.setItem('cg.atelier.panes.v2.w-test', JSON.stringify({ left: 'x', right: 2 }));
       expect(readLayout('w-test')).toBeNull();
-      localStorage.setItem('cg.atelier.panes.w-test', JSON.stringify({ left: 3, right: -1 }));
+      localStorage.setItem('cg.atelier.panes.v2.w-test', JSON.stringify({ left: 3, right: -1 }));
       expect(readLayout('w-test')).toEqual(layout(3, null));
     });
 

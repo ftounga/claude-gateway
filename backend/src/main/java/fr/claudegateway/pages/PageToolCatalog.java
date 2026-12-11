@@ -104,6 +104,9 @@ public class PageToolCatalog {
             + "Jamais de transcription brute de réunion dans une page : des extraits courts, sourcés.\n"
             + "Pour modifier une page déjà publiée, republie avec son page_id : c'est une nouvelle version, pas "
             + "une nouvelle page.\n"
+            + "SITE : un rapport fait de plusieurs pages HTML liées entre elles (liens relatifs, ancres) se publie "
+            + "EN UNE FOIS avec folder (le dossier) : l'utilisateur navigue entre les pages dans l'application. "
+            + "Chaque nouvelle campagne : republie le dossier avec le même page_id.\n"
             + "PDF : quand l'utilisateur veut un PDF (« fais-moi le PDF », « en PDF pour l'envoyer »), appelle "
             + "page_pdf avec le page_id — A4, thème clair, même charte, imprimé par l'application ; il le "
             + "télécharge depuis le bloc « PDF prêt ». Si la page n'existe pas encore, publie-la d'abord. "
@@ -168,6 +171,13 @@ public class PageToolCatalog {
                         + "pas pu être inclus.",
                 Map.of("type", "object",
                         "properties", Map.of(
+                                "folder", Map.of("type", "string",
+                                        "description", "Dossier relatif au projet (ex. security-assessment/reports) : "
+                                                + "toutes ses pages .html et leurs fichiers, en un appel, à la place "
+                                                + "de html/path/attachments."),
+                                "entry", Map.of("type", "string",
+                                        "description", "Avec folder : nom de la page d'entrée si ce n'est ni "
+                                                + "index.html ni dashboard.html."),
                                 "page_id", Map.of("type", "string",
                                         "description", "Identifiant de la page publiée (rendu par page_publish)."),
                                 "version", Map.of("type", "integer",
@@ -180,7 +190,9 @@ public class PageToolCatalog {
         Map<String, Object> string = Map.of("type", "string");
         return new AgentTool(PUBLISH,
                 "Publie une PAGE HTML que l'utilisateur voit dans l'application (privée, à lui seul). Donne "
-                        + "EXACTEMENT UN de html (le document complet) ou path (un fichier .html de la machine). "
+                        + "EXACTEMENT UN de html (le document complet), path (un fichier .html de la machine) ou "
+                        + "folder (un dossier de pages liées, publié comme un SITE : entrée index.html, sinon "
+                        + "dashboard.html, sinon entry ; 200 fichiers et 8 Mo au plus ; sous-dossiers ignorés). "
                         + "page_id republie une page existante en nouvelle version. attachments : fichiers de la "
                         + "machine servis avec la page, référencés par leur nom relatif — texte (css, js, mjs, json, "
                         + "svg, csv, txt, md) ET images (png, jpg, jpeg, gif, webp, ex. une capture : "
@@ -195,6 +207,13 @@ public class PageToolCatalog {
                                         "description", "Le document HTML complet et autonome."),
                                 "path", Map.of("type", "string",
                                         "description", "Chemin d'un fichier .html sur la machine, à la place de html."),
+                                "folder", Map.of("type", "string",
+                                        "description", "Dossier relatif au projet (ex. security-assessment/reports) : "
+                                                + "toutes ses pages .html et leurs fichiers, en un appel, à la place "
+                                                + "de html/path/attachments."),
+                                "entry", Map.of("type", "string",
+                                        "description", "Avec folder : nom de la page d'entrée si ce n'est ni "
+                                                + "index.html ni dashboard.html."),
                                 "page_id", Map.of("type", "string",
                                         "description", "Identifiant d'une page déjà publiée, pour en créer une nouvelle version."),
                                 "attachments", Map.of("type", "array",

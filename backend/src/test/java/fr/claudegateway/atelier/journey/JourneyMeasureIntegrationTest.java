@@ -61,6 +61,7 @@ class JourneyMeasureIntegrationTest {
     @Autowired private RunnerAuditRepository audits;
     @Autowired private JwtService jwtService;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private fr.claudegateway.atelier.AtelierMessageRepository messages;
 
     private final OffsetDateTime pivot = OffsetDateTime.of(2026, 10, 1, 0, 0, 0, 0, ZoneOffset.UTC);
     private User admin;
@@ -73,6 +74,8 @@ class JourneyMeasureIntegrationTest {
     void setUp() throws Exception {
         audits.deleteAll();
         events.deleteAll();
+        messages.deleteAll();
+        jdbc.update("delete from atelier_turn_measures");
         journeys.deleteAll();
         workspaceRepository.deleteAll();
         subscriptionRepository.deleteAll();
@@ -158,6 +161,62 @@ class JourneyMeasureIntegrationTest {
         assertThat(comparison.notes()).anyMatch(n -> n.contains("lecture humaine"));
     }
 
+    private void message(UUID userId, UUID workspaceId, String content, Integer chantier, OffsetDateTime at) {
+        fr.claudegateway.atelier.AtelierMessage saved = messages.save(fr.claudegateway.atelier.AtelierMessage.builder()
+                .userId(userId).workspaceId(workspaceId).role("USER").content(content).chantierNumber(chantier)
+                .build());
+        jdbc.update("update atelier_messages set created_at = ? where id = ?", Timestamp.from(at.toInstant()),
+                saved.getId());
+    }
+
+    private void turn(UUID userId, UUID workspaceId, String stopCause, OffsetDateTime at) {
+        jdbc.update("insert into atelier_turn_measures (id, user_id, workspace_id, occurred_at, duration_ms, "
+                + "iterations, stop_cause, max_context_tokens, total_context_tokens, first_pass_cache_write, "
+                + "later_cache_write, input_tokens, output_tokens, cache_read_tokens, model, cache_write_tokens, "
+                + "web_search_requests, runner_refusals, runner_busy_waits) "
+                + "values (?, ?, ?, ?, 1000, 1, ?, 0, 0, 0, 0, 0, 0, 0, 'm', 0, 0, 0, 0)",
+                UUID.randomUUID(), userId, workspaceId,
+                Timestamp.from(at.toInstant()), stopCause);
+    }
+
+    @Test
+    @DisplayName("F-295 / SF-295-05 : propositions par motif, messages rattachés, tours non aboutis, corrections — "
+            + "sous user_id")
+    void measuresChantiersOnDemand() {
+        OffsetDateTime after = pivot.plusDays(2);
+        OffsetDateTime before = pivot.minusDays(2);
+        event(admin.getId(), guidedTerminal, SubjectJourneyEvent.GUIDED_PROPOSED, "LIBRE", "motif LONG", after);
+        event(admin.getId(), guidedTerminal, SubjectJourneyEvent.GUIDED_PROPOSED, "GUIDE",
+                "chantier de plus · motif RISQUE", after);
+        event(admin.getId(), guidedTerminal, SubjectJourneyEvent.GUIDED_PROPOSED, "LIBRE", "incident", before);
+        event(admin.getId(), guidedTerminal, SubjectJourneyEvent.CHANTIER_AUTO_CLOSED, "LIBRE",
+                "chantier 3 · inactif depuis 20 j · phase EXECUTION", after);
+        event(member.getId(), memberTerminal, SubjectJourneyEvent.GUIDED_PROPOSED, "LIBRE", "motif LONG", after);
+        message(admin.getId(), guidedTerminal, "pose le plan", 3, after);
+        message(admin.getId(), guidedTerminal, "Non, ce n'est pas ça", null, after);
+        message(admin.getId(), guidedTerminal, "quelle heure est-il ?", null, after);
+        message(admin.getId(), guidedTerminal, "tu t'es trompé de fichier", 3, before);
+        message(member.getId(), memberTerminal, "non, c'est faux", null, after);
+        turn(admin.getId(), guidedTerminal, "réponse rendue", after);
+        turn(admin.getId(), guidedTerminal, "interruption", after);
+        turn(member.getId(), memberTerminal, "interruption", after);
+
+        JourneyMeasureService.Comparison comparison = service.compare(admin.getId(), pivot, 7, pivot.plusDays(7));
+
+        JourneyMeasureService.Chantiers a = comparison.after().chantiers();
+        assertThat(a.proposalsByMotif()).containsEntry("LONG", 1L).containsEntry("RISQUE", 1L).hasSize(2);
+        assertThat(comparison.before().chantiers().proposalsByMotif()).containsEntry("sans motif", 1L);
+        assertThat(a.userMessages()).isEqualTo(3);
+        assertThat(a.attachedMessages()).isEqualTo(1);
+        assertThat(a.corrections()).isEqualTo(1);
+        assertThat(a.turns()).isEqualTo(2);
+        assertThat(a.unfinishedTurns()).isEqualTo(1);
+        assertThat(comparison.before().chantiers().corrections()).isEqualTo(1);
+        assertThat(comparison.after().events()).containsEntry(SubjectJourneyEvent.CHANTIER_AUTO_CLOSED, 1L);
+        assertThat(comparison.notes()).anyMatch(n -> n.contains("Chantiers à la demande"))
+                .anyMatch(n -> n.contains("Justesse"));
+    }
+
     @Test
     @DisplayName("l'endpoint est réservé à l'administrateur ; une date illisible est refusée")
     void adminOnly() throws Exception {
@@ -168,6 +227,8 @@ class JourneyMeasureIntegrationTest {
                         .contextPath("/api").header("Authorization", "Bearer " + jwtService.generateToken(admin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.after.guidedSubjects").exists())
+                .andExpect(jsonPath("$.after.chantiers.attachedMessages").exists())
+                .andExpect(jsonPath("$.openChantiersNow").exists())
                 .andExpect(jsonPath("$.notes").isArray());
         mockMvc.perform(get("/api/admin/journeys/measure").param("pivot", "hier").contextPath("/api")
                         .header("Authorization", "Bearer " + jwtService.generateToken(admin)))

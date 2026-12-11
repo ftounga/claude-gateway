@@ -2488,7 +2488,7 @@ describe('AtelierComponent', () => {
 
   it('F-221 : l\'écran suit le fil du chantier au focus et s\'ouvre en split si un autre chantier est actif', () => {
     setup();
-    localStorage.removeItem('cg.atelier.panes.w1');
+    localStorage.removeItem('cg.atelier.panes.v2.w1');
     service.getResume.and.returnValue(
       of({ turns: 0, lastMessageAt: null, threadStartedAt: null, prompt: 'NONE' as const }),
     );
@@ -2509,7 +2509,7 @@ describe('AtelierComponent', () => {
     component.closeRightPane();
     component.onFocusChantierChange(7);
     expect(component.splitPane()).withContext('un volet refermé ne revient pas tout seul').toBeNull();
-    localStorage.removeItem('cg.atelier.panes.w1');
+    localStorage.removeItem('cg.atelier.panes.v2.w1');
   });
 
   describe('F-246 / SF-246-01 — chaque chantier garde son volet', () => {
@@ -2541,8 +2541,27 @@ describe('AtelierComponent', () => {
       { chantier: 11, live: true, autonomy: false, startedAt: 2 },
     ];
 
-    beforeEach(() => localStorage.removeItem('cg.atelier.panes.w1'));
-    afterEach(() => localStorage.removeItem('cg.atelier.panes.w1'));
+    beforeEach(() => localStorage.removeItem('cg.atelier.panes.v2.w1'));
+    afterEach(() => localStorage.removeItem('cg.atelier.panes.v2.w1'));
+
+    it('F-295 : arrivée sans tour dans le fil du focus — la gauche montre le fil du sujet', () => {
+      arrive([]);
+
+      expect(component.paneLayout()).toEqual({ left: null, right: null });
+      expect(component.chatLane()).toBeNull();
+      expect(focus).not.toHaveBeenCalled();
+    });
+
+    it('F-295 : un chantier ouvert pendant la session vient à gauche ; un focus déjà connu ne bouge rien', () => {
+      arrive([]);
+
+      component.onFocusChantierChange(9);
+      expect(component.paneLayout()).withContext('9 est déjà connu').toEqual({ left: null, right: null });
+
+      component.onFocusChantierChange(12);
+      expect(component.paneLayout()).toEqual({ left: 12, right: null });
+      expect(component.chatLane()).toBe(12);
+    });
 
     it('10 à gauche, 11 à droite ; le focus du serveur qui bouge ne déplace rien', () => {
       arrive(both);
@@ -2656,7 +2675,7 @@ describe('AtelierComponent', () => {
 
       expect(component.paneLayout()).toEqual({ left: null, right: null });
       expect(component.chatLane()).toBeNull();
-      expect(localStorage.getItem('cg.atelier.panes.w1')).toContain('"left":10');
+      expect(localStorage.getItem('cg.atelier.panes.v2.w1')).toContain('"left":10');
     });
 
     it('« Ouvrir le chantier » depuis la gauche : il arrive à droite et sa reprise part dans SON fil', fakeAsync(() => {

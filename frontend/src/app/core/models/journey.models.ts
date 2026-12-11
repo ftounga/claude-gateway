@@ -137,6 +137,8 @@ export interface ClosedChantier {
   diagnosisConfidence: string | null;
   planVersion: number | null;
   plan: JourneyPlanStep[];
+  /** Fermé par la gateway après 14 jours sans geste : il se rouvre d'un clic (F-295 / SF-295-02). */
+  autoClosed?: boolean;
 }
 
 /** Le diagnostic (SF-176-05). */
