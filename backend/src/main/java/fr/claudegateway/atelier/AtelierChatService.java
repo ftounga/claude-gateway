@@ -3819,6 +3819,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         fr.claudegateway.atelier.skills.SkillOutputContract[] outputContract = {null};
         String[] outputContractSkill = {null};
         String[] invokedSkillContent = {null};
+        // F-296 / SF-296-08 : le déclencheur qui a chargé le skill (null pour `/nom`), pour `sortie:` ET `sujets:`.
+        String[] invokedTrigger = {null};
         // F-296 / SF-296-05 : un tour de passage par sujet ne vérifie pas le contrat (c'est l'agrégation qui le porte)
         // et ne relance jamais de passages.
         boolean subjectPass = SubjectPasses.isPass(userText);
@@ -3832,6 +3834,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     : fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content(), trigger).orElse(null);
             outputContractSkill[0] = skill.entry().name();
             invokedSkillContent[0] = skill.content();
+            invokedTrigger[0] = trigger;
         });
         int outputContractChecks = 0;
         List<String> outputContractKos = List.of();
@@ -3849,7 +3852,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // message (jamais à la consigne système). Le plafond de la routine, s'il existe, est réparti.
         List<String> subjectPassLabels = new ArrayList<>();
         if (subjectPasses != null && invokedSkillContent[0] != null && !subjectPass) {
-            List<String> subjects = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0]);
+            List<String> subjects = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0],
+                    invokedTrigger[0]);
             if (!subjects.isEmpty()) {
                 String capKey = turnKey(userId, workspace);
                 AtelierSpendCap launchCap = spendCaps.get(capKey);
