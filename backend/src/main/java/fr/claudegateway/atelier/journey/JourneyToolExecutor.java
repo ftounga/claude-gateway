@@ -107,6 +107,7 @@ public class JourneyToolExecutor {
                 case JourneyToolCatalog.CLOSE_CHANTIER -> closeChantier(userId, workspace, input, context);
                 case JourneyToolCatalog.OUT_OF_PLAN -> outOfPlan(userId, workspace, input, context);
                 case JourneyToolCatalog.READ_PLAN -> readPlan(userId, workspace, input);
+                case JourneyToolCatalog.REOPEN_CHANTIER -> reopenChantier(userId, workspace, input, context);
                 default -> Outcome.error("Outil du parcours inconnu : " + tool);
             };
         } catch (InvalidJourneyException e) {
@@ -441,6 +442,31 @@ public class JourneyToolExecutor {
                 : "C'était le dernier chantier ouvert : le terminal revient en Libre.";
         return prefixed(chantier, Outcome.ok("Clos sur la demande de l'utilisateur, comme sur un clic [Clore] ; il "
                 + "reste consultable. " + after + " Dis-le-lui en une phrase."));
+    }
+
+    /**
+     * <b>Rouvrir un chantier fermé automatiquement</b> sur la demande écrite de l'utilisateur (F-295 / SF-295-02) — même
+     * garde que la clôture écrite : citation vérifiée dans ce tour, jamais en course autonome.
+     */
+    private Outcome reopenChantier(UUID userId, Workspace workspace, JsonNode input, TurnContext turn) {
+        Integer chantier = chantier(input); // explicite : jamais déduit du fil
+        if (chantier == null) {
+            return Outcome.error("chantier est requis : le numéro du chantier que l'utilisateur demande de rouvrir.");
+        }
+        String words = text(input, "user_words");
+        if (words.isEmpty()) {
+            return Outcome.error("user_words est requis : cite les mots de l'utilisateur qui demandent la réouverture. "
+                    + "Sans demande de sa part, ne rouvre pas.");
+        }
+        String refusal = writtenRefusal(words, turn, "Une course autonome (ou une routine) ne rouvre jamais un "
+                + "chantier : personne n'y écrit.", "laisse le chantier clos");
+        if (refusal != null) {
+            return Outcome.error(refusal);
+        }
+        SubjectJourney focus = service.reopenAutoClosed(userId, workspace.getId(), chantier, channel(words));
+        return prefixed(chantier, Outcome.ok("Rouvert sur la demande de l'utilisateur, dans sa phase d'avant ("
+                + (focus.getPhase() == null ? "?" : focus.getPhase().label()) + "), au focus ; plan et diagnostic "
+                + "intacts. Dis-le-lui en une phrase, puis reprends où le chantier en était."));
     }
 
     /**

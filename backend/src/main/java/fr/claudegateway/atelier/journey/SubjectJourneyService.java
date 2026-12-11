@@ -1456,6 +1456,87 @@ public class SubjectJourneyService {
     }
 
     /**
+     * <b>Ferme un chantier inactif</b> (F-295 / SF-295-02) — appelé par la tâche de fond, sous le {@code user_id} et le
+     * {@code workspace_id} de la ligne candidate. La fermeture est conditionnelle (encore ouvert, toujours sans geste
+     * depuis {@code threshold}) : un seul pod la gagne, et un geste survenu entre-temps l'annule. Rien n'est perdu : le
+     * plan (même un amendement non validé), le diagnostic et les preuves restent tels quels ; la phase quittée est
+     * notée pour la réouverture. Si c'était le focus : le chantier ouvert le plus récent le prend, sinon le sujet
+     * revient en Libre — sans toucher à la date de dernier geste des autres chantiers.
+     *
+     * @return vrai si ce passage a fermé le chantier
+     */
+    @Transactional
+    public boolean autoCloseIdle(SubjectJourneyChantier candidate, OffsetDateTime threshold, OffsetDateTime now) {
+        if (chantiers == null || candidate == null || candidate.getId() == null || candidate.getUserId() == null) {
+            return false;
+        }
+        if (chantiers.closeIfIdle(candidate.getId(), candidate.getUserId(), threshold, now) != 1) {
+            return false; // déjà fermé (autre pod), ou un geste est arrivé entre-temps
+        }
+        UUID userId = candidate.getUserId();
+        UUID workspaceId = candidate.getWorkspaceId();
+        int number = candidate.getNumber();
+        SubjectJourney journey = find(userId, workspaceId).orElse(null);
+        if (journey != null && journey.getChantierNumber() == number && journey.hasOpenFocus()) {
+            journey.setCloseProposedAt(null);
+            journey.setDiagnosisProposedAt(null);
+            java.util.List<SubjectJourneyChantier> stillOpen = openRows(journey);
+            if (!stillOpen.isEmpty()) {
+                loadFocus(journey, stillOpen.get(stillOpen.size() - 1));
+            } else {
+                moveTo(journey, JourneyPhase.CLOS, now);
+                journey.setMode(JourneyMode.LIBRE);
+                journey.setGuidedDeclinedAt(null);
+            }
+            // Pas de save() : son miroir daterait la ligne du nouveau focus, qui paraîtrait active.
+            journey.setUpdatedAt(now);
+            journey = repository.save(journey);
+        }
+        long idleDays = candidate.getUpdatedAt() == null ? 0
+                : java.time.Duration.between(candidate.getUpdatedAt(), now).toDays();
+        record(journey != null ? journey : blank(userId, workspaceId), SubjectJourneyEvent.CHANTIER_AUTO_CLOSED,
+                "chantier " + number + " · inactif depuis " + idleDays + " j · phase "
+                        + (candidate.getPhase() == null ? "?" : candidate.getPhase().name()));
+        return true;
+    }
+
+    /**
+     * <b>Rouvre un chantier fermé automatiquement</b> (F-295 / SF-295-02) — le clic [Rouvrir] ({@code channel} =
+     * {@link #CHANNEL_CLICK}) ou une demande écrite vérifiée ({@code écrit « citation »}). Le chantier revient dans sa
+     * phase d'avant, au focus, daté de maintenant (il ne se refermera pas au prochain passage) ; le sujet repasse en
+     * Guidé ; le focus quitté reste ouvert, intact. Rend le focus.
+     *
+     * @throws InvalidJourneyException chantier inconnu, ouvert, ou clos par l'utilisateur
+     */
+    @Transactional
+    public SubjectJourney reopenAutoClosed(UUID userId, UUID workspaceId, int number, String channel) {
+        workspaceService.requireOwned(userId, workspaceId); // 404 — TOUJOURS en premier
+        SubjectJourneyChantier row = chantiers == null ? null
+                : chantiers.findFirstByUserIdAndWorkspaceIdAndNumber(userId, workspaceId, number).orElse(null);
+        if (row == null || !row.isAutoClosed()) {
+            throw new InvalidJourneyException("Le chantier " + number + " n'a pas été fermé automatiquement : il ne "
+                    + "se rouvre pas ainsi.");
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        row.setStatus(SubjectJourneyChantier.OPEN);
+        row.setPhase(row.getAutoClosedFrom());
+        row.setAutoClosedFrom(null);
+        row.setClosedAt(null);
+        row.setUpdatedAt(now);
+        chantiers.save(row);
+        SubjectJourney journey = find(userId, workspaceId).orElseGet(() -> blank(userId, workspaceId));
+        if (journey.hasOpenFocus() && journey.getChantierNumber() != number) {
+            mirror(journey, now); // le focus quitté reste ouvert, à jour
+        }
+        loadFocus(journey, row);
+        journey.setMode(JourneyMode.GUIDE);
+        SubjectJourney saved = save(journey, now);
+        record(saved, SubjectJourneyEvent.CHANTIER_REOPENED, "chantier " + number + " · "
+                + (channel == null || channel.isBlank() ? CHANNEL_CLICK : channel));
+        return withOpenChantiers(saved);
+    }
+
+    /**
      * Le parcours, avec la liste de ses <b>autres</b> chantiers ouverts (F-206) — ce que la porte, la note
      * du tour, le Cap et l'écran lisent. Lecture déjà possédée.
      */
