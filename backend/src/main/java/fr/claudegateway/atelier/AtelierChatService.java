@@ -3655,6 +3655,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         // « non muté », si bien que le 1er glob du tour peut être servi par l'index.
         mutatedTurns.remove(turnKey(userId, workspace));
         turnRunnerCounters.remove(turnKey(userId, workspace)); // F-188 / SF-188-03
+        readDelegationTallies.remove(turnKey(userId, workspace)); // F-296 / SF-296-03
         long startedAt = System.currentTimeMillis();
         long deadline = startedAt + turnBudgetMs;
         // F-195 / SF-195-05 : le plafond d'étapes du tour, prolongé (comme `deadline`) par chaque
@@ -5148,6 +5149,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                         : runawayCause(stopCause(interrupted, spendCapReached, finalText), runawayRelaunches));
         // F-188 / SF-188-03 : la même fin de tour, en base — des nombres, jamais de contenu.
         int[] runnerCounts = turnRunnerCounters.remove(turnKey(userId, workspace));
+        // F-296 / SF-296-03 : les délégations de lecture du tour, pour la mesure et la note jointe à la réponse.
+        ReadDelegationFailures.Tally readDelegationTally = readDelegationTallies.remove(turnKey(userId, workspace));
         // La trajectoire rangée, calculée une fois ici : la mesure y lit ce que le rangement retire
         // (F-229 / SF-229-01), le message assistant la persiste plus bas. Même document qu'avant,
         // augmenté de faits sans contenu seulement quand il y a lieu.
@@ -5173,7 +5176,10 @@ public class AtelierChatService implements RelayInterruptTarget {
                             sentRibbonJson == null ? null : (long) sentRibbonJson.length()),
                     new fr.claudegateway.atelier.measure.TurnMeasure.Provider(firstCacheMissReason,
                             firstCacheMissedTokens, firstThinkingReplayed, firstThinkingDropped,
-                            thinkingDroppedTotal, previousResponseId)));
+                            thinkingDroppedTotal, previousResponseId),
+                    readDelegationTally == null ? null
+                            : new fr.claudegateway.atelier.measure.TurnMeasure.Delegations(readDelegationTally.calls(),
+                                    readDelegationTally.failures(), readDelegationTally.accessDenied())));
         }
         // F-125 / SF-125-01 : le marqueur de fin de tour parle au produit, pas au lecteur. Les
         // contrôles de fin de tour l'ont déjà lu sur `finalText` (plus haut, et en rejeu sur un
@@ -5228,6 +5234,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // (écran d'avant F-210, historique rejoué au modèle, terminal Teams).
         String reply = nonEmptyReply(stripTurnMetadata(fr.claudegateway.atelier.questions.QuestionAnswers
                 .readable(nextStepsExtraction.text(), questionsSnapshot)));
+        // F-296 / SF-296-03 : une lecture déléguée en échec est dite par la gateway, même si l'agent l'omet.
+        reply = reply + ReadDelegationFailures.turnNote(readDelegationTally);
         long activeSeconds = Math.max(0L, (System.currentTimeMillis() - startedAt) / 1000L);
         // Relevé du tour rangé dans la colonne d'affichage existante (F-39 / SF-39-15, D-L8-6) :
         // sans lui, le coût du tour et le motif de son arrêt disparaîtraient au rechargement — et
@@ -7781,6 +7789,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             subModel = named.model();
         }
         java.util.Set<String> permitted = allowed;
+        readDelegationTally(userId, workspace).called();
         try {
             AtelierTask.Result result = AtelierTask.run(agentProvider, subModel, apiKey, prompt.trim(),
                     scope, readTools, true, system,
@@ -7806,12 +7815,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         } catch (RuntimeException ex) {
             // F-224 / SF-224-06 : ce que la sous-boucle avait déjà consommé reste imputé au tour.
             SubLoopFailure lost = SubLoopFailure.of(ex);
+            ToolOutcome failed = readDelegationFailed(userId, workspace, "task", "La sous-tâche de lecture",
+                    subModel, ex);
             return lost == null
-                    ? new ExplorationOutcome(ToolOutcome.error(
-                            "La sous-tâche de lecture a échoué ; poursuis toi-même."), 0, 0, 0, 0)
-                    : new ExplorationOutcome(ToolOutcome.error(
-                            "La sous-tâche de lecture a échoué ; poursuis toi-même."), lost.inputTokens(),
-                            lost.outputTokens(), lost.cacheReadTokens(), lost.cacheWriteTokens(), subModel);
+                    ? new ExplorationOutcome(failed, 0, 0, 0, 0)
+                    : new ExplorationOutcome(failed, lost.inputTokens(), lost.outputTokens(), lost.cacheReadTokens(),
+                            lost.cacheWriteTokens(), subModel);
         }
     }
 
@@ -7926,6 +7935,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         // `AiAgentProvider` (Provider Independence).
         String subModel = named != null ? named.model()
                 : (exploreModel == null || exploreModel.isBlank()) ? model : exploreModel;
+        readDelegationTally(userId, workspace).called();
         try {
             AtelierExploration.Result result = AtelierExploration.run(agentProvider, subModel, apiKey,
                     question.trim(), scope, readTools, named == null ? null : named.system(),
@@ -7952,12 +7962,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                     result.cacheReadTokens(), result.cacheWriteTokens(), subModel);
         } catch (RuntimeException ex) {
             // F-224 / SF-224-06 : ce que la sous-boucle avait déjà consommé reste imputé au tour.
+            // F-296 / SF-296-03 : l'échec est nommé (accès refusé au modèle ou autre panne), compté et journalisé.
             SubLoopFailure lost = SubLoopFailure.of(ex);
+            ToolOutcome failed = readDelegationFailed(userId, workspace, "explore", "L'exploration", subModel, ex);
             return lost == null
-                    ? new ExplorationOutcome(
-                            ToolOutcome.error("L'exploration a échoué ; poursuis toi-même."), 0, 0, 0, 0)
-                    : new ExplorationOutcome(ToolOutcome.error("L'exploration a échoué ; poursuis toi-même."),
-                            lost.inputTokens(), lost.outputTokens(), lost.cacheReadTokens(),
+                    ? new ExplorationOutcome(failed, 0, 0, 0, 0)
+                    : new ExplorationOutcome(failed, lost.inputTokens(), lost.outputTokens(), lost.cacheReadTokens(),
                             lost.cacheWriteTokens(), subModel);
         }
     }
@@ -10028,6 +10038,28 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     private void countRunner(UUID userId, Workspace workspace, int index) {
         turnRunnerCounters.computeIfAbsent(turnKey(userId, workspace), key -> new int[2])[index]++;
+    }
+
+    /** Délégations de lecture du tour en cours (F-296 / SF-296-03) : appels, échecs, refus d'accès. */
+    private final java.util.Map<String, ReadDelegationFailures.Tally> readDelegationTallies =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private ReadDelegationFailures.Tally readDelegationTally(UUID userId, Workspace workspace) {
+        return readDelegationTallies.computeIfAbsent(turnKey(userId, workspace),
+                key -> new ReadDelegationFailures.Tally());
+    }
+
+    /**
+     * Une délégation de lecture a échoué (F-296 / SF-296-03) : comptée, journalisée avec son motif (marque
+     * {@code LECTURE_DELEGUEE_EN_ECHEC}, sans contenu), et le résultat d'outil qui le dit à l'agent.
+     */
+    private ToolOutcome readDelegationFailed(UUID userId, Workspace workspace, String tool, String what,
+            String subModel, Throwable failure) {
+        ReadDelegationFailures.Motive motive = ReadDelegationFailures.motiveOf(failure);
+        readDelegationTally(userId, workspace).failed(subModel, motive);
+        log.warn("LECTURE_DELEGUEE_EN_ECHEC outil={} modèle={} accèsRefusé={} motif={}", tool, subModel,
+                motive.accessDenied(), motive.label());
+        return ToolOutcome.error(ReadDelegationFailures.toolMessage(what, subModel, motive));
     }
 
     /** Réglage de l'attente d'un poste occupé — exposé pour les tests (F-188 / SF-188-02). */

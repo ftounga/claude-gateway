@@ -215,10 +215,56 @@ class AtelierChatServiceParallelExploreTest {
 
         AtelierChatResult result = serviceWith(2).chat(userId, workspaceId, "explore deux choses");
 
-        assertThat(result.reply()).isEqualTo("done");
+        // F-296 / SF-296-03 : la gateway joint la note de lecture déléguée en échec.
+        assertThat(result.reply()).startsWith("done").contains("1 délégation(s) de lecture sur 2 ont échoué");
         String finalConvo = provider.lastMainConvo;
         assertThat(finalConvo).contains("ANSWER-Q-ALPHA");
         assertThat(finalConvo).contains("L'exploration a échoué");
+    }
+
+    // ------------------------------------------------- F-296 / SF-296-03 : l'échec ne tombe plus en silence
+
+    @Test
+    void anAccessRefusalOfTheExplorationModelIsToldToTheAgentAndToTheUser() {
+        // Le cas du 10/12 : le fournisseur refuse le modèle d'exploration (403 permission_error).
+        provider.enqueueExplores("q-alpha", "q-beta");
+        provider.deniedQuestions.add("q-beta");
+
+        AtelierChatResult result = serviceWith(2).chat(userId, workspaceId, "explore deux choses");
+
+        // L'agent reçoit la cause et la consigne de le dire en tête de sa réponse.
+        String finalConvo = provider.lastMainConvo;
+        assertThat(finalConvo).contains("ANSWER-Q-ALPHA")
+                .contains("Lecture déléguée impossible")
+                .contains("statut 403, permission_error")
+                .contains("Lecture des sujets dégradée");
+        // L'utilisateur le lit dans la réponse, même si l'agent l'omet (« done »).
+        assertThat(result.reply()).startsWith("done")
+                .contains("**Lecture déléguée en échec** : 1 délégation(s) de lecture sur 2")
+                .contains("dont 1 refusée(s) par le fournisseur")
+                .contains("statut 403, permission_error");
+    }
+
+    @Test
+    void anotherFailureIsNamedWithoutClaimingAnAccessRefusal() {
+        provider.enqueueExplores("q-alpha", "q-beta");
+        provider.failQuestions.add("q-beta");
+
+        AtelierChatResult result = serviceWith(2).chat(userId, workspaceId, "explore deux choses");
+
+        assertThat(provider.lastMainConvo).contains("L'exploration a échoué (cause inconnue)")
+                .doesNotContain("Lecture déléguée impossible");
+        assertThat(result.reply()).contains("1 délégation(s) de lecture sur 2 ont échoué")
+                .doesNotContain("refusée(s) par le fournisseur");
+    }
+
+    @Test
+    void aTurnWithoutFailureGetsNoNote() {
+        provider.enqueueExplores("q-alpha", "q-beta");
+
+        AtelierChatResult result = serviceWith(2).chat(userId, workspaceId, "explore deux choses");
+
+        assertThat(result.reply()).isEqualTo("done");
     }
 
     // ------------------------------------------------- lecture seule inviolée sous concurrence
@@ -261,6 +307,7 @@ class AtelierChatServiceParallelExploreTest {
         volatile long holdMs = 0L;
         final java.util.Map<String, Long> delayAfterGateMs = new ConcurrentHashMap<>();
         final java.util.Set<String> failQuestions = ConcurrentHashMap.newKeySet();
+        final java.util.Set<String> deniedQuestions = ConcurrentHashMap.newKeySet();
 
         // Dernière conversation vue par la boucle principale (porte les tool_result du tour final).
         volatile String lastMainConvo;
@@ -319,6 +366,16 @@ class AtelierChatServiceParallelExploreTest {
                 sleepQuietly(delayAfterGateMs.getOrDefault(question, 0L));
                 if (failQuestions.contains(question)) {
                     throw new IllegalStateException("panne simulée de la sous-boucle " + question);
+                }
+                if (deniedQuestions.contains(question)) {
+                    // Ce que rend le fournisseur (et le second canal traduit) quand le modèle n'est pas ouvert.
+                    throw new fr.claudegateway.ai.AIProviderException("Échec de l'appel au fournisseur IA.",
+                            org.springframework.web.client.HttpClientErrorException.create(
+                                    org.springframework.http.HttpStatus.FORBIDDEN, "Forbidden", null,
+                                    ("{\"type\":\"error\",\"error\":{\"type\":\"permission_error\","
+                                            + "\"message\":\"not authorized\"}}")
+                                            .getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                                    java.nio.charset.StandardCharsets.UTF_8));
                 }
                 return new AgentTurn("ANSWER-" + question.toUpperCase(java.util.Locale.ROOT),
                         List.of(), true, 100, 10);

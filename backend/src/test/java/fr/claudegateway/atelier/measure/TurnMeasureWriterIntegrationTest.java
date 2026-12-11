@@ -80,6 +80,31 @@ class TurnMeasureWriterIntegrationTest {
         broken.write(measure(UUID.randomUUID(), Instant.now()));
     }
 
+    // ------------------------------------------------------------------ F-296 / SF-296-03
+
+    @Test
+    void theReadDelegationsOfTheTurnAreCounted() {
+        UUID userId = UUID.randomUUID();
+        TurnMeasure base = measure(userId, Instant.now());
+        writer.write(new TurnMeasure(base.userId(), base.workspaceId(), base.hostId(), base.model(),
+                base.occurredAt(), base.durationMs(), base.iterations(), base.stopCause(), base.maxContextTokens(),
+                base.totalContextTokens(), base.firstPassCacheWrite(), base.laterCacheWrite(), base.inputTokens(),
+                base.outputTokens(), base.cacheReadTokens(), base.cacheWriteTokens(), base.webSearchRequests(),
+                base.runnerRefusals(), base.runnerBusyWaits(), null, null, null,
+                new TurnMeasure.Delegations(9, 8, 8)));
+        UUID without = UUID.randomUUID();
+        writer.write(measure(without, Instant.now()));
+
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT * FROM atelier_turn_measures WHERE user_id = ?", userId);
+        assertThat(row.get("read_delegations")).isEqualTo(9);
+        assertThat(row.get("read_delegation_failures")).isEqualTo(8);
+        assertThat(row.get("read_delegation_denials")).isEqualTo(8);
+        Map<String, Object> none = jdbcTemplate.queryForMap(
+                "SELECT * FROM atelier_turn_measures WHERE user_id = ?", without);
+        assertThat(none.get("read_delegation_failures")).isNull();
+    }
+
     // ------------------------------------------------------------------ F-229 / SF-229-01
 
     @Test

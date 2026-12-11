@@ -19,13 +19,34 @@ import java.util.UUID;
  * @param ribbon               la divergence du ruban (F-229 / SF-229-01) ; {@code null} = non mesurée
  * @param provider             ce que le fournisseur a dit des appels du tour (F-276 / SF-276-01) ;
  *                             {@code null} = rien de connu
+ * @param delegations          les délégations de lecture du tour (F-296 / SF-296-03) ; {@code null} = aucune
  */
 public record TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String model,
         Instant occurredAt, long durationMs, int iterations, String stopCause,
         long maxContextTokens, long totalContextTokens, long firstPassCacheWrite,
         long laterCacheWrite, long inputTokens, long outputTokens, long cacheReadTokens,
         long cacheWriteTokens, int webSearchRequests, int runnerRefusals, int runnerBusyWaits,
-        Integer chantierNumber, Ribbon ribbon, Provider provider) {
+        Integer chantierNumber, Ribbon ribbon, Provider provider, Delegations delegations) {
+
+    /** Forme d'avant F-296 / SF-296-03 : aucune délégation de lecture connue. */
+    public TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String model,
+            Instant occurredAt, long durationMs, int iterations, String stopCause,
+            long maxContextTokens, long totalContextTokens, long firstPassCacheWrite,
+            long laterCacheWrite, long inputTokens, long outputTokens, long cacheReadTokens,
+            long cacheWriteTokens, int webSearchRequests, int runnerRefusals, int runnerBusyWaits,
+            Integer chantierNumber, Ribbon ribbon, Provider provider) {
+        this(userId, workspaceId, hostId, model, occurredAt, durationMs, iterations, stopCause, maxContextTokens,
+                totalContextTokens, firstPassCacheWrite, laterCacheWrite, inputTokens, outputTokens, cacheReadTokens,
+                cacheWriteTokens, webSearchRequests, runnerRefusals, runnerBusyWaits, chantierNumber, ribbon, provider,
+                null);
+    }
+
+    /**
+     * <b>Les lectures déléguées du tour</b> (F-296 / SF-296-03) : {@code explore} et sous-tâches de lecture
+     * lancées, en échec, et refusées par le fournisseur (accès au modèle).
+     */
+    public record Delegations(int calls, int failures, int accessDenied) {
+    }
 
     /** Forme d'avant F-276 / SF-276-01 : rien de connu du fournisseur. */
     public TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String model,
@@ -36,7 +57,8 @@ public record TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String mod
             Integer chantierNumber, Ribbon ribbon) {
         this(userId, workspaceId, hostId, model, occurredAt, durationMs, iterations, stopCause, maxContextTokens,
                 totalContextTokens, firstPassCacheWrite, laterCacheWrite, inputTokens, outputTokens, cacheReadTokens,
-                cacheWriteTokens, webSearchRequests, runnerRefusals, runnerBusyWaits, chantierNumber, ribbon, null);
+                cacheWriteTokens, webSearchRequests, runnerRefusals, runnerBusyWaits, chantierNumber, ribbon,
+                (Provider) null);
     }
 
     /**

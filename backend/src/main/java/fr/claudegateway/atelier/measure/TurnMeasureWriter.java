@@ -39,6 +39,7 @@ public class TurnMeasureWriter {
             TurnMeasure.Ribbon ribbon = measure.ribbon();
             RibbonDivergence divergence = ribbon == null ? null : ribbon.divergence();
             TurnMeasure.Provider provider = measure.provider();
+            TurnMeasure.Delegations delegations = measure.delegations();
             jdbcTemplate.update("INSERT INTO atelier_turn_measures (id, user_id, workspace_id, "
                             + "host_id, model, occurred_at, duration_ms, iterations, stop_cause, "
                             + "max_context_tokens, total_context_tokens, first_pass_cache_write, "
@@ -48,9 +49,10 @@ public class TurnMeasureWriter {
                             + "prefix_divergence_index, prefix_lost_chars, prefix_divergence_cause, "
                             + "replay_cut_chars, first_cache_miss_reason, first_cache_missed_tokens, "
                             + "thinking_replayed, thinking_dropped, thinking_dropped_total, last_response_id, "
-                            + "ribbon_replayed_turns, ribbon_chars, provider) "
+                            + "ribbon_replayed_turns, ribbon_chars, provider, read_delegations, "
+                            + "read_delegation_failures, read_delegation_denials) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                            + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     UUID.randomUUID(), measure.userId(), measure.workspaceId(), measure.hostId(),
                     bounded(measure.model(), MAX_MODEL_CHARS),
                     Timestamp.from(measure.occurredAt()), measure.durationMs(), measure.iterations(),
@@ -74,7 +76,11 @@ public class TurnMeasureWriter {
                     ribbon == null ? null : ribbon.ribbonReplayedTurns(),
                     ribbon == null ? null : nonNegative(ribbon.ribbonChars()),
                     // F-277 / SF-277-02 : le canal du dernier appel IA de ce fil (cadrage D9).
-                    fr.claudegateway.ai.failover.ServedChannel.last().name());
+                    fr.claudegateway.ai.failover.ServedChannel.last().name(),
+                    // F-296 / SF-296-03 : les lectures déléguées du tour (NULL = aucune).
+                    delegations == null ? null : delegations.calls(),
+                    delegations == null ? null : delegations.failures(),
+                    delegations == null ? null : delegations.accessDenied());
         } catch (RuntimeException e) {
             log.warn("Mesure du tour non enregistrée (workspace={}) : {}", measure.workspaceId(),
                     e.getMessage());
