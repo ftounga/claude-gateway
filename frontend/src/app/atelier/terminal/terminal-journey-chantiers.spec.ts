@@ -54,6 +54,28 @@ describe('F-176 / SF-176-11 — plusieurs chantiers par sujet', () => {
     expect(closed.length).toBe(1);
   });
 
+  it('F-295 / SF-295-04 : [Rouvrir] seulement pour un chantier fermé faute d’activité ; le service poste la réouverture', () => {
+    const fixture = TestBed.createComponent(TerminalJourneyChantiersComponent);
+    fixture.componentRef.setInput('chantiers', [{ ...CLOSED, number: 3, autoClosed: true }, CLOSED]);
+    fixture.detectChanges();
+    const el: HTMLElement = fixture.nativeElement;
+    const buttons = el.querySelectorAll('.chantiers__reopen');
+    expect(buttons.length).withContext('le chantier clos à la main n’a pas le bouton').toBe(1);
+    expect(el.textContent).toContain('Fermé faute d\'activité');
+    const reopened: number[] = [];
+    fixture.componentInstance.reopen.subscribe((n) => reopened.push(n));
+    (buttons[0] as HTMLButtonElement).click();
+    expect(reopened).toEqual([3]);
+
+    const service = TestBed.inject(JourneyService);
+    const http = TestBed.inject(HttpTestingController);
+    service.reopenChantier('w1', 3).subscribe();
+    const post = http.expectOne('/api/workspaces/w1/journey/chantiers/3/reopen');
+    expect(post.request.method).toBe('POST');
+    post.flush({});
+    http.verify();
+  });
+
   it('la liste vide le dit', () => {
     const fixture = TestBed.createComponent(TerminalJourneyChantiersComponent);
     fixture.detectChanges();

@@ -1491,6 +1491,9 @@ public class AtelierChatService implements RelayInterruptTarget {
             fr.claudegateway.office.OfficeToolCatalog.none();
     /** Exécution des outils Office ; {@code null} pour les formes historiques. */
     private fr.claudegateway.office.OfficeToolExecutor officeToolExecutor;
+    /** F-297 / SF-297-01 : lire et modifier un classeur existant ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.office.SpreadsheetEditToolCatalog spreadsheetEditToolCatalog;
+    private fr.claudegateway.office.SpreadsheetEditToolExecutor spreadsheetEditToolExecutor;
 
     /**
      * Tours pour lesquels une interruption a été demandée (F-38 / SF-38-07, même geste que F-32).
@@ -2925,6 +2928,14 @@ public class AtelierChatService implements RelayInterruptTarget {
             this.officeToolCatalog = officeToolCatalog;
         }
         this.officeToolExecutor = officeToolExecutor;
+    }
+
+    /** Branche la lecture et la modification d'un classeur existant (F-297 / SF-297-01). */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSpreadsheetEditTool(fr.claudegateway.office.SpreadsheetEditToolCatalog catalog,
+            fr.claudegateway.office.SpreadsheetEditToolExecutor executor) {
+        this.spreadsheetEditToolCatalog = catalog;
+        this.spreadsheetEditToolExecutor = executor;
     }
 
     /** Branche l'écriture des cartes du poste pour le reclassement (F-141 / SF-141-04). */
@@ -4826,6 +4837,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                 } else if (fr.claudegateway.office.OfficeToolCatalog.isOfficeTool(call.name())) {
                     // F-129 / SF-129-07 : la gateway construit le .docx / .xlsx et le dépose dans le projet.
                     outcome = applyOfficeBuild(userId, workspace, callId, call);
+                } else if (fr.claudegateway.office.SpreadsheetEditToolCatalog.isSpreadsheetEditTool(call.name())) {
+                    // F-297 / SF-297-01 : la gateway lit / modifie un classeur existant, chirurgicalement.
+                    outcome = applySpreadsheetEdit(userId, workspace, callId, call);
                 } else if (fr.claudegateway.diagrams.DiagramToolCatalog.isDiagramTool(call.name())) {
                     // F-142 / SF-142-06 : la gateway rend le diagramme et le dépose dans le projet.
                     outcome = applyDiagramRender(userId, workspace, callId, call);
@@ -7260,6 +7274,17 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         fr.claudegateway.office.OfficeToolExecutor.Outcome outcome =
                 officeToolExecutor.execute(userId, workspace, callId, call.name(), call.input());
+        return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
+    }
+
+    /** Exécute {@code read_spreadsheet} / {@code edit_spreadsheet} (F-297 / SF-297-01). Aucun appel fournisseur. */
+    private ToolOutcome applySpreadsheetEdit(UUID userId, Workspace workspace, String callId, AgentToolCall call) {
+        if (spreadsheetEditToolExecutor == null || spreadsheetEditToolCatalog == null
+                || !spreadsheetEditToolCatalog.isOpenFor(userId, workspace)) {
+            return ToolOutcome.error("La lecture et la modification de classeurs ne sont pas ouvertes ici.");
+        }
+        fr.claudegateway.office.SpreadsheetEditToolExecutor.Outcome outcome =
+                spreadsheetEditToolExecutor.execute(userId, workspace, callId, call.name(), call.input());
         return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
     }
 
@@ -11798,6 +11823,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         tools.addAll(deckToolCatalog.toolsFor(userId, workspace));
         // F-129 / SF-129-07 : le .docx et le .xlsx, même moteur, même raison.
         tools.addAll(officeToolCatalog.toolsFor(userId, workspace));
+        // F-297 / SF-297-01 : lire et modifier un classeur EXISTANT, sans rien installer sur le poste.
+        if (spreadsheetEditToolExecutor != null && spreadsheetEditToolCatalog != null) {
+            tools.addAll(spreadsheetEditToolCatalog.toolsFor(userId, workspace));
+        }
         // F-154 / SF-154-02 : inscrire une action que l'utilisateur SEUL peut faire, pour qu'elle
         // survive au tour. Sous la même garde d'espace que les autres outils de la gateway.
         // F-176 : les outils du parcours du sujet, sous la même garde d'espace.
@@ -12248,6 +12277,11 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-129 / SF-129-07 : le guide des documents Office, sous la même garde que les outils.
         if (officeToolCatalog.isOpenFor(userId, workspace)) {
             system.append(fr.claudegateway.office.OfficeToolCatalog.GUIDE).append("\n\n");
+        }
+        // F-297 / SF-297-01 : le guide des classeurs existants, sous la même garde que les outils. Texte fixe.
+        if (spreadsheetEditToolExecutor != null && spreadsheetEditToolCatalog != null
+                && spreadsheetEditToolCatalog.isOpenFor(userId, workspace)) {
+            system.append(fr.claudegateway.office.SpreadsheetEditToolCatalog.GUIDE).append("\n\n");
         }
         // F-154 / SF-154-02 : le guide des actions à faire — il dit surtout QUAND ne PAS en inscrire,
         // sans quoi la liste de l'utilisateur se remplirait des étapes de l'agent.

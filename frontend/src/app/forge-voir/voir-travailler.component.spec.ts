@@ -3,6 +3,7 @@ import { Component } from '@angular/core';
 import { ActivatedRoute, ParamMap, Router, convertToParamMap, provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
 
+import { BackgroundProcessesComponent } from '../shared/background-processes/background-processes.component';
 import { MosaiqueComponent } from '../mosaique/mosaique.component';
 import { SupervisionComponent } from '../supervision/supervision.component';
 import { FORGE_DENSITY_STORAGE_KEY } from './forge-density';
@@ -14,6 +15,9 @@ class SupervisionStubComponent {}
 
 @Component({ selector: 'app-mosaique', template: '<p class="stub-flux">flux</p>' })
 class MosaiqueStubComponent {}
+
+@Component({ selector: 'app-background-processes', template: '<p class="stub-processes">travaux</p>' })
+class ProcessesStubComponent {}
 
 describe('VoirTravaillerComponent', () => {
   let fixture: ComponentFixture<VoirTravaillerComponent>;
@@ -29,8 +33,8 @@ describe('VoirTravaillerComponent', () => {
       ],
     });
     TestBed.overrideComponent(VoirTravaillerComponent, {
-      remove: { imports: [SupervisionComponent, MosaiqueComponent] },
-      add: { imports: [SupervisionStubComponent, MosaiqueStubComponent] },
+      remove: { imports: [SupervisionComponent, MosaiqueComponent, BackgroundProcessesComponent] },
+      add: { imports: [SupervisionStubComponent, MosaiqueStubComponent, ProcessesStubComponent] },
     });
     fixture = TestBed.createComponent(VoirTravaillerComponent);
     fixture.detectChanges();
@@ -38,6 +42,14 @@ describe('VoirTravaillerComponent', () => {
   }
 
   afterEach(() => localStorage.removeItem(FORGE_DENSITY_STORAGE_KEY));
+
+  it('montre les travaux de fond de tous les postes entre la barre et l\'écran (F-293)', () => {
+    const root = build(null);
+
+    const processes = root.querySelector('.voir__processes');
+    expect(processes?.querySelector('.stub-processes')).not.toBeNull();
+    expect(processes?.previousElementSibling?.classList.contains('voir__bar')).toBeTrue();
+  });
 
   it('ouvre les aperçus par défaut, sans rien de retenu', () => {
     const root = build(null);

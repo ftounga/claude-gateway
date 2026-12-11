@@ -88,7 +88,8 @@ export function prune(layout: PaneLayout, open: readonly number[], focus: number
 
 /**
  * **L'arrivée sur le sujet** : la disposition gardée sur l'appareil, si ses chantiers sont encore ouverts ; sinon le
- * chantier au focus à gauche et, si un autre chantier tourne, le plus ancien à droite (l'arrivée en split de F-221).
+ * chantier au focus à gauche SEULEMENT si un tour tourne dans son fil (F-295 : sinon le fil du sujet) et, si un autre
+ * chantier tourne, le plus ancien à droite (l'arrivée en split de F-221).
  *
  * @param open les chantiers ouverts, ou `null` s'ils ne sont pas encore connus (la disposition gardée est crue)
  */
@@ -101,14 +102,21 @@ export function arrivalLayout(saved: PaneLayout | null, focus: number | null, la
   if (focus === null) {
     return NO_PANES;
   }
+  // F-295 / SF-295-04 : le focus du serveur ne capte plus les messages d'office — il ne vient à gauche que si un tour
+  // tourne dans son fil ; sinon la gauche montre le fil du sujet.
+  const active = (n: number) => lanes.some((lane) => lane.chantier === n && (lane.live || lane.autonomy));
   const other = lanes
     .filter((lane) => lane.chantier !== null && lane.chantier !== focus && (lane.live || lane.autonomy)
       && isOpen(lane.chantier))
     .sort((a, b) => a.startedAt - b.startedAt)[0];
-  return { left: focus, right: other?.chantier ?? null };
+  return { left: active(focus) && isOpen(focus) ? focus : null, right: other?.chantier ?? null };
 }
 
-const STORAGE_PREFIX = 'cg.atelier.panes.';
+/**
+ * F-295 / SF-295-04 : clé versionnée — les dispositions gardées avant F-295, posées en partie par l'arrivée automatique
+ * du focus (rattachement passif), sont oubliées une fois.
+ */
+const STORAGE_PREFIX = 'cg.atelier.panes.v2.';
 
 /** La disposition gardée pour ce sujet sur cet appareil, ou `null` (absente, illisible, stockage bloqué). */
 export function readLayout(workspaceId: string): PaneLayout | null {
