@@ -3818,21 +3818,51 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-296 / SF-296-06 : le contrat de sortie déclaré par le skill chargé, vérifié en fin de tour.
         fr.claudegateway.atelier.skills.SkillOutputContract[] outputContract = {null};
         String[] outputContractSkill = {null};
+        String[] invokedSkillContent = {null};
+        // F-296 / SF-296-05 : un tour de passage par sujet ne vérifie pas le contrat (c'est l'agrégation qui le porte)
+        // et ne relance jamais de passages.
+        boolean subjectPass = SubjectPasses.isPass(userText);
         consigne = withInvokedSkill(userId, workspace, userText, consigne, (label, skill) -> {
             invokedSkillLabel[0] = label;
-            outputContract[0] = fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content())
-                    .orElse(null);
+            outputContract[0] = subjectPass ? null
+                    : fr.claudegateway.atelier.skills.SkillOutputContract.parse(skill.content()).orElse(null);
             outputContractSkill[0] = skill.entry().name();
+            invokedSkillContent[0] = skill.content();
         });
         int outputContractChecks = 0;
         List<String> outputContractKos = List.of();
         // F-296 / SF-296-04 : un tour lancé par le déclencheur d'un skill (action rapide, routine) part d'un CONTEXTE
         // NEUF — ni l'historique du fil ni son résumé ne sont rejoués ; la consigne système (sources du sujet) et le
         // skill chargé restent. `/nom texte` garde l'historique : c'est une demande au fil de la conversation.
-        boolean freshContext = routineFreshContext && invokedSkillLabel[0] != null
-                && fr.claudegateway.atelier.skills.SkillCatalogService.invocationOf(userText).isEmpty();
-        if (freshContext) {
+        boolean freshContext = routineFreshContext && ((invokedSkillLabel[0] != null
+                && fr.claudegateway.atelier.skills.SkillCatalogService.invocationOf(userText).isEmpty())
+                || subjectPass);
+        if (freshContext && invokedSkillLabel[0] != null) {
             invokedSkillLabel[0] = invokedSkillLabel[0] + " · contexte neuf (historique du fil non rejoué)";
+        }
+        // F-296 / SF-296-05 — UN SUJET, UN PASSAGE : le skill chargé déclare `sujets:` ; la gateway le lance dans le
+        // terminal de chaque sujet, l'un après l'autre, puis CE tour agrège leurs résultats, joints TELS QUELS à son
+        // message (jamais à la consigne système). Le plafond de la routine, s'il existe, est réparti.
+        List<String> subjectPassLabels = new ArrayList<>();
+        if (subjectPasses != null && invokedSkillContent[0] != null && !subjectPass) {
+            List<String> subjects = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0]);
+            if (!subjects.isEmpty()) {
+                String capKey = turnKey(userId, workspace);
+                AtelierSpendCap launchCap = spendCaps.get(capKey);
+                List<SubjectPasses.Pass> passes = subjectPasses.run(userId, workspace, outputContractSkill[0],
+                        invokedSkillContent[0], subjects, launchCap == null ? null : launchCap.capUsd(), label -> {
+                            subjectPassLabels.add(label);
+                            listener.onAction(new AtelierProgressListener.AtelierStepEvent("skill", label));
+                        });
+                if (launchCap != null) {
+                    java.math.BigDecimal spentOnPasses = passes.stream().map(SubjectPasses.Pass::costUsd)
+                            .filter(java.util.Objects::nonNull).reduce(java.math.BigDecimal.ZERO,
+                                    java.math.BigDecimal::add);
+                    spendCaps.put(capKey, new AtelierSpendCap(launchCap.capUsd().subtract(spentOnPasses),
+                            launchCap.usdToEur()));
+                }
+                consigne = consigne + "\n\n" + SubjectPasses.aggregationNote(outputContractSkill[0], passes);
+            }
         }
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
@@ -4058,6 +4088,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (invokedSkillLabel[0] != null) {
             listener.onAction(new AtelierProgressListener.AtelierStepEvent("skill", invokedSkillLabel[0]));
             transcript.add(new AtelierTurnReport.Block("skill", invokedSkillLabel[0], "skill-" + UUID.randomUUID(),
+                    null, "", false, false, false, null));
+        }
+        for (String passLabel : subjectPassLabels) {
+            transcript.add(new AtelierTurnReport.Block("skill", passLabel, "skill-" + UUID.randomUUID(),
                     null, "", false, false, false, null));
         }
         /**
@@ -10186,6 +10220,14 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
     public void setRoutineFreshContext(boolean routineFreshContext) {
         this.routineFreshContext = routineFreshContext;
+    }
+
+    /** Le lanceur des passages par sujet (F-296 / SF-296-05) ; {@code null} = un seul tour, comme avant. */
+    private SubjectPasses subjectPasses;
+
+    /** Appelé par le lanceur lui-même à son démarrage (port : pas de dépendance circulaire). */
+    public void setSubjectPasses(SubjectPasses subjectPasses) {
+        this.subjectPasses = subjectPasses;
     }
 
     /** La porte du contrat de sortie (F-296 / SF-296-06) ; {@code null} = aucun contrôle. */

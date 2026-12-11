@@ -172,6 +172,50 @@ class AtelierChatServiceSkillInvocationTest {
         assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ANCIENNE_REPONSE");
     }
 
+    // ------------------------------------------------------------------ F-296 / SF-296-05
+
+    @Test
+    void aSkillDeclaringSubjectsRunsOnePassPerSubjectThenAggregatesTheResultsAsIs() {
+        history();
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo"))).thenReturn(Optional.of(
+                new SkillCatalogService.LoadedSkill(entry, "---\nsujets: [appsec, mercury]\n---\nÉTAPES_DU_SUIVI")));
+        List<List<String>> asked = new java.util.ArrayList<>();
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> {
+            asked.add(subjects);
+            progress.accept("passage « appsec » : fait");
+            return List.of(new SubjectPasses.Pass("appsec", true, null, "fait: SECU-1597", java.math.BigDecimal.ONE),
+                    SubjectPasses.Pass.incomplete("mercury", "sujet occupé, un tour y tourne déjà"));
+        });
+        agentProvider.enqueueFinal("agrégé");
+
+        service.chat(userId, workspaceId, "suivi du jour");
+
+        assertThat(asked).containsExactly(List.of("appsec", "mercury"));
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ÉTAPES_DU_SUIVI")
+                .contains("### Sujet « appsec » — fait\nfait: SECU-1597")
+                .contains("INCOMPLET (sujet occupé, un tour y tourne déjà)")
+                .doesNotContain("ANCIENNE_REPONSE");
+        assertThat(agentProvider.lastRequest.system()).doesNotContain("SECU-1597");
+    }
+
+    @Test
+    void aPassTurnStartsFreshAndNeverLaunchesPasses() {
+        history();
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo"))).thenReturn(Optional.of(
+                new SkillCatalogService.LoadedSkill(entry, "---\nsujets: [appsec]\n---\nÉTAPES_DU_SUIVI")));
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> {
+            throw new AssertionError("un passage ne relance jamais de passages");
+        });
+        agentProvider.enqueueFinal("ok");
+
+        service.chat(userId, workspaceId, SubjectPasses.demand("suivi-hebdo", "appsec", null));
+
+        assertThat(String.valueOf(agentProvider.lastRequest.messages())).contains("ÉTAPES_DU_SUIVI")
+                .doesNotContain("ANCIENNE_REPONSE");
+    }
+
     @Test
     void aMessageThatIsNotATriggerLoadsNothing() {
         when(skills.skillForTrigger(any(), any(), any())).thenReturn(Optional.empty());
