@@ -1158,6 +1158,11 @@ public class AtelierChatService implements RelayInterruptTarget {
     /** Fermeture du skill invoqué. */
     static final String INVOKED_SKILL_FOOTER = "--- Fin du skill invoqué ---\n"
             + "Applique ce skill à la demande ci-dessous (le texte après /nom).\n\n";
+    /** En-tête d'un skill chargé par son déclencheur (F-296 / SF-296-02) — suivi de « phrase » : /nom. */
+    static final String TRIGGERED_SKILL_HEADER = "--- Skill chargé par son déclencheur ";
+    /** Fermeture d'un skill chargé par son déclencheur (F-296 / SF-296-02). */
+    static final String TRIGGERED_SKILL_FOOTER = "--- Fin du skill ---\n"
+            + "La demande ci-dessous est un déclencheur déclaré de ce skill : applique-le en entier.\n\n";
 
     /**
      * Doctrine de la gouvernance pilotée du terminal (F-177 / SF-177-02, décision D4). Littéral STABLE,
@@ -2099,6 +2104,19 @@ public class AtelierChatService implements RelayInterruptTarget {
      * Best-effort : un skill introuvable laisse le message partir tel quel.
      */
     String withInvokedSkill(UUID userId, Workspace workspace, String userText, String consigne) {
+        return withInvokedSkill(userId, workspace, userText, consigne, label -> { });
+    }
+
+    /**
+     * Comme {@link #withInvokedSkill(UUID, Workspace, String, String)}, et (F-296 / SF-296-02) :
+     * <ul>
+     *   <li>un message <b>égal</b> à un déclencheur déclaré par un skill du catalogue (action rapide, routine, ou
+     *   phrase tapée) charge ce skill de la même façon, sans dépendre du modèle ;</li>
+     *   <li>{@code loaded} reçoit la ligne de trace du chargement (nom, taille, empreinte, troncature).</li>
+     * </ul>
+     */
+    String withInvokedSkill(UUID userId, Workspace workspace, String userText, String consigne,
+            java.util.function.Consumer<String> loaded) {
         if (skillCatalog == null || workspace.isTeamsTerminal()
                 // F-182 / SF-182-02 : `/agent` est réservé — jamais chargé comme un skill.
                 || fr.claudegateway.atelier.agents.NamedAgentPrompts.invocationOf(userText).isPresent()) {
@@ -2107,18 +2125,70 @@ public class AtelierChatService implements RelayInterruptTarget {
         try {
             java.util.Optional<fr.claudegateway.atelier.skills.SkillCatalogService.Invocation> invocation =
                     fr.claudegateway.atelier.skills.SkillCatalogService.invocationOf(userText);
-            if (invocation.isEmpty()) {
+            String trigger = null;
+            String name;
+            if (invocation.isPresent()) {
+                name = invocation.get().name();
+            } else {
+                java.util.Optional<String> triggered = skillCatalog.skillForTrigger(userId, workspace, userText);
+                if (triggered.isEmpty()) {
+                    return consigne;
+                }
+                name = triggered.get();
+                trigger = userText.strip();
+            }
+            java.util.Optional<fr.claudegateway.atelier.skills.SkillCatalogService.LoadedSkill> skill =
+                    skillCatalog.load(userId, workspace, name);
+            if (skill.isEmpty()) {
                 return consigne;
             }
-            return skillCatalog.load(userId, workspace, invocation.get().name())
-                    .map(loaded -> INVOKED_SKILL_HEADER + loaded.entry().name() + " ("
-                            + loaded.entry().path() + ", " + loaded.entry().origin().toLowerCase(java.util.Locale.ROOT)
-                            + ") ---\n" + loaded.content().strip() + "\n" + INVOKED_SKILL_FOOTER + consigne)
-                    .orElse(consigne);
+            fr.claudegateway.atelier.skills.SkillCatalogService.LoadedSkill loadedSkill = skill.get();
+            String label = skillLoadedLabel(loadedSkill, trigger);
+            log.info("Skill chargé dans la consigne du tour : {} ({}, {} caractères, empreinte {}{}{})",
+                    loadedSkill.entry().name(), loadedSkill.entry().origin(), loadedSkill.originalChars(),
+                    shortDigest(loadedSkill.digest()), trigger == null ? "" : ", par son déclencheur",
+                    loadedSkill.truncated() ? ", TRONQUÉ" : "");
+            loaded.accept(label);
+            String where = " (" + loadedSkill.entry().path() + ", "
+                    + loadedSkill.entry().origin().toLowerCase(java.util.Locale.ROOT) + ") ---\n";
+            return trigger == null
+                    ? INVOKED_SKILL_HEADER + loadedSkill.entry().name() + where + loadedSkill.content().strip() + "\n"
+                            + INVOKED_SKILL_FOOTER + consigne
+                    : TRIGGERED_SKILL_HEADER + "« " + trigger + " » : /" + loadedSkill.entry().name() + where
+                            + loadedSkill.content().strip() + "\n" + TRIGGERED_SKILL_FOOTER + consigne;
         } catch (RuntimeException ex) {
             log.debug("Skill invoqué ignoré (best-effort) : {}", ex.getClass().getSimpleName());
             return consigne;
         }
+    }
+
+    /**
+     * La ligne de trace d'un skill chargé (F-296 / SF-296-02) : « skill suivi-hebdo chargé par « suivi du jour » ·
+     * 11 139 caractères · empreinte 2059e3a1 », et la troncature quand le skill dépasse la borne de chargement.
+     */
+    static String skillLoadedLabel(fr.claudegateway.atelier.skills.SkillCatalogService.LoadedSkill skill,
+            String trigger) {
+        StringBuilder label = new StringBuilder("skill ").append(skill.entry().name()).append(" chargé");
+        if (trigger != null) {
+            label.append(" par « ").append(trigger).append(" »");
+        }
+        label.append(" · ").append(String.format(java.util.Locale.FRANCE, "%,d", skill.originalChars())
+                .replace('\u202f', ' ').replace('\u00a0', ' ')).append(" caractères");
+        String digest = shortDigest(skill.digest());
+        if (!digest.isEmpty()) {
+            label.append(" · empreinte ").append(digest);
+        }
+        if (skill.truncated()) {
+            label.append(" · TRONQUÉ à ").append(String.format(java.util.Locale.FRANCE, "%,d",
+                    fr.claudegateway.atelier.skills.SkillCatalogService.MAX_SKILL_CHARS)
+                    .replace('\u202f', ' ').replace('\u00a0', ' '))
+                    .append(" caractères : la fin du skill n'est pas chargée");
+        }
+        return label.toString();
+    }
+
+    private static String shortDigest(String digest) {
+        return digest == null ? "" : digest.substring(0, Math.min(8, digest.length()));
     }
 
     /** L'outil {@code skill(nom)} (F-177 / SF-177-03) : le contenu du skill, ou le catalogue. */
@@ -3735,7 +3805,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (continuation) {
             consigne = ComplementFollowUp.CONTINUATION_NOTE + "\n\n" + consigne;
         }
-        consigne = withInvokedSkill(userId, workspace, userText, consigne);
+        // F-296 / SF-296-02 : un message égal à un déclencheur charge aussi son skill ; la ligne de trace est rendue
+        // à l'écran et rangée avec le tour (plus bas, quand la transcription existe).
+        String[] invokedSkillLabel = {null};
+        consigne = withInvokedSkill(userId, workspace, userText, consigne, label -> invokedSkillLabel[0] = label);
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
 
@@ -3955,6 +4028,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         List<AtelierToolTrace.Step> trace = new ArrayList<>();
         /** Transcription rendue à l'écran au rechargement (SF-39-17), bornée à la persistance. */
         List<AtelierTurnReport.Block> transcript = new ArrayList<>();
+        // F-296 / SF-296-02 : le skill chargé se voit en tête du tour, et se revoit au rechargement.
+        if (invokedSkillLabel[0] != null) {
+            listener.onAction(new AtelierProgressListener.AtelierStepEvent("skill", invokedSkillLabel[0]));
+            transcript.add(new AtelierTurnReport.Block("skill", invokedSkillLabel[0], "skill-" + UUID.randomUUID(),
+                    null, "", false, false, false, null));
+        }
         /**
          * Blocs riches posés pendant ce tour (F-89 / SF-89-02), par identifiant d'appel. Local au
          * TOUR, jamais au service : celui-ci est un singleton partagé par tous les utilisateurs, et

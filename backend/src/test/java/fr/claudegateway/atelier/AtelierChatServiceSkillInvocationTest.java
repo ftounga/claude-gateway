@@ -99,6 +99,63 @@ class AtelierChatServiceSkillInvocationTest {
         assertThat(agentProvider.lastRequest.system()).doesNotContain("ÉTAPES_DU_TICKET");
     }
 
+    // ------------------------------------------------------------------ F-296 / SF-296-02
+
+    @Test
+    void aMessageEqualToATriggerLoadsItsSkillAndShowsTheLoad() {
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.skillForTrigger(eq(userId), eq(workspace), eq("suivi du jour")))
+                .thenReturn(Optional.of("suivi-hebdo"));
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo")))
+                .thenReturn(Optional.of(new SkillCatalogService.LoadedSkill(entry, "ÉTAPES_DU_SUIVI")));
+        agentProvider.enqueueFinal("ok");
+        List<AtelierProgressListener.AtelierStepEvent> steps = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        service.chatStreaming(userId, workspaceId, "suivi du jour", new AtelierProgressListener() {
+            @Override
+            public void onAction(AtelierStepEvent step) {
+                steps.add(step);
+            }
+
+            @Override
+            public void onText(String text) {
+            }
+        });
+
+        String messages = String.valueOf(agentProvider.lastRequest.messages());
+        assertThat(messages).contains(AtelierChatService.TRIGGERED_SKILL_HEADER + "« suivi du jour » : /suivi-hebdo")
+                .contains("ÉTAPES_DU_SUIVI");
+        assertThat(agentProvider.lastRequest.system()).doesNotContain("ÉTAPES_DU_SUIVI");
+        assertThat(steps).anySatisfy(step -> {
+            assertThat(step.type()).isEqualTo("skill");
+            assertThat(step.path()).startsWith("skill suivi-hebdo chargé par « suivi du jour » · 15 caractères");
+        });
+    }
+
+    @Test
+    void aMessageThatIsNotATriggerLoadsNothing() {
+        when(skills.skillForTrigger(any(), any(), any())).thenReturn(Optional.empty());
+        agentProvider.enqueueFinal("ok");
+
+        service.chat(userId, workspaceId, "fais le suivi du jour stp");
+
+        assertThat(String.valueOf(agentProvider.lastRequest.messages()))
+                .doesNotContain(AtelierChatService.TRIGGERED_SKILL_HEADER)
+                .doesNotContain(AtelierChatService.INVOKED_SKILL_HEADER);
+    }
+
+    @Test
+    void aTruncatedSkillIsSaidInTheTrace() {
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        SkillCatalogService.LoadedSkill loaded = new SkillCatalogService.LoadedSkill(entry, "x".repeat(20_000),
+                21_234, "2059e3a1ffff");
+
+        String label = AtelierChatService.skillLoadedLabel(loaded, null);
+
+        assertThat(label).isEqualTo("skill suivi-hebdo chargé · 21 234 caractères · empreinte 2059e3a1"
+                + " · TRONQUÉ à 20 000 caractères : la fin du skill n'est pas chargée");
+    }
+
     @Test
     void anUnknownSlashLeavesTheMessageUntouched() {
         when(skills.load(any(), any(), any())).thenReturn(Optional.empty());
