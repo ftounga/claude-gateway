@@ -96,7 +96,7 @@ class PageToolCatalogTest {
         Map<String, Object> properties = (Map<String, Object>) schema.get("properties");
 
         assertThat(properties.keySet()).containsExactlyInAnyOrder("title", "description", "html", "path", "page_id",
-                "attachments");
+                "attachments", "folder", "entry");
         assertThat(schema.get("required")).isEqualTo(java.util.List.of("title"));
     }
 
