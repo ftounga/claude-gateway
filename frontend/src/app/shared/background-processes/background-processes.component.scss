@@ -1,0 +1,289 @@
+/* Travaux de fond (F-293 / SF-293-04) — DESIGN_SYSTEM.md §26. Aucune couleur nouvelle : les encres du terminal
+   sombre (§21) par défaut, celles du papier Teams (§15) en peau claire. L'état est toujours dit en MOT, la couleur
+   ne fait que le doubler. */
+:host {
+  display: block;
+  /* Terminal sombre (§21), sur --cg-primary. */
+  --bgp-ink: var(--cg-surface);
+  --bgp-ink-2: var(--cg-terminal-ink-2);
+  --bgp-ok: var(--cg-terminal-success);
+  --bgp-warn: var(--cg-orange-2);
+  --bgp-fail: var(--cg-orange-2);
+  --bgp-rule: color-mix(in srgb, var(--cg-divider) 28%, transparent);
+  --bgp-track: color-mix(in srgb, var(--cg-divider) 22%, transparent);
+  --bgp-card: color-mix(in srgb, var(--cg-surface) 5%, transparent);
+  --bgp-tail-bg: color-mix(in srgb, #000 22%, transparent);
+}
+
+/* Dans le terminal : au-dessus du fil, hors défilement, bornée en hauteur pour ne jamais manger la conversation
+   (le budget de style du terminal est plein : la règle vit ici, sur la classe posée par l'hôte). */
+:host(.terminal-processes) {
+  flex: none;
+  max-height: 38vh;
+  overflow-y: auto;
+  margin: 0 var(--cg-space-3);
+}
+
+/* Papier : Voir travailler, et la peau Teams du terminal. */
+:host(.bg-processes--light),
+:host-context(.terminal-view--teams) {
+  --bgp-ink: var(--cg-terminal-teams-text);
+  --bgp-ink-2: var(--cg-terminal-teams-muted);
+  --bgp-ok: var(--cg-terminal-teams-add);
+  --bgp-warn: var(--cg-terminal-teams-warn);
+  --bgp-fail: var(--cg-terminal-teams-error);
+  --bgp-rule: var(--cg-terminal-teams-rule);
+  --bgp-track: var(--cg-terminal-teams-rule);
+  --bgp-card: var(--cg-terminal-teams-card);
+  --bgp-tail-bg: var(--cg-terminal-teams-bg);
+}
+
+.bgp {
+  margin: var(--cg-space-2) 0;
+  padding: var(--cg-space-2) var(--cg-space-3);
+  border: 1px solid var(--bgp-rule);
+  border-radius: 10px;
+  background: var(--bgp-card);
+  color: var(--bgp-ink);
+  font-family: var(--cg-font-body);
+}
+
+:host(.bg-processes--panel) .bgp {
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: var(--cg-space-2) var(--cg-space-4);
+}
+
+.bgp__head {
+  display: flex;
+  align-items: center;
+  gap: var(--cg-space-2);
+}
+
+.bgp__head-icon {
+  width: 18px;
+  height: 18px;
+  font-size: 18px;
+  color: var(--bgp-ink-2);
+}
+
+.bgp__title {
+  margin: 0;
+  font-family: var(--cg-font-heading);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--bgp-ink-2);
+}
+
+.bgp__count {
+  margin-left: auto;
+  padding: 1px var(--cg-space-2);
+  border: 1px solid var(--bgp-ok);
+  border-radius: 999px;
+  color: var(--bgp-ok);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.bgp__empty {
+  margin: var(--cg-space-1) 0 0;
+  font-size: 13px;
+  color: var(--bgp-ink-2);
+}
+
+.bgp__list {
+  list-style: none;
+  margin: var(--cg-space-1) 0 0;
+  padding: 0;
+}
+
+.bgp__row + .bgp__row {
+  border-top: 1px solid var(--bgp-rule);
+}
+
+.bgp__line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--cg-space-2);
+  width: 100%;
+  min-height: 44px;
+  padding: var(--cg-space-2) 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: 2px solid var(--bgp-warn);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+}
+
+.bgp__icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+  margin-top: 1px;
+}
+
+[data-tone='running'] .bgp__icon,
+[data-tone='done'] .bgp__icon { color: var(--bgp-ok); }
+[data-tone='silent'] .bgp__icon { color: var(--bgp-warn); }
+[data-tone='failed'] .bgp__icon { color: var(--bgp-fail); }
+[data-tone='stopped'] .bgp__icon { color: var(--bgp-ink-2); }
+
+.bgp__icon--spin {
+  animation: bgp-spin 2.4s linear infinite;
+}
+
+.bgp__main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bgp__top {
+  display: flex;
+  align-items: baseline;
+  gap: var(--cg-space-2);
+  min-width: 0;
+}
+
+.bgp__name {
+  min-width: 0;
+  font-weight: 600;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bgp__state {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+[data-tone='running'] .bgp__state,
+[data-tone='done'] .bgp__state { color: var(--bgp-ok); }
+[data-tone='silent'] .bgp__state { color: var(--bgp-warn); }
+[data-tone='failed'] .bgp__state { color: var(--bgp-fail); }
+[data-tone='stopped'] .bgp__state { color: var(--bgp-ink-2); }
+
+.bgp__pct {
+  margin-left: auto;
+  flex: none;
+  font-family: var(--cg-font-mono);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.bgp__bar {
+  position: relative;
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bgp-track);
+  overflow: hidden;
+}
+
+.bgp__fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--bgp-ok);
+  transition: width 600ms ease-out;
+}
+
+[data-tone='silent'] .bgp__fill { background: var(--bgp-warn); }
+[data-tone='failed'] .bgp__fill { background: var(--bgp-fail); }
+[data-tone='stopped'] .bgp__fill { background: var(--bgp-ink-2); }
+
+.bgp__bar--indeterminate .bgp__fill {
+  width: 35% !important;
+  animation: bgp-slide 1.8s ease-in-out infinite;
+}
+
+.bgp__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--cg-space-2);
+  font-size: 12px;
+  color: var(--bgp-ink-2);
+  font-variant-numeric: tabular-nums;
+
+  span + span::before {
+    content: '·';
+    margin-right: var(--cg-space-2);
+  }
+}
+
+.bgp__step {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.bgp__chevron {
+  flex: none;
+  color: var(--bgp-ink-2);
+}
+
+.bgp__tail {
+  margin: 0 0 var(--cg-space-2) 28px;
+
+  pre {
+    margin: 0;
+    max-height: 180px;
+    overflow: auto;
+    padding: var(--cg-space-2);
+    border-radius: 6px;
+    background: var(--bgp-tail-bg);
+    font-family: var(--cg-font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--bgp-ink-2);
+  }
+}
+
+.bgp__more {
+  min-height: 44px;
+  padding: 0 var(--cg-space-1);
+  border: 0;
+  background: none;
+  color: var(--bgp-warn);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+@keyframes bgp-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes bgp-slide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(290%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bgp__icon--spin,
+  .bgp__bar--indeterminate .bgp__fill { animation: none; }
+  .bgp__fill { transition: none; }
+}

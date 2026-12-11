@@ -22,6 +22,14 @@
     border-bottom: 1px solid var(--cg-divider);
   }
 
+  /* F-293 / SF-293-04 : les travaux de fond, sur la même surface blanche que la barre ; bornés en hauteur. */
+  &__processes {
+    flex: none;
+    max-height: 32vh;
+    overflow-y: auto;
+    background: var(--cg-surface);
+  }
+
   &__back {
     display: inline-flex;
     align-items: center;

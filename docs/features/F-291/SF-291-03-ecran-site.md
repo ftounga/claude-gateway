@@ -7,7 +7,7 @@
 `F-291` — Publier un site HTML multi-pages comme une seule page (cadrage `CADRAGE-F-291-site-multi-pages.md`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09
