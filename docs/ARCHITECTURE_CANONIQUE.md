@@ -1252,6 +1252,7 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `step`, `done_count`/`total_count`, `unit`, `message`, `exit_code`, `tail` (8 lignes, 2 000 car.), `started_at`,
   `last_signal_at`, `ended_at`, `notified`. Alimentée par `POST /runner/processes` (instantané complet), lue par
   `GET /api/processes` (filtre `user_id`). Purge à l'ingestion des lignes finies depuis plus de 7 jours.
+- **workspaces — corbeille et fusion** (F-292 / SF-292-02, migration `292-02`, additive) : `archived_at` (sujet rangé : exclu des listes, lisible par id), `merged_into_id` (sujet fusionné = pierre tombale, chaîne aplatie ; sa conversation reste sur sa ligne pour le rejeu et le rappel), `scope_description` (périmètre déclaré). Corbeille = `archived_at` sans `merged_into_id`, purgée à J+30 par `WorkspaceService.delete` (F-69) ; la suppression d'un sujet emporte ses pierres tombales. Fusion et déplacement de chantier (SF-292-03) : `UPDATE` filtrés `user_id` sur `subject_journey_chantiers`, `subject_journey_plan_versions`, `terminal_actions`, `chantier_snoozes`, `chantier_autonomy_runs`, `subject_routines`. Aucune nouvelle table.
 - **promotion_reportee** — la **promotion reportée faute de poste**, persistée (F-93 / SF-93-05,
   migration `106`). Quand la machine est hors ligne pendant un tour, un contrôle de fin de tour
   reporte la promotion au lieu de refuser trois fois une écriture impossible (SF-93-04) ; cette table

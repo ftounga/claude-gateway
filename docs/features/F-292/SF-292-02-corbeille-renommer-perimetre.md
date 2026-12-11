@@ -7,7 +7,7 @@
 `F-292` — Gérer les sujets depuis le terminal
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09

@@ -7,7 +7,7 @@
 `F-292` — Gérer les sujets depuis le terminal (constat annexe du besoin `04aa24ae`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09

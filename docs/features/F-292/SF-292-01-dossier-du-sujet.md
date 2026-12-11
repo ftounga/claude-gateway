@@ -7,7 +7,7 @@
 `F-292` — Gérer les sujets depuis le terminal (cadrage `CADRAGE-F-292-gerer-les-sujets-depuis-le-terminal.md`)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-09
