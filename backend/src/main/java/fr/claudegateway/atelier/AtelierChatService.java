@@ -8677,6 +8677,11 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-247 / SF-247-13 (D14) : les captures de conversations du sujet, en UNION (table propre, jamais
         // rejouées dans le contexte), mêmes bornes, même repli mot-clé.
         String captures = captureExtracts(userId, workspace, needle);
+        // F-292 / SF-292-03 : les conversations des sujets FUSIONNÉS dans celui-ci (historiques repris), par le mot.
+        String merged = mergedExtracts(userId, workspace, needle);
+        if (!merged.isEmpty()) {
+            captures = captures.isEmpty() ? merged : captures + "\n\n" + merged;
+        }
         List<AtelierMessage> semantic = semanticRecallMatches(userId, workspace, needle);
         if (semantic != null && !semantic.isEmpty()) {
             return withCaptures(formatRecall(semantic, needle, true, workspace, userId, listener), captures);
@@ -8703,6 +8708,42 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCaptureRecall(fr.claudegateway.atelier.recall.CaptureRecall captureRecall) {
         this.captureRecall = captureRecall;
+    }
+
+    /**
+     * F-292 / SF-292-03 — les extraits des historiques repris par ce sujet (sujets fusionnés dedans) pour
+     * {@code recall} : recherche par le mot, isolée {@code user_id} + ensemble des pierres tombales de CE sujet.
+     * Vide sans fusion ou sans résultat ; ne lève jamais.
+     */
+    private String mergedExtracts(UUID userId, Workspace workspace, String needle) {
+        try {
+            java.util.Map<UUID, String> names = new java.util.LinkedHashMap<>();
+            for (Workspace merged : workspaceService.mergedInto(userId, workspace.getId())) {
+                if (userId.equals(merged.getUserId())) {
+                    names.put(merged.getId(), merged.getName());
+                }
+            }
+            if (names.isEmpty()) {
+                return "";
+            }
+            String term = "%" + needle.toLowerCase(java.util.Locale.ROOT) + "%";
+            List<AtelierMessage> matches = messageRepository.searchByContentInWorkspaces(names.keySet(), userId, term,
+                    org.springframework.data.domain.PageRequest.of(0, RECALL_MAX_EXTRACTS));
+            if (matches == null || matches.isEmpty()) {
+                return "";
+            }
+            StringBuilder out = new StringBuilder("Dans les historiques repris (sujets fusionnés dans celui-ci) :\n");
+            for (AtelierMessage message : matches) {
+                out.append("\n[").append(names.getOrDefault(message.getWorkspaceId(), "?")).append(" (repris) · ")
+                        .append(message.getCreatedAt() == null ? "?" : message.getCreatedAt().toLocalDate())
+                        .append(" · ").append("USER".equals(message.getRole()) ? "utilisateur" : "assistant")
+                        .append("] ").append(recallExtract(message.getContent(), needle)).append('\n');
+            }
+            return out.toString().strip();
+        } catch (RuntimeException ex) {
+            log.debug("Historiques repris non lus ({})", ex.getClass().getSimpleName());
+            return "";
+        }
     }
 
     private String captureExtracts(UUID userId, Workspace workspace, String needle) {
@@ -8741,6 +8782,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         for (Workspace subject : workspaceService.listByHost(userId, workspace.getHostId())) {
             if (userId.equals(subject.getUserId()) && workspace.getHostId().equals(subject.getHostId())) {
                 names.put(subject.getId(), subject.getName());
+            }
+        }
+        // F-292 / SF-292-03 : les historiques repris (sujets fusionnés) restent cherchables depuis le poste.
+        for (Workspace merged : workspaceService.mergedOfHost(userId, workspace.getHostId())) {
+            if (userId.equals(merged.getUserId()) && workspace.getHostId().equals(merged.getHostId())) {
+                names.put(merged.getId(), merged.getName() + " (repris)");
             }
         }
         java.util.Set<UUID> scope = names.keySet();

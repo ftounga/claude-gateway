@@ -80,6 +80,8 @@
     "restaurer_sujet": { "scene": "S10", "cible": "S10", "libelle": "Sujet restauré" },
     "renommer_sujet": { "scene": "S10", "cible": "S10", "libelle": "Sujet renommé" },
     "perimetre_sujet": { "scene": "S10", "cible": "S10", "libelle": "Périmètre du sujet redéfini" },
+    "fusionner_sujets": { "scene": "S10", "cible": "S10", "libelle": "Sujets fusionnés" },
+    "deplacer_chantier": { "scene": "S10", "cible": "S10", "libelle": "Chantier déplacé" },
     "sujets_etat": { "scene": "S15", "cible": "S15", "libelle": "Le point sur les sujets" },
     "compte_consommation": { "scene": "S15", "cible": "S15", "libelle": "Le point sur la consommation" },
     "radar_resume": { "scene": "S15", "cible": "S15", "libelle": "Le point Radar" },

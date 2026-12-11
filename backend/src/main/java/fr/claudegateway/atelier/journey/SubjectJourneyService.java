@@ -1455,6 +1455,130 @@ public class SubjectJourneyService {
         return withOpenChantiers(saved);
     }
 
+    // ------------------------------------------------------------------ F-292 : déplacer un chantier
+
+    /** Les opérations SQL du déplacement ; absentes = déplacement indisponible (formes historiques, tests). */
+    private ChantierRelocationStore relocation;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setRelocation(ChantierRelocationStore relocation) {
+        this.relocation = relocation;
+    }
+
+    /** Un chantier déplacé : son ancien numéro, le nouveau, son titre, s'il est ouvert, les attentes qui ont suivi. */
+    public record Relocation(int from, int to, String title, boolean open, int attentes) {
+    }
+
+    /**
+     * Les numéros des chantiers d'un sujet, ouverts et clos, focus compris même s'il n'a pas encore de ligne
+     * (F-292 / SF-292-03). Lecture déjà possédée.
+     */
+    public java.util.List<Integer> chantierNumbers(UUID userId, UUID workspaceId) {
+        java.util.TreeSet<Integer> numbers = new java.util.TreeSet<>();
+        if (chantiers != null) {
+            for (SubjectJourneyChantier row : chantiers.findByUserIdAndWorkspaceIdOrderByNumberAsc(userId,
+                    workspaceId)) {
+                numbers.add(row.getNumber());
+            }
+        }
+        find(userId, workspaceId).filter(j -> j.getPhase() != null && j.getChantierNumber() > 0)
+                .ifPresent(j -> numbers.add(j.getChantierNumber()));
+        return java.util.List.copyOf(numbers);
+    }
+
+    /**
+     * <b>Déplace le chantier {@code number}</b> du sujet {@code sourceId} vers {@code targetId} (F-292 / SF-292-03) :
+     * il prend le numéro suivant de la cible (jamais de collision), son plan, son historique, ses attentes et sa
+     * mise en sourdine le suivent. Le focus de la source passe au plus récent de ses autres chantiers ouverts, ou la
+     * source revient en Libre. Dans la cible, un chantier ouvert prend le focus s'il n'y en a pas, sinon il s'ajoute
+     * aux chantiers ouverts.
+     *
+     * @throws InvalidJourneyException chantier inconnu, même sujet, ou déplacement indisponible
+     */
+    @Transactional
+    public Relocation relocateChantier(UUID userId, UUID sourceId, int number, UUID targetId) {
+        workspaceService.requireOwned(userId, sourceId); // 404 — TOUJOURS en premier
+        workspaceService.requireOwned(userId, targetId);
+        if (chantiers == null || relocation == null) {
+            throw new InvalidJourneyException("Le déplacement de chantier n'est pas disponible.");
+        }
+        if (sourceId.equals(targetId)) {
+            throw new InvalidJourneyException("Le chantier est déjà dans ce sujet.");
+        }
+        OffsetDateTime now = OffsetDateTime.now(clock);
+        SubjectJourney source = find(userId, sourceId).orElse(null);
+        JourneyMode sourceMode = source == null ? null : source.getMode();
+        boolean wasFocus = source != null && source.getPhase() != null && source.getChantierNumber() == number;
+        if (wasFocus) {
+            // Le focus vit dans le parcours : il est écrit dans sa ligne AVANT de partir (clos → archivé).
+            if (source.getPhase() == JourneyPhase.CLOS) {
+                archive(source, source.getPhaseChangedAt() == null ? now : source.getPhaseChangedAt());
+            } else {
+                mirror(source, now);
+            }
+        }
+        SubjectJourneyChantier row = chantiers.findFirstByUserIdAndWorkspaceIdAndNumber(userId, sourceId, number)
+                .orElseThrow(() -> new InvalidJourneyException(
+                        "Le chantier " + number + " n'existe pas dans ce sujet."));
+        String title = row.getTitle() == null ? "Chantier " + number : row.getTitle();
+        boolean open = row.isOpen();
+        SubjectJourney targetBefore = find(userId, targetId).orElse(null);
+        int to = Math.max(targetBefore == null ? 0 : targetBefore.getChantierNumber(),
+                chantiers.maxNumber(userId, targetId)) + 1;
+        ChantierRelocationStore.Moved moved = relocation.moveChantier(userId, sourceId, number, targetId, to);
+
+        // La source : son focus est parti.
+        if (wasFocus) {
+            SubjectJourney left = find(userId, sourceId).orElseThrow();
+            java.util.List<SubjectJourneyChantier> stillOpen =
+                    chantiers.findByUserIdAndWorkspaceIdAndStatusOrderByNumberAsc(userId, sourceId,
+                            SubjectJourneyChantier.OPEN);
+            if (!stillOpen.isEmpty()) {
+                loadFocus(left, stillOpen.get(stillOpen.size() - 1));
+            } else {
+                clearFocus(left, now);
+            }
+            save(left, now);
+        }
+
+        // La cible : le numéro suivant lui est acquis ; un chantier ouvert sans focus en face prend le focus.
+        SubjectJourney target = find(userId, targetId).orElseGet(() -> blank(userId, targetId));
+        SubjectJourneyChantier landed = chantiers.findFirstByUserIdAndWorkspaceIdAndNumber(userId, targetId, to)
+                .orElseThrow();
+        if (open && !target.hasOpenFocus()) {
+            if (target.getPhase() == JourneyPhase.CLOS) {
+                archive(target, target.getPhaseChangedAt() == null ? now : target.getPhaseChangedAt());
+            }
+            loadFocus(target, landed);
+            target.setMode(sourceMode == null || sourceMode == JourneyMode.LIBRE ? JourneyMode.GUIDE : sourceMode);
+        } else if (target.getCreatedAt() == null) {
+            target.setChantierNumber(to); // le prochain chantier ouvert ici prendra to + 1
+        }
+        save(target, now);
+        log.info("Chantier déplacé (F-292) : {}#{} → {}#{} ({} attente(s))", sourceId, number, targetId, to,
+                moved.attentes());
+        return new Relocation(number, to, title, open, moved.attentes());
+    }
+
+    /** La source n'a plus de chantier ouvert : retour en Libre, focus effacé, numérotation conservée. */
+    private static void clearFocus(SubjectJourney journey, OffsetDateTime now) {
+        journey.setPhase(null);
+        journey.setPhaseChangedAt(now);
+        journey.setChantierTitle(null);
+        journey.setChantierOpenedAt(null);
+        journey.setPlanJson(null);
+        journey.setPlanVersion(0);
+        journey.setValidatedPlanJson(null);
+        journey.setValidatedVersion(null);
+        journey.setPlanValidatedAt(null);
+        journey.setDiagnosis(null);
+        journey.setDiagnosisEvidence(null);
+        journey.setDiagnosisConfidence(null);
+        journey.setDiagnosisProposedAt(null);
+        journey.setCloseProposedAt(null);
+        journey.setMode(JourneyMode.LIBRE);
+    }
+
     /**
      * <b>Ferme un chantier inactif</b> (F-295 / SF-295-02) — appelé par la tâche de fond, sous le {@code user_id} et le
      * {@code workspace_id} de la ligne candidate. La fermeture est conditionnelle (encore ouvert, toujours sans geste

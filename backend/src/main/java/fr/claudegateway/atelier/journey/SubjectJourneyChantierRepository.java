@@ -22,6 +22,9 @@ public interface SubjectJourneyChantierRepository extends JpaRepository<SubjectJ
     /** Les chantiers d'un statut, tous sujets d'un utilisateur (F-271 / SF-271-01 : chantiers par clé de ticket). */
     List<SubjectJourneyChantier> findByUserIdAndStatus(UUID userId, String status);
 
+    /** Tous les chantiers d'un sujet, ouverts et clos, par numéro croissant (F-292 / SF-292-03 : la fusion). */
+    List<SubjectJourneyChantier> findByUserIdAndWorkspaceIdOrderByNumberAsc(UUID userId, UUID workspaceId);
+
     long countByUserIdAndWorkspaceIdAndStatus(UUID userId, UUID workspaceId, String status);
 
     /** Le chantier d'un numéro, quel que soit son statut (F-206). */

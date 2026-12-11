@@ -23,13 +23,13 @@ import fr.claudegateway.runner.host.HostProjectExistsException;
 import fr.claudegateway.runner.host.InvalidProjectPathException;
 
 /**
- * <b>Exécute les outils de gestion des sujets</b> (F-292 / SF-292-02) au terminal du poste.
+ * <b>Exécute les outils de gestion des sujets</b> (F-292 / SF-292-02, SF-292-03) au terminal du poste.
  *
  * <p><b>Isolation</b> : tout part du terminal <b>possédé</b> du tour ({@code workspace}, issu de
  * {@code requireOwned}) ; les sujets visés sont résolus parmi ceux de <b>son</b> poste et de <b>son</b> compte —
  * jamais par un identifiant seul. Un sujet d'un autre poste ou d'un autre compte est « introuvable ».</p>
  *
- * <p><b>Confirmation</b> : supprimer passe par {@link Confirmer} (la porte « Autoriser / Refuser » de la boucle) ;
+ * <p><b>Confirmation</b> : supprimer et fusionner passent par {@link Confirmer} (la porte « Autoriser / Refuser » de la boucle) ;
  * un refus ou un silence ne change rien.</p>
  */
 @Component
@@ -66,6 +66,14 @@ public class SubjectToolExecutor {
         this.folders = folders;
     }
 
+    /** La fusion et le déplacement de chantier (SF-292-03) ; absents = gestes indisponibles. */
+    private SubjectMergeService merger;
+
+    @Autowired(required = false)
+    public void setMerger(SubjectMergeService merger) {
+        this.merger = merger;
+    }
+
     /** L'activité des tours (un sujet occupé ne se renomme ni ne se supprime) ; absente = non vérifiée. */
     @Autowired(required = false)
     public void setActivity(HostTurnActivity activity) {
@@ -88,11 +96,13 @@ public class SubjectToolExecutor {
                 case SubjectToolCatalog.RESTORE -> restore(userId, terminal, input);
                 case SubjectToolCatalog.RENAME -> rename(userId, terminal, input);
                 case SubjectToolCatalog.SCOPE -> scope(userId, terminal, input);
+                case SubjectToolCatalog.MERGE -> merge(userId, terminal, input, confirmer);
+                case SubjectToolCatalog.MOVE -> moveChantier(userId, terminal, input);
                 default -> Outcome.fail("Outil inconnu : " + tool + ".");
             };
         } catch (InvalidArchiveException | InvalidProjectPathException ex) {
             return Outcome.fail(ex.getMessage() + " Rien n'a changé.");
-        } catch (HostProjectExistsException ex) {
+        } catch (HostProjectExistsException | fr.claudegateway.atelier.journey.InvalidJourneyException ex) {
             return Outcome.fail(ex.getMessage() + " Rien n'a changé.");
         } catch (RuntimeException ex) {
             log.warn("Gestion de sujet non aboutie ({}) : {}", tool, ex.getClass().getSimpleName());
@@ -204,8 +214,9 @@ public class SubjectToolExecutor {
                 + (moved == SubjectFolderOps.Outcome.DONE ? "son dossier est désormais « " + to + " » sur le poste"
                         : "aucun dossier « " + from + " » n'existait sur le poste ; le sujet pointe désormais sur « "
                                 + to + " »")
-                + ". Conversation, attentes et chantiers suivent. Les fichiers qui citent encore « " + from
-                + " » (scripts, cartes) ne sont pas réécrits : signale-les à l'utilisateur si tu en connais.");
+                + ". Conversation, attentes et chantiers suivent"
+                + (moved == SubjectFolderOps.Outcome.DONE ? referencesNote(userId, terminal, from)
+                        : "") + ".");
     }
 
     private Outcome scope(UUID userId, Workspace terminal, JsonNode input) {
@@ -218,6 +229,181 @@ public class SubjectToolExecutor {
                 ? "Périmètre du sujet « " + updated.getName() + " » effacé."
                 : "Périmètre du sujet « " + updated.getName() + " » : « " + updated.getScopeDescription() + " ». "
                         + "Mets à jour STATE.md / PLAN-ACTION.md du sujet s'ils le décrivent.");
+    }
+
+    private Outcome merge(UUID userId, Workspace terminal, JsonNode input, Confirmer confirmer) {
+        if (merger == null) {
+            return Outcome.fail("La fusion n'est pas disponible ici.");
+        }
+        Resolved targetFound = resolve(userId, terminal, text(input, "cible"), false);
+        if (targetFound.subject() == null) {
+            return Outcome.fail(targetFound.message());
+        }
+        Workspace target = targetFound.subject();
+        String targetPath = pathOf(target);
+        JsonNode rawSources = input == null ? null : input.path("sources");
+        if (rawSources == null || !rawSources.isArray() || rawSources.isEmpty() || rawSources.size() > 10) {
+            return Outcome.fail("Donne les sujets à fusionner (paramètre « sources », 1 à 10).");
+        }
+        boolean withFolders = input == null || !input.hasNonNull("dossiers") || input.path("dossiers").asBoolean(true);
+        List<Workspace> sources = new ArrayList<>();
+        List<String> destinations = new ArrayList<>();
+        for (JsonNode raw : rawSources) {
+            String ref = raw.isTextual() ? raw.asText() : text(raw, "sujet");
+            Resolved found = resolve(userId, terminal, ref, false);
+            if (found.subject() == null) {
+                return Outcome.fail(found.message() + " Rien n'a changé.");
+            }
+            Workspace source = found.subject();
+            if (source.getId().equals(target.getId()) || sources.stream().anyMatch(s -> s.getId().equals(source.getId()))) {
+                return Outcome.fail("« " + source.getName() + " » est cité deux fois, ou est aussi la cible. Rien n'a "
+                        + "changé.");
+            }
+            String from = pathOf(source);
+            String sub = raw.isObject() ? text(raw, "sous_dossier") : null;
+            sub = sub == null || sub.isBlank() ? from.substring(from.lastIndexOf('/') + 1) : sub.strip();
+            if (SubjectFolderOps.safePath(sub).isEmpty() || sub.contains("/") || sub.contains("\\")) {
+                return Outcome.fail("Sous-dossier « " + sub + " » inexploitable : un nom simple (lettres, chiffres, "
+                        + "espaces, point, tiret, souligné). Rien n'a changé.");
+            }
+            String to = targetPath + "/" + sub;
+            if (withFolders && (to.equals(from) || (from + "/").startsWith(to + "/") || to.startsWith(from + "/"))) {
+                return Outcome.fail("Le dossier « " + from + " » et sa destination « " + to + " » se recouvrent : "
+                        + "rien n'a changé.");
+            }
+            sources.add(source);
+            destinations.add(to);
+        }
+        List<Workspace> involved = new ArrayList<>(sources);
+        involved.add(target);
+        for (Workspace w : involved) {
+            if (busy(userId, w)) {
+                return Outcome.fail("Le sujet « " + w.getName() + " » travaille en ce moment : réessaie quand il aura "
+                        + "fini. Rien n'a changé.");
+            }
+        }
+        StringBuilder detail = new StringBuilder("Fusionner dans « ").append(target.getName()).append(" » : ");
+        for (int i = 0; i < sources.size(); i++) {
+            detail.append(i == 0 ? "" : ", ").append("« ").append(sources.get(i).getName()).append(" »");
+            if (withFolders) {
+                detail.append(" (dossier → ").append(destinations.get(i)).append(")");
+            }
+        }
+        detail.append(". Chantiers, attentes et routines passent à la cible ; les conversations restent lisibles "
+                + "depuis elle ; les sources disparaissent de la liste. Rien n'est écrasé ni supprimé sur le poste.");
+        if (confirmer == null || !confirmer.confirm(detail.toString())) {
+            return Outcome.fail("Fusion non autorisée par l'utilisateur : rien n'a changé.");
+        }
+        StringBuilder out = new StringBuilder();
+        int merged = 0;
+        for (int i = 0; i < sources.size(); i++) {
+            Workspace source = sources.get(i);
+            String from = pathOf(source);
+            String to = destinations.get(i);
+            out.append("\n- « ").append(source.getName()).append(" » : ");
+            SubjectFolderOps.Outcome moved = null;
+            if (withFolders) {
+                moved = folders.move(userId, RunnerTargets.of(terminal), from, to);
+                if (moved == SubjectFolderOps.Outcome.UNREACHABLE || moved == SubjectFolderOps.Outcome.FAILED) {
+                    out.append(moved == SubjectFolderOps.Outcome.UNREACHABLE ? "poste injoignable" : "le poste a refusé "
+                            + "le déplacement").append(" — NON fusionné (rien n'a changé pour ce sujet).");
+                    continue;
+                }
+            }
+            SubjectMergeService.Merged result;
+            try {
+                result = merger.merge(userId, source.getId(), target.getId());
+            } catch (RuntimeException ex) {
+                if (moved == SubjectFolderOps.Outcome.DONE) {
+                    folders.move(userId, RunnerTargets.of(terminal), to, from); // le dossier revient : aucun écart muet
+                }
+                out.append("NON fusionné : ").append(reason(ex)).append(" (rien n'a changé pour ce sujet).");
+                continue;
+            }
+            merged++;
+            out.append("fusionné");
+            if (!result.chantiers().isEmpty()) {
+                List<String> numbers = new ArrayList<>();
+                for (var r : result.chantiers()) {
+                    numbers.add(r.from() + "→" + r.to());
+                }
+                out.append(" ; chantiers ").append(String.join(", ", numbers));
+            }
+            out.append(" ; ").append(result.attentes()).append(result.attentes() > 1 ? " attentes reprises"
+                    : " attente reprise");
+            if (moved != null) {
+                out.append(" ; ").append(switch (moved) {
+                    case DONE -> "dossier déplacé dans « " + to + " »";
+                    case SOURCE_MISSING -> "aucun dossier « " + from + " » sur le poste (déjà déplacé ?)";
+                    case TARGET_EXISTS -> "« " + to + " » existait déjà : rien n'a été déplacé ni écrasé, l'ancien "
+                            + "dossier « " + from + " » est TOUJOURS sur le poste — vérifie qu'il ne contient plus rien "
+                            + "d'utile, puis propose à l'utilisateur de le supprimer (ne le supprime pas sans son accord)";
+                    default -> "dossier : " + moved;
+                });
+            }
+            out.append(referencesNote(userId, terminal, from));
+        }
+        String head = merged == sources.size() ? "Fusion faite dans « " + target.getName() + " »."
+                : merged == 0 ? "Aucune fusion n'a abouti." : "Fusion partielle dans « " + target.getName() + " ».";
+        return new Outcome(merged == 0, head + out + (merged > 0 ? "\nLes conversations fusionnées se lisent depuis « "
+                + target.getName() + " » (recall). Pense à mettre à jour le STATE.md / PLAN-ACTION.md de la cible et "
+                + "son périmètre (perimetre_sujet)." : ""));
+    }
+
+    private Outcome moveChantier(UUID userId, Workspace terminal, JsonNode input) {
+        if (merger == null) {
+            return Outcome.fail("Le déplacement de chantier n'est pas disponible ici.");
+        }
+        Resolved sourceFound = resolve(userId, terminal, text(input, "sujet"), false);
+        if (sourceFound.subject() == null) {
+            return Outcome.fail(sourceFound.message());
+        }
+        Resolved targetFound = resolve(userId, terminal, text(input, "vers"), false);
+        if (targetFound.subject() == null) {
+            return Outcome.fail(targetFound.message());
+        }
+        if (input == null || !input.path("chantier").canConvertToInt() || input.path("chantier").asInt() <= 0) {
+            return Outcome.fail("Donne le numéro du chantier (paramètre « chantier »).");
+        }
+        int number = input.path("chantier").asInt();
+        Workspace source = sourceFound.subject();
+        Workspace target = targetFound.subject();
+        for (Workspace w : List.of(source, target)) {
+            if (busy(userId, w)) {
+                return Outcome.fail("Le sujet « " + w.getName() + " » travaille en ce moment : réessaie quand il aura "
+                        + "fini. Rien n'a changé.");
+            }
+        }
+        var r = merger.moveChantier(userId, source.getId(), number, target.getId());
+        return Outcome.ok("Chantier " + r.from() + " « " + r.title() + " » déplacé de « " + source.getName()
+                + " » vers « " + target.getName() + " » : il y est le chantier " + r.to()
+                + (r.open() ? " (ouvert)" : " (clos)") + " ; " + r.attentes()
+                + (r.attentes() > 1 ? " attentes l'ont suivi." : " attente l'a suivi.")
+                + " Les fichiers du poste n'ont pas bougé : ils restent dans le dossier « " + pathOf(source) + " ».");
+    }
+
+    /** Signalement des fichiers du poste qui citent encore l'ancien nom (D6) — jamais réécrits. */
+    private String referencesNote(UUID userId, Workspace terminal, String oldName) {
+        var found = folders.references(userId, RunnerTargets.of(terminal), oldName);
+        if (found == null || found.isEmpty()) {
+            return " ; références à « " + oldName + " » non vérifiées (poste injoignable)";
+        }
+        List<String> files = found.get();
+        if (files.isEmpty()) {
+            return " ; aucun fichier du poste ne cite plus « " + oldName + " »";
+        }
+        return " ; " + files.size() + (files.size() >= SubjectFolderOps.MAX_REFERENCES ? "+" : "")
+                + " fichier(s) citent encore « " + oldName + " » (NON modifiés, à signaler à l'utilisateur) : "
+                + String.join(", ", files);
+    }
+
+    private static String reason(RuntimeException ex) {
+        if (ex instanceof InvalidArchiveException || ex instanceof fr.claudegateway.atelier.journey.InvalidJourneyException
+                || ex instanceof HostProjectExistsException) {
+            return ex.getMessage();
+        }
+        log.warn("Fusion de sujet non aboutie : {}", ex.getClass().getSimpleName());
+        return "erreur interne";
     }
 
     // ------------------------------------------------------------------ résolution
@@ -250,6 +436,18 @@ public class SubjectToolExecutor {
         if (matches.size() > 1) {
             return new Resolved(null, "« " + wanted + " » désigne plusieurs sujets : " + names(matches)
                     + ". Passe l'id.");
+        }
+        if (!trash) {
+            // F-292 / SF-292-03 : un sujet fusionné n'est pas « introuvable » — il vit dans sa cible.
+            for (Workspace merged : workspaces.mergedOfHost(userId, terminal.getHostId())) {
+                if (userId.equals(merged.getUserId()) && (wanted.equalsIgnoreCase(merged.getName())
+                        || wanted.equalsIgnoreCase(pathOf(merged)) || merged.getId().equals(id))) {
+                    String into = workspaces.findOwned(userId, merged.getMergedIntoId()).map(Workspace::getName)
+                            .orElse("?");
+                    return new Resolved(null, "« " + merged.getName() + " » a été fusionné dans « " + into + " » : "
+                            + "c'est ce sujet qu'il faut viser.");
+                }
+            }
         }
         return new Resolved(null, (trash ? "Aucun sujet « " + wanted + " » dans la corbeille de ce poste. "
                 : "Aucun sujet « " + wanted + " » sur ce poste. ")

@@ -600,6 +600,10 @@ public class AccountService {
         // fichiers en place en croyant les avoir supprimés.
         // F-292 / SF-292-02 : archivés compris (corbeille, sujets fusionnés) — leurs fichiers doivent partir aussi.
         for (Workspace workspace : workspaceRepository.findAllIncludingArchived(userId)) {
+            // F-292 / SF-292-03 : un historique repris part avec sa cible — déjà effacé quand la boucle l'atteint.
+            if (workspace.getMergedIntoId() != null && !workspaceRepository.existsById(workspace.getId())) {
+                continue;
+            }
             workspaceService.delete(userId, workspace.getId());
         }
         // Les pages (F-109 / SF-109-04) : leurs objets d'abord — des documents qui portent souvent des données

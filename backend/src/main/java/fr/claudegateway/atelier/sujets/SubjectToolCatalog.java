@@ -19,7 +19,7 @@ import fr.claudegateway.atelier.Workspace;
  * refuse un appel malgré tout. Définitions = <b>littéraux stables</b> (cache F-134).</p>
  *
  * <p>Supprimer et fusionner passent par la porte « Autoriser / Refuser » (confirmation explicite de
- * l'utilisateur, D5) ; renommer, redéfinir le périmètre, restaurer et déplacer un chantier sont réversibles.</p>
+ * l'utilisateur, D5) ; renommer, redéfinir le périmètre, restaurer et déplacer un chantier sont réversibles ou bénins.</p>
  */
 @Component
 public class SubjectToolCatalog {
@@ -32,12 +32,16 @@ public class SubjectToolCatalog {
     public static final String RENAME = "renommer_sujet";
     /** Redéfinir le périmètre d'un sujet (SF-292-02). */
     public static final String SCOPE = "perimetre_sujet";
+    /** Fusionner des sujets dans un autre (SF-292-03). */
+    public static final String MERGE = "fusionner_sujets";
+    /** Déplacer un chantier vers un autre sujet (SF-292-03). */
+    public static final String MOVE = "deplacer_chantier";
 
     /** Tous les noms de ce catalogue. */
-    public static final Set<String> NAMES = Set.of(DELETE, RESTORE, RENAME, SCOPE);
+    public static final Set<String> NAMES = Set.of(DELETE, RESTORE, RENAME, SCOPE, MERGE, MOVE);
 
     /** Les outils soumis à la confirmation explicite de l'utilisateur (sans « toujours autoriser »). */
-    public static final Set<String> CONFIRMED = Set.of(DELETE);
+    public static final Set<String> CONFIRMED = Set.of(DELETE, MERGE);
 
     private static final Map<String, Object> SUBJECT_PROP = Map.of("type", "string",
             "description", "Le sujet visé : son nom, le nom de son dossier sous la racine du poste, ou son id.");
@@ -82,6 +86,41 @@ public class SubjectToolCatalog {
                                     "description", "Le périmètre, 1 000 caractères au plus.")),
                     "required", List.of("sujet", "perimetre")));
 
+    static final AgentTool MERGE_TOOL = new AgentTool(MERGE,
+            "FUSIONNE un ou plusieurs sujets de ce poste dans un sujet cible (« fusionne pentest-opera et pentest-aemi "
+                    + "dans pentests, sous-dossiers opera et aemi »). Le dossier de chaque source est déplacé dans le "
+                    + "dossier de la cible, sous son sous-dossier (jamais d'écrasement : un sous-dossier déjà présent "
+                    + "n'est pas touché et l'ancien dossier est signalé). Chantiers (renumérotés à la suite), attentes et "
+                    + "routines passent à la cible ; la conversation de chaque source reste lisible depuis la cible "
+                    + "(recall) ; les sources disparaissent de la liste. Les références aux anciens noms sur le poste "
+                    + "sont signalées, jamais réécrites. L'utilisateur confirme à l'écran (Autoriser / Refuser).",
+            Map.of("type", "object",
+                    "properties", Map.of(
+                            "sources", Map.of("type", "array", "minItems", 1, "maxItems", 10,
+                                    "items", Map.of("type", "object",
+                                            "properties", Map.of(
+                                                    "sujet", SUBJECT_PROP,
+                                                    "sous_dossier", Map.of("type", "string",
+                                                            "description", "Nom du sous-dossier dans la cible "
+                                                                    + "(défaut : le nom du dossier de la source).")),
+                                            "required", List.of("sujet"))),
+                            "cible", Map.of("type", "string",
+                                    "description", "Le sujet qui reçoit : nom, dossier ou id."),
+                            "dossiers", Map.of("type", "boolean",
+                                    "description", "Déplacer aussi les dossiers sur le poste (défaut true).")),
+                    "required", List.of("sources", "cible")));
+
+    static final AgentTool MOVE_TOOL = new AgentTool(MOVE,
+            "Déplace UN chantier d'un sujet vers un autre sujet de ce poste : il prend le numéro suivant de la cible ; "
+                    + "son plan, son historique et ses attentes le suivent. Les fichiers du poste ne bougent pas.",
+            Map.of("type", "object",
+                    "properties", Map.of(
+                            "sujet", SUBJECT_PROP,
+                            "chantier", Map.of("type", "integer", "description", "Le numéro du chantier."),
+                            "vers", Map.of("type", "string",
+                                    "description", "Le sujet qui reçoit : nom, dossier ou id.")),
+                    "required", List.of("sujet", "chantier", "vers")));
+
     /** Vrai si ce nom est un outil de ce catalogue. */
     public static boolean isSubjectTool(String name) {
         return name != null && NAMES.contains(name);
@@ -108,6 +147,8 @@ public class SubjectToolCatalog {
         tools.add(RESTORE_TOOL);
         tools.add(RENAME_TOOL);
         tools.add(SCOPE_TOOL);
+        tools.add(MERGE_TOOL);
+        tools.add(MOVE_TOOL);
         return List.copyOf(tools);
     }
 }

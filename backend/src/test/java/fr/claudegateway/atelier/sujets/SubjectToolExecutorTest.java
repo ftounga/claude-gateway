@@ -90,7 +90,7 @@ class SubjectToolExecutorTest {
         assertThat(new SubjectToolCatalog().toolsFor(userId, terminal)).isEmpty();
         terminal.setHostTerminal(true);
         assertThat(new SubjectToolCatalog().toolsFor(UUID.randomUUID(), terminal)).isEmpty();
-        assertThat(new SubjectToolCatalog().toolsFor(userId, terminal)).hasSize(4);
+        assertThat(new SubjectToolCatalog().toolsFor(userId, terminal)).hasSize(6);
     }
 
     @Test
@@ -182,7 +182,7 @@ class SubjectToolExecutorTest {
                 input("sujet", "pentest-opera", "nom", "pentests"), null);
 
         assertThat(out.error()).isFalse();
-        assertThat(out.content()).contains("désormais « pentests »").contains("ne sont pas réécrits");
+        assertThat(out.content()).contains("désormais « pentests »").contains("chantiers suivent").contains("non vérifiées");
         verify(folders).move(eq(userId), org.mockito.ArgumentMatchers.argThat(t -> hostId.equals(t.hostId())
                 && "".equals(t.projectPath())), eq("pentest-opera"), eq("pentests"));
     }
@@ -233,6 +233,130 @@ class SubjectToolExecutorTest {
         in.put("dossier", false);
         assertThat(executor.execute(userId, terminal, SubjectToolCatalog.RENAME, in, null).error()).isFalse();
         verify(folders, never()).move(any(), any(), anyString(), anyString());
+    }
+
+    private ObjectNode mergeInput(String target, String... sourcesAndSubs) {
+        ObjectNode in = json.createObjectNode();
+        in.put("cible", target);
+        var arr = in.putArray("sources");
+        for (int i = 0; i < sourcesAndSubs.length; i += 2) {
+            arr.addObject().put("sujet", sourcesAndSubs[i]).put("sous_dossier", sourcesAndSubs[i + 1]);
+        }
+        return in;
+    }
+
+    @Test
+    @DisplayName("Fusionner : confirmation obligatoire ; refus = ni dossier ni base touchés")
+    void mergeNeedsConfirmation() {
+        SubjectMergeService merger = mock(SubjectMergeService.class);
+        executor.setMerger(merger);
+        Workspace opera = subject("pentest-opera", hostId, userId);
+        Workspace pentests = subject("pentests", hostId, userId);
+        when(workspaces.listByHost(userId, hostId)).thenReturn(List.of(opera, pentests));
+
+        SubjectToolExecutor.Outcome out = executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentest-opera", "opera"), answering(false));
+
+        assertThat(out.error()).isTrue();
+        assertThat(asked).hasSize(1);
+        assertThat(asked.get(0)).contains("pentests").contains("pentests/opera").contains("Rien n'est écrasé");
+        verify(folders, never()).move(any(), any(), anyString(), anyString());
+        verify(merger, never()).merge(any(), any(), any());
+        assertThat(executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentest-opera", "opera"), null).error()).isTrue();
+        verify(merger, never()).merge(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Fusionner pentests (cas réel) : dossiers déjà en place → rien d'écrasé, anciens signalés, base fusionnée")
+    void mergePentestsRepair() {
+        SubjectMergeService merger = mock(SubjectMergeService.class);
+        executor.setMerger(merger);
+        Workspace opera = subject("pentest-opera", hostId, userId);
+        Workspace aemi = subject("pentest-aemi", hostId, userId);
+        Workspace pentests = subject("pentests", hostId, userId);
+        when(workspaces.listByHost(userId, hostId)).thenReturn(List.of(opera, aemi, pentests));
+        when(folders.move(eq(userId), any(), anyString(), anyString())).thenReturn(SubjectFolderOps.Outcome.TARGET_EXISTS);
+        when(folders.references(eq(userId), any(), eq("pentest-opera")))
+                .thenReturn(java.util.Optional.of(List.of("pentests/opera/STATE.md")));
+        when(folders.references(eq(userId), any(), eq("pentest-aemi"))).thenReturn(java.util.Optional.of(List.of()));
+        when(merger.merge(eq(userId), any(), eq(pentests.getId()))).thenReturn(new SubjectMergeService.Merged(
+                List.of(new fr.claudegateway.atelier.journey.SubjectJourneyService.Relocation(1, 3, "F001", true, 2)),
+                2));
+
+        SubjectToolExecutor.Outcome out = executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentest-opera", "opera", "pentest-aemi", "aemi"), answering(true));
+
+        assertThat(out.error()).isFalse();
+        assertThat(out.content()).contains("Fusion faite dans « pentests »").contains("chantiers 1→3")
+                .contains("TOUJOURS sur le poste").contains("pentests/opera/STATE.md")
+                .contains("aucun fichier du poste ne cite plus « pentest-aemi »");
+        verify(folders).move(eq(userId), any(), eq("pentest-opera"), eq("pentests/opera"));
+        verify(folders).move(eq(userId), any(), eq("pentest-aemi"), eq("pentests/aemi"));
+        verify(merger).merge(userId, opera.getId(), pentests.getId());
+        verify(merger).merge(userId, aemi.getId(), pentests.getId());
+    }
+
+    @Test
+    @DisplayName("Fusionner : poste injoignable → source non fusionnée ; échec en base → dossier remis en place")
+    void mergeFailures() {
+        SubjectMergeService merger = mock(SubjectMergeService.class);
+        executor.setMerger(merger);
+        Workspace opera = subject("pentest-opera", hostId, userId);
+        Workspace aemi = subject("pentest-aemi", hostId, userId);
+        Workspace pentests = subject("pentests", hostId, userId);
+        when(workspaces.listByHost(userId, hostId)).thenReturn(List.of(opera, aemi, pentests));
+        when(folders.move(eq(userId), any(), eq("pentest-opera"), anyString()))
+                .thenReturn(SubjectFolderOps.Outcome.UNREACHABLE);
+        when(folders.move(eq(userId), any(), eq("pentest-aemi"), anyString())).thenReturn(SubjectFolderOps.Outcome.DONE);
+        when(merger.merge(userId, aemi.getId(), pentests.getId()))
+                .thenThrow(new fr.claudegateway.atelier.InvalidArchiveException("Un chantier avance en autonomie."));
+
+        SubjectToolExecutor.Outcome out = executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentest-opera", "opera", "pentest-aemi", "aemi"), answering(true));
+
+        assertThat(out.error()).isTrue();
+        assertThat(out.content()).contains("Aucune fusion").contains("poste injoignable").contains("autonomie");
+        verify(merger, never()).merge(userId, opera.getId(), pentests.getId());
+        verify(folders).move(eq(userId), any(), eq("pentests/aemi"), eq("pentest-aemi"));
+    }
+
+    @Test
+    @DisplayName("Fusionner : sujet fusionné désigné → renvoi vers sa cible ; cible citée en source → refus")
+    void mergeGuards() {
+        executor.setMerger(mock(SubjectMergeService.class));
+        Workspace pentests = subject("pentests", hostId, userId);
+        Workspace tomb = subject("pentest-opera", hostId, userId);
+        tomb.setMergedIntoId(pentests.getId());
+        when(workspaces.listByHost(userId, hostId)).thenReturn(List.of(pentests));
+        when(workspaces.mergedOfHost(userId, hostId)).thenReturn(List.of(tomb));
+        when(workspaces.findOwned(userId, pentests.getId())).thenReturn(java.util.Optional.of(pentests));
+        assertThat(executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentest-opera", "opera"), answering(true)).content())
+                .contains("a été fusionné dans « pentests »");
+        assertThat(executor.execute(userId, terminal, SubjectToolCatalog.MERGE,
+                mergeInput("pentests", "pentests", "x"), answering(true)).content()).contains("aussi la cible");
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Déplacer un chantier : sans confirmation, fichiers intacts, numéro rendu")
+    void moveChantier() {
+        SubjectMergeService merger = mock(SubjectMergeService.class);
+        executor.setMerger(merger);
+        Workspace opera = subject("pentest-opera", hostId, userId);
+        Workspace pentests = subject("pentests", hostId, userId);
+        when(workspaces.listByHost(userId, hostId)).thenReturn(List.of(opera, pentests));
+        when(merger.moveChantier(userId, opera.getId(), 2, pentests.getId())).thenReturn(
+                new fr.claudegateway.atelier.journey.SubjectJourneyService.Relocation(2, 5, "F001", true, 1));
+        ObjectNode in = input("sujet", "pentest-opera", "vers", "pentests");
+        in.put("chantier", 2);
+        SubjectToolExecutor.Outcome out = executor.execute(userId, terminal, SubjectToolCatalog.MOVE, in, null);
+        assertThat(out.error()).isFalse();
+        assertThat(out.content()).contains("chantier 5").contains("n'ont pas bougé");
+        verify(folders, never()).move(any(), any(), anyString(), anyString());
+        assertThat(executor.execute(userId, terminal, SubjectToolCatalog.MOVE,
+                input("sujet", "pentest-opera", "vers", "pentests"), null).content()).contains("numéro du chantier");
     }
 
     @Test
