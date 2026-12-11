@@ -78,20 +78,17 @@ public final class OutputContractCheck {
                 kos.add("fichier d'actions « " + facts.actionsFile() + " » illisible : " + facts.actionsError());
             } else {
                 List<String> messages = messageBlocks(reply);
-                for (String line : actionLines(facts.actionsContent())) {
-                    Matcher category = CATEGORY.matcher(line);
-                    String cat = category.matches() ? category.group(1).strip().toLowerCase(Locale.ROOT) : "";
-                    String rest = category.matches() ? category.group(2) : line;
-                    String key = keyOf(rest.isBlank() ? line : rest);
+                for (ActionItem item : actionItems(facts.actionsContent())) {
+                    String key = item.key();
                     if (key.isEmpty()) {
                         continue;
                     }
-                    if (cat.startsWith("message")) {
+                    if (item.category().startsWith("message")) {
                         if (messages.stream().noneMatch(m -> flat(m).contains(flat(key)))) {
-                            kos.add("message attendu sans bloc ```message : « " + shorten(line) + " »");
+                            kos.add("message attendu sans bloc ```message : « " + shorten(item.line()) + " »");
                         }
                     } else if (!flatReply.contains(flat(key))) {
-                        kos.add("action absente de la réponse : « " + shorten(line) + " »");
+                        kos.add("action absente de la réponse : « " + shorten(item.line()) + " »");
                     }
                 }
             }
@@ -121,6 +118,79 @@ public final class OutputContractCheck {
             }
         }
         return kos.size() > MAX_KOS ? List.copyOf(kos.subList(0, MAX_KOS)) : List.copyOf(kos);
+    }
+
+    /** Un titre de section « catégorie (N) » : il fixe la catégorie des lignes qui suivent (SF-296-07). */
+    private static final Pattern SECTION = Pattern.compile("^#{1,6}\\s+(.+?)\\s*\\(\\s*\\d+\\s*\\)\\s*$");
+    /** Une catégorie déclarée par la ligne elle-même : {@code cat : reste} ou {@code [cat] reste}. */
+    private static final Pattern EXPLICIT = Pattern.compile(
+            "^\\s*(?:[-*+]\\s+)?(?:\\[([\\p{L}][\\p{L} _-]{0,30})\\]\\s*:?|([\\p{L}][\\p{L} _-]{0,30}?)\\s*:)\\s*(.*)$");
+    private static final int MESSAGE_KEY_CHARS = 40;
+
+    /**
+     * Une action du fichier : sa catégorie (minuscules, vide si aucune), sa ligne, et sa clé — la première clé de
+     * ticket ; à défaut, pour une ligne en champs {@code a | b | … | texte} rangée sous une section, le début du texte
+     * (dernier champ) pour un message, le premier champ sinon ; à défaut, le texte après la catégorie.
+     */
+    record ActionItem(String category, String line, String key) {
+    }
+
+    /**
+     * Les actions d'un fichier (SF-296-07). Un titre {@code ## catégorie (N)} fixe la catégorie des lignes qui suivent,
+     * tant qu'une ligne n'en déclare pas une elle-même ({@code cat : …}, {@code [cat] …}) ; un autre titre la remet
+     * à zéro. Sans section, la forme d'avant : {@code cat : …} ou {@code cat | …} en tête de ligne.
+     */
+    static List<ActionItem> actionItems(String content) {
+        List<ActionItem> items = new ArrayList<>();
+        if (content == null) {
+            return items;
+        }
+        String section = null;
+        for (String raw : content.split("\\R")) {
+            String s = raw.strip();
+            if (s.startsWith("#")) {
+                Matcher title = SECTION.matcher(s);
+                section = title.matches() ? title.group(1).strip().toLowerCase(Locale.ROOT) : null;
+                continue;
+            }
+            if (s.isEmpty() || s.startsWith("<!--") || s.matches("[-=|:\\s]+")) {
+                continue;
+            }
+            if (section != null) {
+                Matcher explicit = EXPLICIT.matcher(s);
+                if (explicit.matches() && !s.substring(0, Math.max(0, s.indexOf(':'))).contains("|")) {
+                    String cat = (explicit.group(1) != null ? explicit.group(1) : explicit.group(2)).strip()
+                            .toLowerCase(Locale.ROOT);
+                    String rest = explicit.group(3);
+                    items.add(new ActionItem(cat, s, keyOf(rest.isBlank() ? s : rest)));
+                    continue;
+                }
+                items.add(new ActionItem(section, s, sectionKey(section, s)));
+                continue;
+            }
+            Matcher category = CATEGORY.matcher(s);
+            String cat = category.matches() ? category.group(1).strip().toLowerCase(Locale.ROOT) : "";
+            String rest = category.matches() ? category.group(2) : s;
+            items.add(new ActionItem(cat, s, keyOf(rest.isBlank() ? s : rest)));
+        }
+        return items;
+    }
+
+    /** La clé d'une ligne rangée sous une section. */
+    private static String sectionKey(String section, String line) {
+        Matcher ticket = TICKET.matcher(line);
+        if (ticket.find()) {
+            return ticket.group();
+        }
+        String body = line.replaceFirst("^[-*+]\\s+", "");
+        if (!body.contains("|")) {
+            return keyOf(body);
+        }
+        String[] fields = body.split("\\|");
+        String chosen = section.startsWith("message") ? fields[fields.length - 1] : fields[0];
+        String flatField = chosen.replaceAll("[*_`]", "").replaceAll("\\s+", " ").strip();
+        int max = section.startsWith("message") ? MESSAGE_KEY_CHARS : KEY_CHARS;
+        return flatField.length() > max ? flatField.substring(0, max).strip() : flatField;
     }
 
     /** Les lignes d'action d'un fichier : non vides, hors titres {@code #}, commentaires et séparateurs. */
