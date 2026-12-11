@@ -2809,6 +2809,30 @@ public class AtelierChatService implements RelayInterruptTarget {
         return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
     }
 
+    /**
+     * F-295 / SF-295-03 — rattache au chantier {@code chantier} le message de l'utilisateur et ses précisions de ce tour,
+     * s'ils ne le sont à aucun. Sous {@code user_id} + {@code workspace_id}. Best-effort : un échec laisse le tour dans
+     * le fil du sujet.
+     */
+    private void attachTurnToChantier(UUID userId, UUID workspaceId, UUID userMessageId, List<UUID> steerIds,
+            int chantier) {
+        List<UUID> ids = new ArrayList<>();
+        if (userMessageId != null) {
+            ids.add(userMessageId);
+        }
+        if (steerIds != null) {
+            ids.addAll(steerIds);
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            messageRepository.attachToChantier(userId, workspaceId, ids, chantier);
+        } catch (RuntimeException e) {
+            log.debug("Tour non rattaché à son chantier (best-effort) : {}", e.getClass().getSimpleName());
+        }
+    }
+
     /** Exécute un outil du parcours (F-176) : le terminal et le compte sont ceux du tour. */
     private ToolOutcome applyJourneyTool(UUID userId, Workspace workspace, AgentToolCall call,
             List<String> userWordsOfTurn) {
@@ -2820,7 +2844,32 @@ public class AtelierChatService implements RelayInterruptTarget {
         // ce tour (message et précisions) sert à vérifier la citation d'un « go ».
         fr.claudegateway.atelier.journey.JourneyToolExecutor.Outcome outcome = journeyToolExecutor.execute(userId,
                 workspace, call.name(), call.input(), turnContext(userId, workspace, userWordsOfTurn));
+        if (!outcome.error()) {
+            noteAdvancedChantier(userId, workspace, call);
+        }
         return outcome.error() ? ToolOutcome.error(outcome.content()) : ToolOutcome.info(outcome.content());
+    }
+
+    /**
+     * F-295 / SF-295-03 — un outil du parcours qui a fait avancer un chantier depuis le fil du sujet le note sur le tour :
+     * le chantier nommé, sinon le focus lu après l'appel. Best-effort : une lecture qui casse ne note rien.
+     */
+    private void noteAdvancedChantier(UUID userId, Workspace workspace, AgentToolCall call) {
+        if (workspace.getTurnChantier() != null
+                || !fr.claudegateway.atelier.journey.JourneyToolCatalog.ADVANCING.contains(call.name())) {
+            return;
+        }
+        try {
+            Integer number = fr.claudegateway.atelier.journey.JourneyToolExecutor.chantier(call.input());
+            if (number == null && journeyService != null) {
+                fr.claudegateway.atelier.journey.SubjectJourney focus = journeyService.forTurn(userId,
+                        workspace.getId());
+                number = focus == null || focus.getChantierNumber() <= 0 ? null : focus.getChantierNumber();
+            }
+            workspace.noteTurnAdvancedChantier(number);
+        } catch (RuntimeException e) {
+            log.debug("Chantier avancé non noté (best-effort) : {}", e.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -3517,6 +3566,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-221 / SF-221-01 : le fil du tour voyage avec l'instance chargée pour CE tour, jamais persisté.
         workspace.setTurnChantier(chantier);
         workspace.setTurnOutOfPlan(false); // F-274 / SF-274-01 : le couloir ne vaut que pour le tour qui l'ouvre
+        workspace.resetTurnAdvancedChantiers(); // F-295 / SF-295-03 : les chantiers avancés ne valent que pour ce tour
         // F-221 / SF-221-05 : le fil est-il montré dans un volet du split ? (marque posée par l'écran)
         workspace.setTurnSplitView(chantier != null && splitLanes.contains(turnKey(userId, workspaceId, chantier)));
         // F-161 / SF-161-01 : LA PORTE. Un tour qui a besoin du poste et ne l'aura pas doit être
@@ -5193,9 +5243,16 @@ public class AtelierChatService implements RelayInterruptTarget {
                 log.debug("Compteur Jarvis : tour Opus non compté ({})", e.getClass().getSimpleName());
             }
         }
+        // F-295 / SF-295-03 : le tour se rattache au chantier qu'il a fait avancer (fil du sujet), jamais au seul fait
+        // qu'un chantier soit ouvert ; le message et les précisions de l'utilisateur suivent sa réponse.
+        Integer attributedChantier = workspace.turnAttributedChantier();
+        if (workspace.getTurnChantier() == null && attributedChantier != null) {
+            attachTurnToChantier(userId, workspaceId, savedUserMessage == null ? null : savedUserMessage.getId(),
+                    steerIdsOfTurn, attributedChantier);
+        }
         AtelierMessage assistant = messageRepository.save(AtelierMessage.builder()
                 .workspaceId(workspaceId).userId(userId).role("ASSISTANT")
-                .chantierNumber(workspace.getTurnChantier())
+                .chantierNumber(attributedChantier)
                 // F-231 / SF-231-06 : la réponse d'un tour né à la voix porte la même marque.
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .content(reply)

@@ -5,9 +5,11 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /** Persistance des messages Atelier (F-28 / SF-28-02). Lecture toujours filtrée sur {@code user_id}. */
 @Repository
@@ -203,4 +205,16 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
     /** F-245 / SF-245-03 — un message du compte (la ligne-lien à terminer) ; isolation {@code user_id}. */
     java.util.Optional<AtelierMessage> findByIdAndUserId(UUID id, UUID userId);
 
+
+    /**
+     * Rattache au chantier {@code chantier} les messages {@code ids} encore sans chantier (F-295 / SF-295-03) — le
+     * message et les précisions d'un tour du fil du sujet qui a fait avancer ce chantier. Toujours sous {@code user_id}
+     * + {@code workspace_id} ; un message déjà rattaché n'est jamais déplacé.
+     */
+    @Modifying
+    @Transactional
+    @Query("update AtelierMessage m set m.chantierNumber = :chantier where m.userId = :userId "
+            + "and m.workspaceId = :workspaceId and m.id in :ids and m.chantierNumber is null")
+    int attachToChantier(@Param("userId") UUID userId, @Param("workspaceId") UUID workspaceId,
+            @Param("ids") List<UUID> ids, @Param("chantier") Integer chantier);
 }

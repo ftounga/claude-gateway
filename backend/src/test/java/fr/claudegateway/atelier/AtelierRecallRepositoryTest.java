@@ -205,4 +205,26 @@ class AtelierRecallRepositoryTest {
         assertThat(rows.get(0)[0]).isEqualTo(aliceWs1);
         assertThat(((OffsetDateTime) rows.get(0)[1]).toInstant()).isEqualTo(t.plusHours(2).toInstant());
     }
+
+    @Test
+    @DisplayName("F-295 / SF-295-03 : attachToChantier ne touche ni un autre compte, ni un autre sujet, ni un message déjà rattaché")
+    void attachToChantierIsIsolated() {
+        UUID mine = messageRepository.save(AtelierMessage.builder().workspaceId(aliceWs1).userId(aliceId)
+                .role("USER").content("pose le plan").build()).getId();
+        UUID already = messageRepository.save(AtelierMessage.builder().workspaceId(aliceWs1).userId(aliceId)
+                .role("USER").content("dans le fil du 2").chantierNumber(2).build()).getId();
+        UUID otherWs = messageRepository.save(AtelierMessage.builder().workspaceId(aliceWs2).userId(aliceId)
+                .role("USER").content("autre sujet").build()).getId();
+        UUID bobs = messageRepository.save(AtelierMessage.builder().workspaceId(aliceWs1).userId(bobId)
+                .role("USER").content("message de Bob").build()).getId();
+
+        int updated = messageRepository.attachToChantier(aliceId, aliceWs1,
+                java.util.List.of(mine, already, otherWs, bobs), 4);
+
+        assertThat(updated).isEqualTo(1);
+        assertThat(messageRepository.findById(mine).orElseThrow().getChantierNumber()).isEqualTo(4);
+        assertThat(messageRepository.findById(already).orElseThrow().getChantierNumber()).isEqualTo(2);
+        assertThat(messageRepository.findById(otherWs).orElseThrow().getChantierNumber()).isNull();
+        assertThat(messageRepository.findById(bobs).orElseThrow().getChantierNumber()).isNull();
+    }
 }
