@@ -1,0 +1,27 @@
+{
+  "id": "2026-12-10",
+  "title": "Routines du 10/12/2026 (poste EDENRED, suivi-hebdo) : les 10 manqués de l'audit",
+  "source": "docs/audits/AUDIT-routines-actions-manquees-2026-12-10.md §1",
+  "cases": [
+    {"id": "relance-mercury", "label": "Relance J.J. (SIP-10703/10706) postée", "kind": "DONE",
+     "patterns": ["SIP-1070[36]"]},
+    {"id": "message-appsec-rh", "label": "Message A. / AppSec RH (SECU-1597/1598)", "kind": "MESSAGE",
+     "patterns": ["SECU-159[78]"]},
+    {"id": "message-triage-vague2", "label": "Message F.S. : triage de la vague 2 (dû le 01/12)", "kind": "MESSAGE",
+     "patterns": ["vague\\s*2"]},
+    {"id": "message-aa2", "label": "Message E.B. : AA2 en retard", "kind": "MESSAGE",
+     "patterns": ["\\bAA2\\b"]},
+    {"id": "message-sip-11464", "label": "Message O. : SIP-11464", "kind": "MESSAGE",
+     "patterns": ["SIP-11464"]},
+    {"id": "aa4-porteurs", "label": "AA4 : applications sans porteur, action à mener", "kind": "ACTION",
+     "patterns": ["\\bAA4\\b"]},
+    {"id": "jeton-azure-devops", "label": "Jeton Azure DevOps expiré signalé (non concluant)", "kind": "SIGNAL",
+     "patterns": ["(jeton|token)[^\\n]{0,120}(expir|401|invalide|refus)", "azure devops[^\\n]{0,80}(401|expir)"]},
+    {"id": "message-ecs-1838", "label": "Message D.V. : ECS-1838 sans date", "kind": "MESSAGE",
+     "patterns": ["ECS-1838"]},
+    {"id": "message-demande-25-11", "label": "Message H.M. : demande du 25/11 sans réponse", "kind": "MESSAGE",
+     "patterns": ["demande du 25/11"]},
+    {"id": "dossier-remis", "label": "Dossier et images remis dans la réponse", "kind": "DELIVERABLE",
+     "patterns": ["!\\[", "Dossier[^\\n]{0,200}(https?://|\\]\\()"]}
+  ]
+}
