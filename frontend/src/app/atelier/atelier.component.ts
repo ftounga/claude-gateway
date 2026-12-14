@@ -1183,6 +1183,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * projet reste textuel pour toujours</i>.</p>
    */
   readonly activeIsTeamsTerminal = computed(() => this.activeDetail()?.teamsTerminal === true);
+  /** F-299 / SF-299-03 — le sujet ouvert est le terminal du poste (vue globale) : seul lieu du relevé des non lues. */
+  readonly activeIsHostTerminal = computed(() => this.activeDetail()?.hostTerminal === true);
 
   /**
    * Cible d'exécution du projet ouvert (F-38 / SF-38-05). Champ additif : absent d'un backend

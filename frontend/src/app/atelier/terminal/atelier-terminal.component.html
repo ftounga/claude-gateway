@@ -2124,12 +2124,15 @@
               <span>{{ s.label }}</span>
             </button>
           }
-          <!-- F-299 / SF-299-02 — relever TOUTES les conversations non lues : la liste et l'annonce d'abord. -->
-          <button mat-menu-item type="button" class="terminal-teams-scope-item terminal-teams-unread"
-                  (click)="readTeams('unread')">
-            <mat-icon>mark_chat_unread</mat-icon>
-            <span>Toutes mes conversations non lues</span>
-          </button>
+          <!-- F-299 / SF-299-02 — relever TOUTES les conversations non lues : la liste et l'annonce d'abord.
+               SF-299-03 : seulement dans le terminal du poste (vue globale) ; un sujet garde les 4 portées. -->
+          @if (teamsUnreadAllowed) {
+            <button mat-menu-item type="button" class="terminal-teams-scope-item terminal-teams-unread"
+                    (click)="readTeams('unread')">
+              <mat-icon>mark_chat_unread</mat-icon>
+              <span>Toutes mes conversations non lues</span>
+            </button>
+          }
         </mat-menu>
       }
       <!-- F-145 / SF-145-01 — DICTER sa demande. La barre d'espace seule sert à écrire : le micro

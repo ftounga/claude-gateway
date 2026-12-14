@@ -55,6 +55,8 @@ class TeamsUiaCollectApiIntegrationTest {
     private String adaToken;
     private Workspace subject;
     private Workspace sandbox;
+    /** F-299 / SF-299-03 — le terminal du poste, seul lieu du relevé des non lues. */
+    private Workspace central;
     private String bobToken;
     private User bob;
 
@@ -68,6 +70,9 @@ class TeamsUiaCollectApiIntegrationTest {
         host = hostRepository.save(host);
         subject = workspaceRepository.save(Workspace.builder().userId(ada.getId()).name("ER1J").hostId(host.getId())
                 .projectPath("er1j").executionTarget(WorkspaceExecutionTarget.RUNNER).build());
+        central = workspaceRepository.save(Workspace.builder().userId(ada.getId()).name("Terminal du poste")
+                .hostId(host.getId()).projectPath("").hostTerminal(true)
+                .executionTarget(WorkspaceExecutionTarget.RUNNER).build());
         sandbox = workspaceRepository.save(Workspace.builder().userId(ada.getId()).name("bac")
                 .executionTarget(WorkspaceExecutionTarget.SANDBOX).build());
         bob = seedUser("bob-" + UUID.randomUUID() + "@example.com");
@@ -102,20 +107,34 @@ class TeamsUiaCollectApiIntegrationTest {
         mockMvc.perform(as(post(url(subject, "/collect?scope=today")), bobToken)).andExpect(status().isNotFound());
     }
 
-    /** F-299 / SF-299-01 — liste et relevé des non lues : refus lisibles, cloisonnés par compte. */
+    /**
+     * F-299 / SF-299-01 + SF-299-03 — liste et relevé des non lues : seulement depuis le terminal du poste ; refus
+     * lisibles, cloisonnés par compte (404 avant la règle du central).
+     */
     @Test
     void nonLuesCloisonneesEtRefusLisibles() throws Exception {
-        mockMvc.perform(as(get(url(subject, "/unread")), adaToken))
+        mockMvc.perform(as(get(url(central, "/unread")), adaToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
-        mockMvc.perform(as(get(url(sandbox, "/unread")), adaToken))
+        mockMvc.perform(as(post(url(central, "/collect?scope=unread")), adaToken))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.message").value(TeamsUiaCollectService.NO_HOST));
-        mockMvc.perform(as(post(url(subject, "/collect?scope=unread")), adaToken))
+                .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
+        for (Workspace notCentral : new Workspace[] {subject, sandbox}) {
+            mockMvc.perform(as(get(url(notCentral, "/unread")), adaToken))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error").value("unread_central_only"))
+                    .andExpect(jsonPath("$.message").value(TeamsUiaCollectService.UNREAD_CENTRAL_ONLY));
+            mockMvc.perform(as(post(url(notCentral, "/collect?scope=unread")), adaToken))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.error").value("unread_central_only"));
+        }
+        // Les portées F-298 restent offertes dans un sujet.
+        mockMvc.perform(as(post(url(subject, "/collect?scope=last_read")), adaToken))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
         mockMvc.perform(as(get(url(subject, "/unread")), bobToken)).andExpect(status().isNotFound());
         mockMvc.perform(as(post(url(subject, "/collect?scope=unread")), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(get(url(central, "/unread")), bobToken)).andExpect(status().isNotFound());
     }
 
     @Test

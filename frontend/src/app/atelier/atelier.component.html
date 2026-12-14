@@ -241,6 +241,7 @@
     (depositCancel)="cancelDeposit()"
     (depositRemove)="onDepositRemove($event)"
     [teamsUiaShown]="teamsUiaShown()"
+    [teamsUnreadAllowed]="activeIsHostTerminal()"
     [teamsUiaBusy]="teamsUiaBusy()"
     (teamsUiaRead)="onTeamsUiaRead(false, $event)"
     [teamsPreview]="teamsPreview()"
