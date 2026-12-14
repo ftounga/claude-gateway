@@ -335,4 +335,48 @@ describe('TeamsPreviewComponent (F-285 / SF-285-02)', () => {
     const bubbleHeaders = Array.from(root().querySelectorAll('.tb__group')).map((h) => h.textContent?.trim());
     expect(bubbleHeaders).toEqual(['Projet X', 'Roster']);
   });
+
+  describe('F-302 / SF-302-02 — envoyés détectés', () => {
+    const detected = { messageId: 'm1', blockIndex: 0, excerpt: 'Peux-tu valider la demande d’accès ?',
+      recipient: 'Monica Dupont', score: 92, conversation: 'DUPONT Monica', teamsTime: '14/12 14:05' };
+    const proposed = { messageId: 'm2', blockIndex: 1, excerpt: 'La recette est décalée à lundi.',
+      recipient: null, score: 63, conversation: 'Projet Alpha | Général', teamsTime: '14/12 14:10' };
+
+    it('montre les envoyés détectés et les propositions ; « Marquer envoyé » émet la proposition', () => {
+      const marks: string[] = [];
+      fixture.componentInstance.markProposed.subscribe((item) => marks.push(item.messageId));
+      fixture.componentRef.setInput('preview', fakePreview({ detection: { detected: [detected], proposed: [proposed] } }));
+      fixture.detectChanges();
+
+      const lines = root().querySelectorAll('.tp__detect-line');
+      expect(lines.length).toBe(2);
+      expect(lines[0].textContent).toContain('Envoyé détecté');
+      expect(lines[0].textContent).toContain('à Monica Dupont · DUPONT Monica · Teams 14/12 14:05 · 92 %');
+      expect(lines[1].textContent).toContain('Peut-être envoyé');
+      expect(lines[1].textContent).toContain('63 %');
+      expect(lines[0].querySelector('.tp__detect-mark')).toBeNull();
+
+      (lines[1].querySelector('.tp__detect-mark') as HTMLButtonElement).click();
+      expect(marks).toEqual(['m2']);
+    });
+
+    it('une proposition marquée se lit « Marqué envoyé » ; pendant un marquage, le bouton est désactivé', () => {
+      fixture.componentRef.setInput('preview', fakePreview({ detection: { detected: [], proposed: [proposed] } }));
+      fixture.componentRef.setInput('markingProposal', 'm2#1');
+      fixture.detectChanges();
+      expect((root().querySelector('.tp__detect-mark') as HTMLButtonElement).disabled).toBeTrue();
+
+      fixture.componentRef.setInput('markingProposal', null);
+      fixture.componentRef.setInput('markedProposals', new Set(['m2#1']));
+      fixture.detectChanges();
+      expect(root().querySelector('.tp__detect-mark')).toBeNull();
+      expect(root().querySelector('.tp__detect-line')?.textContent).toContain('Marqué envoyé');
+    });
+
+    it('sans détection : rien', () => {
+      fixture.componentRef.setInput('preview', fakePreview({ detection: null }));
+      fixture.detectChanges();
+      expect(root().querySelector('.tp__detect')).toBeNull();
+    });
+  });
 });

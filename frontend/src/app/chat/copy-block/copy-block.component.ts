@@ -49,6 +49,9 @@ export class CopyBlockComponent implements OnDestroy {
   /** Instant de l'envoi marqué (ISO), ou `null` s'il n'est pas marqué (F-211). */
   readonly sentAt = input<string | null>(null);
 
+  /** F-302 / SF-302-02 — l'envoi a été reconnu dans une capture Teams : « Envoyé (vu dans Teams) ». */
+  readonly sentDetected = input(false);
+
   /** Vrai pendant l'appel au serveur : les gestes d'envoi sont désactivés (F-211). */
   readonly sendBusy = input(false);
 
