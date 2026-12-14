@@ -7,7 +7,7 @@
 `F-299` — Relever mes conversations Teams non lues en un geste (accessibilité Windows)
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-14
