@@ -676,12 +676,17 @@ describe('AtelierComponent', () => {
 
       component.onTeamsUiaRead();
 
-      expect(collect).toHaveBeenCalledWith('w1', false);
+      expect(collect).toHaveBeenCalledWith('w1', false, null);
       expect(component.teamsPreview()?.result?.id).toBe('c1');
       expect(component.teamsPreview()?.loading).toBeFalse();
       expect(component.draft()).toBe('regarde');
       expect(component.depositNotices()).toEqual([]);
       expect(component.teamsUiaBusy()).toBeFalse();
+
+      // F-298 / SF-298-02 — une portée du menu ▾ part telle quelle et reste connue de l'aperçu.
+      component.onTeamsUiaRead(false, 'last50');
+      expect(collect).toHaveBeenCalledWith('w1', false, 'last50');
+      expect(component.teamsPreview()?.scope).toBe('last50');
     });
 
     it('Ajouter puis envoyer : le texte F-283 (saisie, bloc, capture) part avec la collecte et la carte', () => {

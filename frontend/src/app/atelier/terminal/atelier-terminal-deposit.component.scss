@@ -46,6 +46,20 @@
   color: var(--cg-text-secondary);
 }
 
+// F-298 / SF-298-02 — le bouton Teams et son ▾ des portées, accolés : un seul groupe, le ▾ plus étroit.
+.terminal-teams-group {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.terminal-teams-scope.mat-mdc-icon-button {
+  width: 24px;
+  margin-left: -8px;
+  padding: 0;
+  color: var(--cg-text-secondary);
+}
+
 // F-169 / SF-169-01 — PIÈCES JOINTES AU MESSAGE, en puces compactes DANS le composer (et non plus
 // une bande figée hors du fil, jamais purgée). Le groupe occupe une ligne entière du composer
 // `flex-wrap` (desktop ET mobile sticky), AU-DESSUS de la rangée de saisie. Aucune couleur nouvelle :

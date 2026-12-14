@@ -39,6 +39,38 @@ export interface TeamsPreviewMessage {
   fresh?: boolean;
 }
 
+/**
+ * F-298 — jusqu'où remonter la conversation Teams : depuis le dernier envoi à ce sujet (défaut du clic), ce qui est à
+ * l'écran (sans défilement), aujourd'hui, ou les 50 derniers messages.
+ */
+export type TeamsUiaScope = 'last_read' | 'screen' | 'today' | 'last50';
+
+/** F-298 — les portées proposées par le menu ▾ du bouton, dans l'ordre. */
+export const TEAMS_SCOPES: { scope: TeamsUiaScope; label: string }[] = [
+  { scope: 'last_read', label: 'Depuis ma dernière lecture' },
+  { scope: 'screen', label: "Ce qui est à l'écran" },
+  { scope: 'today', label: "Aujourd'hui" },
+  { scope: 'last50', label: 'Les 50 derniers' },
+];
+
+/**
+ * F-298 / SF-298-01 — ce que la lecture a fait : messages récupérés et leur étendue, raison d'arrêt, effet visible
+ * sur Teams (défilement puis retour en bas).
+ */
+export interface TeamsHistoryView {
+  scope: TeamsUiaScope | string;
+  count: number;
+  fromIso: string | null;
+  toIso: string | null;
+  scrolled: boolean;
+  steps: number;
+  restored: boolean;
+  stop: string | null;
+  stopLabel: string | null;
+  trace: string | null;
+  notice: string | null;
+}
+
 /** Le sujet où la conversation part d'habitude, quand ce n'est pas le sujet courant (F-285, D3). */
 export interface TeamsUsualSubject {
   id: string;
@@ -63,6 +95,8 @@ export interface TeamsUiaCollectResult {
   status?: 'PREVIEW' | 'PENDING' | 'SENT' | 'CANCELLED';
   origin?: 'SUJET' | 'RACCOURCI';
   createdAt?: string | null;
+  /** F-298 — la remontée de l'historique ; absente pour une lecture de l'écran. */
+  history?: TeamsHistoryView | null;
 }
 
 /** La carte Teams d'un message du fil (F-285 / SF-285-01) : ce que le message a envoyé, en lecture seule. */
@@ -135,10 +169,21 @@ export class TeamsUiaService {
       `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia`);
   }
 
-  /** Lit la conversation ouverte et rend l'aperçu des messages nouveaux pour ce sujet (`all` : tous). Rien n'est consommé. */
-  collect(workspaceId: string, all = false): Observable<TeamsUiaCollectResult> {
+  /**
+   * Lit la conversation ouverte et rend l'aperçu des messages nouveaux pour ce sujet (`all` : tous). Rien n'est
+   * consommé. F-298 : `scope` dit jusqu'où remonter ; absent, le serveur remonte depuis le dernier envoi à ce sujet.
+   */
+  collect(workspaceId: string, all = false, scope: TeamsUiaScope | null = null): Observable<TeamsUiaCollectResult> {
+    const params: string[] = [];
+    if (all) {
+      params.push('all=true');
+    }
+    if (scope) {
+      params.push(`scope=${encodeURIComponent(scope)}`);
+    }
     return this.http.post<TeamsUiaCollectResult>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/collect${all ? '?all=true' : ''}`, null);
+      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/collect`
+      + (params.length > 0 ? `?${params.join('&')}` : ''), null);
   }
 
   /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */

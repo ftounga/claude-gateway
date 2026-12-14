@@ -23,7 +23,7 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { TeamsCard, TeamsUiaCollectResult, TeamsUiaService } from '../core/services/teams-uia.service';
+import { TeamsCard, TeamsUiaCollectResult, TeamsUiaScope, TeamsUiaService } from '../core/services/teams-uia.service';
 import { cardOf } from '../shared/teams-uia/teams-view';
 import { TeamsCaptureRef } from '../shared/teams-uia/teams-preview.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -923,7 +923,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * F-285 / SF-285-02 — L'APERÇU TEAMS du composer : `loading` pendant la lecture, puis ce qui partira. `null` :
    * fermé. Il appartient au sujet ouvert (`workspaceId`).
    */
-  readonly teamsPreview = signal<{ workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null }
+  readonly teamsPreview = signal<{ workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
+    /** F-298 — la portée demandée (`null` : le défaut du clic, depuis la dernière lecture). */
+    scope?: TeamsUiaScope | null }
     | null>(null);
   /** F-285 / SF-285-02 — « Tout inclure » en cours. */
   readonly teamsPreviewBusy = signal(false);
@@ -4048,7 +4050,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
    * F-283 / SF-283-03, refait par F-285 / SF-285-02 (D1) — Le bouton « Teams » : lit la conversation ouverte sur le
    * poste du sujet et montre l'APERÇU de ce qui partira. Rien n'est inséré ni consommé avant « Ajouter » puis l'envoi.
    */
-  onTeamsUiaRead(all = false): void {
+  onTeamsUiaRead(all = false, scope: TeamsUiaScope | null = null): void {
     const id = this.activeWorkspaceId();
     if (!id || this.teamsUiaBusy()) {
       return;
@@ -4056,8 +4058,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
     // Un aperçu déjà ouvert est remplacé (rien n'est consommé).
     this.dropTeamsOf((workspaceId) => workspaceId === id, true);
     this.teamsUiaBusy.set(true);
-    this.teamsPreview.set({ workspaceId: id, loading: true, result: null });
-    this.teamsUia.collect(id, all).subscribe({
+    this.teamsPreview.set({ workspaceId: id, loading: true, result: null, scope });
+    this.teamsUia.collect(id, all, scope).subscribe({
       next: (result) => {
         this.teamsUiaBusy.set(false);
         const open = this.teamsPreview();
@@ -4066,7 +4068,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
           this.teamsUia.cancel(id, result.id).subscribe({ error: () => undefined });
           return;
         }
-        this.teamsPreview.set({ workspaceId: id, loading: false, result });
+        this.teamsPreview.set({ workspaceId: id, loading: false, result, scope });
       },
       error: (err: unknown) => {
         this.teamsUiaBusy.set(false);

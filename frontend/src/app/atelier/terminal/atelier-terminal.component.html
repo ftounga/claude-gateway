@@ -1965,6 +1965,7 @@
         class="terminal-teams-preview"
         [preview]="teamsPreview.result"
         [loading]="teamsPreview.loading"
+        [scope]="teamsPreview.scope ?? null"
         [busy]="teamsPreviewBusy"
         [hostName]="teamsHostName"
         [subjectName]="projectName"
@@ -2088,17 +2089,40 @@
       <!-- F-283 / SF-283-03 — TEAMS : insère les messages NOUVEAUX de la conversation Teams ouverte sur le
            poste du sujet (lecture seule, à la demande). Pendant un tour, l'envoi devient une précision (F-282). -->
       @if (teamsUiaShown && !readOnly) {
+        <!-- F-298 / SF-298-02 — le clic remonte la conversation jusqu'au dernier envoi à ce sujet ; le ▾ accolé
+             propose les autres portées (écran, aujourd'hui, 50 derniers). -->
+        <span class="terminal-teams-group">
         <button
           mat-icon-button
           type="button"
           class="terminal-teams-uia"
           (click)="readTeams()"
           [disabled]="teamsUiaBusy || depositing"
-          aria-label="Voir les nouveaux messages de la conversation Teams ouverte avant de les ajouter"
-          matTooltip="Teams : voir les nouveaux messages de la conversation ouverte, puis les ajouter"
+          aria-label="Voir les messages Teams arrivés depuis ma dernière lecture, avant de les ajouter"
+          matTooltip="Teams : remonter la conversation ouverte depuis ma dernière lecture, puis voir avant d'ajouter"
         >
           <mat-icon>{{ teamsUiaBusy ? 'hourglass_top' : 'forum' }}</mat-icon>
         </button>
+        <button
+          mat-icon-button
+          type="button"
+          class="terminal-teams-scope"
+          [matMenuTriggerFor]="teamsScopeMenu"
+          [disabled]="teamsUiaBusy || depositing"
+          aria-label="Choisir jusqu'où lire la conversation Teams"
+          matTooltip="Jusqu'où lire Teams"
+        >
+          <mat-icon>arrow_drop_down</mat-icon>
+        </button>
+        </span>
+        <mat-menu #teamsScopeMenu="matMenu" class="terminal-teams-scope-menu">
+          @for (s of teamsScopes; track s.scope) {
+            <button mat-menu-item type="button" class="terminal-teams-scope-item" (click)="readTeams(s.scope)">
+              <mat-icon>{{ s.scope === 'last_read' ? 'check' : '' }}</mat-icon>
+              <span>{{ s.label }}</span>
+            </button>
+          }
+        </mat-menu>
       }
       <!-- F-145 / SF-145-01 — DICTER sa demande. La barre d'espace seule sert à écrire : le micro
            s'ouvre au maintien du bouton, ou de Ctrl/⌘ + Espace. La dictée ÉCRIT, elle n'envoie

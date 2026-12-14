@@ -2814,9 +2814,19 @@ describe('AtelierTerminalComponent', () => {
       fixture.detectChanges();
       const order: string[] = [];
       component.filesCaret.subscribe(() => order.push('caret'));
-      component.teamsUiaRead.subscribe(() => order.push('read'));
+      component.teamsUiaRead.subscribe((scope) => order.push(`read:${scope}`));
       (fixture.nativeElement.querySelector('.terminal-teams-uia') as HTMLButtonElement).click();
-      expect(order).toEqual(['caret', 'read']);
+      expect(order).toEqual(['caret', 'read:null']);
+
+      // F-298 / SF-298-02 — le ▾ accolé propose 4 portées ; chacune lance la lecture avec sa portée.
+      (fixture.nativeElement.querySelector('.terminal-teams-scope') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const items = Array.from(document.querySelectorAll('.terminal-teams-scope-item')) as HTMLButtonElement[];
+      expect(items.map((b) => b.querySelector('span:not(.mat-icon)')?.textContent?.trim())).toEqual([
+        'Depuis ma dernière lecture', "Ce qui est à l'écran", "Aujourd'hui", 'Les 50 derniers']);
+      items[3].click();
+      fixture.detectChanges();
+      expect(order).toEqual(['caret', 'read:null', 'caret', 'read:last50']);
 
       component.teamsUiaBusy = true;
       fixture.detectChanges();
@@ -2829,7 +2839,7 @@ describe('AtelierTerminalComponent', () => {
 
     // F-285 / SF-285-02 — l'aperçu au-dessus de la saisie, puis la puce de la carte ajoutée.
     it('montre l\'aperçu Teams, puis la puce de la carte ajoutée qui suffit à envoyer', () => {
-      component.teamsPreview = { workspaceId: 'w1', loading: true, result: null };
+      component.teamsPreview = { workspaceId: 'w1', loading: true, result: null, scope: 'screen' };
       component.teamsHostName = 'PORTABLE-01';
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('app-teams-preview')?.textContent)

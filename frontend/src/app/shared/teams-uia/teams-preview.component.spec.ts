@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, discardPeriodicTasks, fakeAsync, tick } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
@@ -60,6 +60,7 @@ describe('TeamsPreviewComponent (F-285 / SF-285-02)', () => {
 
   it('montre la lecture en cours : le poste, le sujet visé et des bulles fantômes', () => {
     fixture.componentRef.setInput('loading', true);
+    fixture.componentRef.setInput('scope', 'screen');
     fixture.componentRef.setInput('hostName', 'PORTABLE-01');
     fixture.detectChanges();
     expect(root().textContent).toContain('Lecture de Teams sur PORTABLE-01…');
@@ -161,5 +162,71 @@ describe('TeamsPreviewComponent (F-285 / SF-285-02)', () => {
     http.expectOne('/api/workspaces/w1/deposits/d1/content').flush(new Blob(['x'], { type: 'image/jpeg' }));
     fixture.detectChanges();
     expect(root().querySelector('.tp__capture img')).not.toBeNull();
+  });
+
+  // ------------------------------------------------------------------ F-298 / SF-298-02
+
+  it('pendant la remontée : « Remonte la conversation… » et un compteur de secondes', fakeAsync(() => {
+    fixture.componentRef.setInput('hostName', 'EDENRED');
+    fixture.componentRef.setInput('loading', true);
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__title')?.textContent).toContain('Remonte la conversation sur EDENRED');
+    tick(3000);
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__elapsed')?.textContent).toContain('3 s');
+    fixture.componentRef.setInput('loading', false);
+    fixture.detectChanges();
+    discardPeriodicTasks();
+  }));
+
+  it("à l'écran : le libellé de lecture de F-285, sans compteur", () => {
+    fixture.componentRef.setInput('scope', 'screen');
+    fixture.componentRef.setInput('loading', true);
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__title')?.textContent).toContain('Lecture de Teams');
+    expect(root().querySelector('.tp__elapsed')).toBeNull();
+    fixture.componentRef.setInput('loading', false);
+    fixture.detectChanges();
+  });
+
+  it("résumé : N messages, du … au …, raison d'arrêt et trace du défilement", () => {
+    fixture.componentRef.setInput('preview', fakePreview({ history: {
+      scope: 'last_read', count: 12, fromIso: '2026-12-09T16:03', toIso: '2026-12-14T11:39', scrolled: true,
+      steps: 6, restored: true, stop: 'known', stopLabel: 'arrivé au dernier message déjà envoyé à ce sujet',
+      trace: 'Teams a défilé vers le haut (6 pas) puis la vue a été remise en bas.', notice: null } }));
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__history-count')?.textContent).toContain(
+      '12 messages récupérés, du 09/12 16:03 au 14/12 11:39');
+    expect(root().querySelector('.tp__history-stop')?.textContent).toContain('dernier message déjà envoyé');
+    expect(root().querySelector('.tp__history-trace')?.textContent).toContain('remise en bas');
+    expect(root().querySelector('.tp__history-trace--warn')).toBeNull();
+  });
+
+  it('vue non remise en bas, ou runner ancien : avertissement', () => {
+    fixture.componentRef.setInput('preview', fakePreview({ history: {
+      scope: 'last_read', count: 2, fromIso: null, toIso: null, scrolled: true, steps: 2, restored: false,
+      stop: 'error', stopLabel: null, trace: "Teams a défilé ; la vue n'a pas pu être remise en bas.",
+      notice: "Mettez à jour le runner de ce poste pour remonter l'historique." } }));
+    fixture.detectChanges();
+    expect(root().querySelectorAll('.tp__history-trace--warn').length).toBe(2);
+    expect(root().querySelector('.tp__history-count')?.textContent).toContain('2 messages récupérés');
+  });
+
+  it('au-delà de 5 messages : une ligne par message, « Tout déplier » montre les bulles', () => {
+    const messages = Array.from({ length: 7 }, (_, k) => ({ id: String(k), author: k % 2 ? null : 'Naïma K',
+      mine: k % 2 === 1, timestamp: null, timestampIso: null, time: `09/12 10:0${k}`,
+      text: `Ligne ${k}\n<b>suite</b>`, links: [], hasImage: false, fresh: true }));
+    fixture.componentRef.setInput('preview', fakePreview({ messages, newCount: 7 }));
+    fixture.detectChanges();
+    const lines = root().querySelectorAll('.tp__line');
+    expect(lines.length).toBe(7);
+    expect(lines[0].querySelector('.tp__line-author')?.textContent).toContain('Naïma K');
+    expect(lines[1].querySelector('.tp__line-author')?.textContent).toContain('Moi');
+    expect(lines[0].querySelector('.tp__line-text')?.textContent).toBe('Ligne 0 <b>suite</b>');
+    expect(root().querySelector('app-teams-bubbles')).toBeNull();
+    (root().querySelector('.tp__unfold') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(root().querySelector('app-teams-bubbles')).not.toBeNull();
+    expect(root().querySelector('.tp__line')).toBeNull();
   });
 });
