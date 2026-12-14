@@ -61,13 +61,18 @@ public class MessageBlockSendController {
         return ResponseEntity.noContent().build();
     }
 
-    /** Un envoi tel que l'écran le montre. {@code attenteKey} n'est rendu que si l'attente a bougé. */
+    /**
+     * Un envoi tel que l'écran le montre. {@code attenteKey} n'est rendu que si l'attente a bougé ; {@code origin}
+     * (F-302) : {@code MANUAL} ou {@code DETECTED}, avec le score en % pour le second.
+     */
     public record SendResponse(UUID messageId, int blockIndex, String kind, String subject, String recipient,
-                               OffsetDateTime sentAt, String attenteKey) {
+                               OffsetDateTime sentAt, String attenteKey, String origin, Integer detectedScore) {
         static SendResponse from(MessageBlockSend send) {
             return new SendResponse(send.getMessageId(), send.getBlockIndex(), send.getKind().name(),
                     send.getSubject(), send.getRecipient(), send.getSentAt(),
-                    send.getAttenteActionId() == null ? null : send.getAttenteKey());
+                    send.getAttenteActionId() == null ? null : send.getAttenteKey(),
+                    send.getOrigin() == null ? MessageBlockSend.ORIGIN_MANUAL : send.getOrigin(),
+                    send.getDetectedScore());
         }
     }
 }

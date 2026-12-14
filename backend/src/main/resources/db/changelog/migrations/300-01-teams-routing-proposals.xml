@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-300 / SF-300-01 - VENTILER TEAMS VERS LES SUJETS : la trace de chaque proposition.
+
+      teams_routing_proposals : une ligne par conversation d'un releve des non lues (F-299) fait dans le terminal du
+      poste : le sujet propose (source MEMOIRE / TICKETS / AGENT / AUCUNE, indice en clair), puis la decision
+      (VALIDE / CORRIGE / A_RANGER / DIRECTE) et le sujet retenu. Sert de memoire des correspondances et de mesure du
+      taux de bonnes propositions (docs/ops/F-300-mesure-ventilation.md). Toute lecture filtre user_id.
+
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="300-01-teams-routing-proposals" author="claude-gateway">
+        <createTable tableName="teams_routing_proposals">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="host_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="central_workspace_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="collection_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="position" type="int"><constraints nullable="false"/></column>
+            <column name="conversation_key" type="varchar(300)"><constraints nullable="false"/></column>
+            <column name="conversation_label" type="varchar(500)"><constraints nullable="false"/></column>
+            <column name="message_count" type="int"><constraints nullable="false"/></column>
+            <column name="proposed_workspace_id" type="uuid"/>
+            <column name="source" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="evidence" type="varchar(1000)"/>
+            <column name="decision" type="varchar(16)"/>
+            <column name="final_workspace_id" type="uuid"/>
+            <column name="deposited_collection_id" type="uuid"/>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="decided_at" type="timestamp with time zone"/>
+        </createTable>
+        <createIndex tableName="teams_routing_proposals" indexName="idx_teams_routing_user_coll">
+            <column name="user_id"/>
+            <column name="collection_id"/>
+        </createIndex>
+        <createIndex tableName="teams_routing_proposals" indexName="idx_teams_routing_user_host_key">
+            <column name="user_id"/>
+            <column name="host_id"/>
+            <column name="conversation_key"/>
+            <column name="decided_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="teams_routing_proposals"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

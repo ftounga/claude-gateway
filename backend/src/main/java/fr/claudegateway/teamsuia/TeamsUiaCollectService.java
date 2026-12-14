@@ -24,6 +24,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.WorkspaceService;
+import fr.claudegateway.atelier.sends.SentDetectionService;
 import fr.claudegateway.atelier.deposit.DepositConsumptionService;
 import fr.claudegateway.atelier.deposit.DepositResponse;
 import fr.claudegateway.atelier.deposit.WorkspaceDepositService;
@@ -118,7 +119,7 @@ public class TeamsUiaCollectService {
     public record CollectResult(UUID id, String title, int newCount, int totalCount, String block,
             List<DepositResponse.DepositedFile> deposits, String imageNotice, List<PreviewMessage> messages,
             UsualSubject usualSubject, boolean includeAll, String status, String origin, OffsetDateTime createdAt,
-            HistoryView history, UnreadView unread) {
+            HistoryView history, UnreadView unread, SentDetectionService.Detection detection) {
 
         /** Sans trace de remontée (collectes relues, cartes du raccourci). */
         public CollectResult(UUID id, String title, int newCount, int totalCount, String block,
@@ -126,17 +127,24 @@ public class TeamsUiaCollectService {
                 UsualSubject usualSubject, boolean includeAll, String status, String origin,
                 OffsetDateTime createdAt) {
             this(id, title, newCount, totalCount, block, deposits, imageNotice, messages, usualSubject, includeAll,
-                    status, origin, createdAt, null, null);
+                    status, origin, createdAt, null, null, null);
         }
 
         CollectResult withHistory(HistoryView view) {
             return new CollectResult(id, title, newCount, totalCount, block, deposits, imageNotice, messages,
-                    usualSubject, includeAll, status, origin, createdAt, view, unread);
+                    usualSubject, includeAll, status, origin, createdAt, view, unread, detection);
         }
 
         CollectResult withUnread(UnreadView view) {
             return new CollectResult(id, title, newCount, totalCount, block, deposits, imageNotice, messages,
-                    usualSubject, includeAll, status, origin, createdAt, history, view);
+                    usualSubject, includeAll, status, origin, createdAt, history, view, detection);
+        }
+
+        /** F-302 : les envois reconnus dans cette capture ; {@code null} s'il n'y en a pas. */
+        CollectResult withDetection(SentDetectionService.Detection found) {
+            return new CollectResult(id, title, newCount, totalCount, block, deposits, imageNotice, messages,
+                    usualSubject, includeAll, status, origin, createdAt, history, unread,
+                    found == null || found.isEmpty() ? null : found);
         }
     }
 
@@ -207,6 +215,35 @@ public class TeamsUiaCollectService {
         this.depositConsumption = depositConsumption;
         this.hostService = hostService;
         this.objectMapper = objectMapper;
+    }
+
+    /** F-302 : la détection des envois ; {@code null} pour les formes historiques (aucune détection). */
+    private SentDetectionService sentDetection;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSentDetection(SentDetectionService sentDetection) {
+        this.sentDetection = sentDetection;
+    }
+
+    /**
+     * F-302 / SF-302-01 — rapproche les messages « Moi » de la capture des blocs proposés dans le sujet. Best-effort :
+     * une erreur n'empêche jamais la capture.
+     */
+    private SentDetectionService.Detection detect(UUID userId, Workspace workspace, List<PreviewMessage> visible,
+            String title) {
+        if (sentDetection == null || visible.isEmpty()) {
+            return null;
+        }
+        try {
+            List<SentDetectionService.Seen> seen = visible.stream()
+                    .map(m -> new SentDetectionService.Seen(m.id(), m.author(), m.mine(), m.timestampIso(), m.text(),
+                            m.conversation()))
+                    .toList();
+            return sentDetection.detect(userId, workspace, seen, title);
+        } catch (RuntimeException e) {
+            log.warn("Détection des envois ignorée (sujet={}) : {}", workspace.getId(), e.getMessage());
+            return null;
+        }
     }
 
     /** L'état du bouton pour ce sujet, sans appeler le poste. */
@@ -300,7 +337,8 @@ public class TeamsUiaCollectService {
             supersedePending(userId, workspaceId, key);
         }
         collectionRepository.save(row);
-        CollectResult result = view(row, workspaceId);
+        CollectResult result = view(row, workspaceId)
+                .withDetection(detect(userId, workspace, visible, titleOf(conversation.title())));
         return SCOPE_SCREEN.equals(wanted) && conversation.history() == null ? result
                 : result.withHistory(historyView(wanted, conversation, visible));
     }
@@ -379,7 +417,8 @@ public class TeamsUiaCollectService {
                 .totalCount(visible.size()).messagesJson(write(visible)).createdAt(OffsetDateTime.now()).build();
         select(row, workspace, visible, origin);
         collectionRepository.save(row);
-        return view(row, workspaceId).withUnread(unreadView(sweep, groups));
+        return view(row, workspaceId).withUnread(unreadView(sweep, groups))
+                .withDetection(detect(userId, workspace, visible, null));
     }
 
     static UnreadView unreadView(TeamsUiaUnread.Sweep sweep, List<UnreadGroupView> groups) {
@@ -595,7 +634,7 @@ public class TeamsUiaCollectService {
         return new CollectResult(row.getId(), row.getTitle(), row.getNewCount(), row.getTotalCount(), row.getBlock(),
                 readDeposits(row), row.getImageNotice(), selected(row),
                 usualSubject(row.getUserId(), row.getConversationKey(), currentWorkspaceId), row.isIncludeAll(),
-                row.getStatus(), row.getOrigin(), row.getCreatedAt(), null, null);
+                row.getStatus(), row.getOrigin(), row.getCreatedAt(), null, null, null);
     }
 
     /** Le sujet où la conversation est partie en dernier, s'il diffère du sujet courant (D3). */

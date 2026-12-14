@@ -121,6 +121,40 @@ class TeamsUiaCollectServiceTest {
         verify(teamsUia, never()).capture(any(), any(), any());
     }
 
+    /** F-302 / SF-302-01 — la capture passe ses messages au détecteur ; une erreur de détection ne la casse pas. */
+    @Test
+    void laCaptureRapprocheLesMessagesMoiSansJamaisEchouer() {
+        conversation(message("1", "David Martin", false, "Le ticket bloque.", false),
+                message("2", null, true, "Je regarde le ticket ER1J ce matin et je reviens vers toi.", false));
+        fr.claudegateway.atelier.sends.SentDetectionService detection =
+                mock(fr.claudegateway.atelier.sends.SentDetectionService.class);
+        service.setSentDetection(detection);
+        fr.claudegateway.atelier.sends.SentDetectionService.Detection found =
+                new fr.claudegateway.atelier.sends.SentDetectionService.Detection(List.of(
+                        new fr.claudegateway.atelier.sends.SentDetectionService.Item(UUID.randomUUID(), 0, "Je regarde…",
+                                null, 92, "David Martin", "02/12 10:39")), List.of());
+        when(detection.detect(eq(userId), any(), any(), eq("David Martin"))).thenReturn(found);
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
+
+        assertThat(result.detection()).isSameAs(found);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<fr.claudegateway.atelier.sends.SentDetectionService.Seen>> seen =
+                ArgumentCaptor.forClass(List.class);
+        verify(detection).detect(eq(userId), any(), seen.capture(), eq("David Martin"));
+        assertThat(seen.getValue()).extracting(fr.claudegateway.atelier.sends.SentDetectionService.Seen::mine)
+                .containsExactly(false, true);
+
+        // Rien de reconnu : pas de champ ; une erreur : la capture est rendue quand même.
+        when(detection.detect(eq(userId), any(), any(), any())).thenReturn(
+                new fr.claudegateway.atelier.sends.SentDetectionService.Detection(List.of(), List.of()));
+        assertThat(service.collect(userId, workspaceId, false, "sujet").detection()).isNull();
+        when(detection.detect(eq(userId), any(), any(), any())).thenThrow(new IllegalStateException("boom"));
+        TeamsUiaCollectService.CollectResult failed = service.collect(userId, workspaceId, false, "sujet");
+        assertThat(failed.detection()).isNull();
+        assertThat(failed.id()).isNotNull();
+    }
+
     @Test
     void lEnvoiConsommeLesMessagesSelectionnes() {
         conversation(message("1", "David Martin", false, "Ancien", false),
