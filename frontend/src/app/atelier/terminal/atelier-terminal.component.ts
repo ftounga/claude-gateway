@@ -2171,6 +2171,11 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() teamsPreviewIncludeAll = new EventEmitter<void>();
   /** F-299 / SF-299-02 — « Relever » : le relevé des conversations non lues part (Teams passe au premier plan). */
   @Output() teamsUnreadConfirm = new EventEmitter<void>();
+  /**
+   * F-299 / SF-299-03 — vrai seulement dans le **terminal du poste** (`hostTerminal`, vue globale) : l'entrée « Toutes
+   * mes conversations non lues » n'existe que là (la gateway refuse ailleurs).
+   */
+  @Input() teamsUnreadAllowed = false;
   @Output() teamsOpenSubject = new EventEmitter<string>();
   @Output() teamsOpenCapture = new EventEmitter<TeamsCaptureRef>();
   @Output() teamsAttachedRemove = new EventEmitter<void>();

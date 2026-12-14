@@ -2805,12 +2805,26 @@ describe('AtelierTerminalComponent', () => {
       expect(fixture.nativeElement.querySelector('.terminal-attach')).toBeNull();
     });
 
+    // F-299 / SF-299-03 — dans un terminal de sujet, le ▾ ne garde que les 4 portées de la conversation ouverte.
+    it('masque « Toutes mes conversations non lues » hors du terminal du poste', () => {
+      component.teamsUiaShown = true;
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('.terminal-teams-scope') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      const items = Array.from(document.querySelectorAll('.terminal-teams-scope-item')) as HTMLButtonElement[];
+      expect(items.map((b) => b.querySelector('span:not(.mat-icon)')?.textContent?.trim())).toEqual([
+        'Depuis ma dernière lecture', "Ce qui est à l'écran", "Aujourd'hui", 'Les 50 derniers']);
+      expect(document.querySelector('.terminal-teams-unread')).toBeNull();
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+
     // F-283 / SF-283-03 — le bouton « Teams » : montré si le poste peut lire Teams, émet curseur puis lecture.
     it('montre le bouton Teams quand le poste peut lire Teams, et émet le curseur puis la lecture', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('.terminal-teams-uia')).toBeNull();
 
       component.teamsUiaShown = true;
+      component.teamsUnreadAllowed = true; // F-299 / SF-299-03 — terminal du poste
       fixture.detectChanges();
       const order: string[] = [];
       component.filesCaret.subscribe(() => order.push('caret'));

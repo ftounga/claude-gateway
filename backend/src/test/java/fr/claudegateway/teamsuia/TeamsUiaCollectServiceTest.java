@@ -376,8 +376,31 @@ class TeamsUiaCollectServiceTest {
                 new TeamsUiaUnread.Sweep("Emma", true, List.of(groups), 0, 1, 13, List.of("Bi-Monthly"), 42_000L));
     }
 
+    /** F-299 / SF-299-03 — le terminal du poste (vue globale), seul lieu du relevé des non lues. */
+    private void central() {
+        when(workspaces.requireOwned(userId, workspaceId)).thenReturn(Workspace.builder().id(workspaceId)
+                .userId(userId).hostId(hostId).hostTerminal(true).executionTarget(WorkspaceExecutionTarget.RUNNER)
+                .build());
+    }
+
+    @Test
+    void horsDuTerminalDuPosteLaListeEtLeReleveDesNonLuesSontRefuses() {
+        assertThatThrownBy(() -> service.unreadList(userId, workspaceId))
+                .isInstanceOfSatisfying(TeamsUiaException.class,
+                        e -> assertThat(e.code()).isEqualTo("unread_central_only"))
+                .hasMessageContaining("terminal du poste");
+        assertThatThrownBy(() -> service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "unread"))
+                .isInstanceOfSatisfying(TeamsUiaException.class,
+                        e -> assertThat(e.code()).isEqualTo("unread_central_only"));
+        verify(teamsUia, never()).listUnread(any(), any(), any());
+        verify(teamsUia, never()).sweepUnread(any(), any(), any(), anyList());
+        verify(collections, never()).save(any());
+    }
+
     @Test
     void laListeAnnonceLePremierPlanEtCeQuiNeSeraPasReleve() {
+        central();
         when(teamsUia.listUnread(userId, hostId, "sujet")).thenReturn(new TeamsUiaUnread.Listing("Emma", true,
                 List.of(new TeamsUiaUnread.Entry("Projet X", "group", true)), 2, 1, 13, 15));
 
@@ -391,6 +414,7 @@ class TeamsUiaCollectServiceTest {
 
     @Test
     void sansOrigineLaListeLeDitSansAnnonce() {
+        central();
         when(teamsUia.listUnread(userId, hostId, "sujet")).thenReturn(new TeamsUiaUnread.Listing("Calendrier", false,
                 List.of(new TeamsUiaUnread.Entry("Projet X", "group", false)), 0, 0, 0, 15));
 
@@ -402,6 +426,7 @@ class TeamsUiaCollectServiceTest {
 
     @Test
     void releveRegroupeParConversationNouveauxParConversationSansCapture() {
+        central();
         TeamsUiaSentMessage old = TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(userId)
                 .workspaceId(workspaceId).conversationKey("projet x").messageId("10").sentAt(OffsetDateTime.now())
                 .build();
@@ -442,6 +467,7 @@ class TeamsUiaCollectServiceTest {
 
     @Test
     void lEnvoiDuReleveRetientChaqueMessageSousSaConversation() {
+        central();
         when(sent.findMessageIds(any(), any(), any())).thenReturn(List.of());
         sweep(group("Projet X", message("11", "Bob", false, "neuf", false)),
                 group("Roster", message("20", "Léa", false, "coucou", false)));
@@ -459,6 +485,7 @@ class TeamsUiaCollectServiceTest {
 
     @Test
     void retourNonVerifieEstDitEnAvertissement() {
+        central();
         when(sent.findMessageIds(any(), any(), any())).thenReturn(List.of());
         when(teamsUia.sweepUnread(eq(userId), eq(hostId), eq("sujet"), anyList())).thenReturn(
                 new TeamsUiaUnread.Sweep("Emma", false, List.of(group("Projet X", message("11", "Bob", false, "x",

@@ -56,6 +56,9 @@ public class TeamsUiaCollectService {
     static final long RETENTION_DAYS = 90;
     static final long UNSENT_RETENTION_DAYS = 7;
     static final String NO_HOST = "Ce sujet n'est rattaché à aucun poste : Teams ne peut pas y être lu.";
+    /** F-299 / SF-299-03 — « Toutes mes conversations non lues » demandé hors du terminal du poste. */
+    static final String UNREAD_CENTRAL_ONLY = "Le relevé de toutes les conversations non lues se lance depuis le"
+            + " terminal du poste, qui donne la vue globale. Ici, le bouton Teams lit la conversation ouverte.";
     static final String NOT_FOUND = "Aperçu Teams introuvable.";
     static final String CLOSED = "Cet aperçu a déjà été envoyé ou annulé.";
 
@@ -310,6 +313,7 @@ public class TeamsUiaCollectService {
      */
     public UnreadListView unreadList(UUID userId, UUID workspaceId) {
         Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        requireCentral(workspace);
         if (!hasHost(workspace)) {
             throw new TeamsUiaException("no_host", NO_HOST);
         }
@@ -335,6 +339,7 @@ public class TeamsUiaCollectService {
      */
     CollectResult collectUnread(UUID userId, UUID workspaceId, String origin, String status) {
         Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        requireCentral(workspace);
         if (!hasHost(workspace)) {
             throw new TeamsUiaException("no_host", NO_HOST);
         }
@@ -759,6 +764,17 @@ public class TeamsUiaCollectService {
             return objectMapper.writeValueAsString(value);
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("Collecte Teams non sérialisable", e);
+        }
+    }
+
+    /**
+     * F-299 / SF-299-03 — le relevé de toutes les non lues n'a de sens que dans le <b>terminal du poste</b>
+     * ({@link Workspace#isHostTerminal()}), qui donne la vue globale. Appelé <b>après</b> {@code requireOwned} : un
+     * sujet d'autrui reste un 404.
+     */
+    static void requireCentral(Workspace workspace) {
+        if (!workspace.isHostTerminal() || workspace.getHostId() == null) {
+            throw new TeamsUiaException("unread_central_only", UNREAD_CENTRAL_ONLY);
         }
     }
 
