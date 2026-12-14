@@ -146,6 +146,27 @@ export interface TeamsUiaCollectResult {
   history?: TeamsHistoryView | null;
   /** F-299 — le relevé des conversations non lues ; absent pour une conversation seule. */
   unread?: TeamsUnreadView | null;
+  /** F-302 — les messages préparés reconnus dans la capture (marqués) ou seulement proposés ; absent sinon. */
+  detection?: TeamsDetection | null;
+}
+
+/** F-302 — un bloc ```message de la conversation reconnu dans la capture Teams. */
+export interface TeamsDetectionItem {
+  messageId: string;
+  blockIndex: number;
+  excerpt: string;
+  recipient: string | null;
+  /** Score du rapprochement, en %. */
+  score: number;
+  conversation: string | null;
+  /** L'heure Teams du message « Moi » (« 14/12 14:05 »). */
+  teamsTime: string | null;
+}
+
+/** F-302 — ce que la capture a reconnu : `detected` est déjà marqué envoyé, `proposed` attend un geste. */
+export interface TeamsDetection {
+  detected: TeamsDetectionItem[];
+  proposed: TeamsDetectionItem[];
 }
 
 /** La carte Teams d'un message du fil (F-285 / SF-285-01) : ce que le message a envoyé, en lecture seule. */
