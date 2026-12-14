@@ -126,7 +126,7 @@ class TeamsUiaToolsTest {
     void raccourciPousseParLaGateway() {
         TeamsUiaTools withoutHotkey = tools(stdout(), null);
         assertEquals(List.of(TeamsUiaTools.CAPABILITY, TeamsUiaTools.CAPABILITY_HISTORY,
-                TeamsUiaTools.CAPABILITY_UNREAD), withoutHotkey.capabilities());
+                TeamsUiaTools.CAPABILITY_UNREAD, TeamsUiaTools.CAPABILITY_DEPOSIT), withoutHotkey.capabilities());
         assertEquals("unsupported_tool",
                 withoutHotkey.execute(TeamsUiaTools.HOTKEY, MAPPER.createObjectNode(), null).errorCode());
 
@@ -134,7 +134,8 @@ class TeamsUiaToolsTest {
                 command -> { throw new java.io.IOException("pas de processus dans ce test"); }, s -> { }));
         assertTrue(TeamsUiaTools.handles(TeamsUiaTools.HOTKEY));
         assertEquals(List.of(TeamsUiaTools.CAPABILITY, TeamsUiaTools.CAPABILITY_HISTORY,
-                TeamsUiaTools.CAPABILITY_UNREAD, TeamsUiaTools.CAPABILITY_HOTKEY), tools.capabilities());
+                TeamsUiaTools.CAPABILITY_UNREAD, TeamsUiaTools.CAPABILITY_DEPOSIT, TeamsUiaTools.CAPABILITY_HOTKEY),
+                tools.capabilities());
 
         ToolOutcome off = tools.execute(TeamsUiaTools.HOTKEY,
                 MAPPER.createObjectNode().put("enabled", false).put("combo", "Ctrl+Alt+T"), null);

@@ -28,13 +28,28 @@ public class WorkspaceTeamsUiaController {
      * État du bouton ; {@code NO_HOST} pour un sujet sans poste. {@code hostName} (F-285 / SF-285-01) : le poste lu
      * (« Lecture de Teams sur … »).
      */
-    public record StateResponse(String state, String message, String hostName) {
+    public record StateResponse(String state, String message, String hostName, boolean deposit) {
+
+        public StateResponse(String state, String message, String hostName) {
+            this(state, message, hostName, false);
+        }
+    }
+
+    /** F-303 / SF-303-01 — le bloc à déposer, et la conversation choisie après une liste « CHOOSE ». */
+    public record DepositRequest(UUID messageId, Integer blockIndex, String aid, String label) {
     }
 
     private final TeamsUiaCollectService service;
     private final CurrentUser currentUser;
     private final AtelierAccessService atelierAccess;
     private TeamsUiaHotkeyService hotkeyService;
+    private TeamsUiaDepositService depositService;
+
+    /** F-303 / SF-303-01 : « Déposer dans Teams ». */
+    @org.springframework.beans.factory.annotation.Autowired
+    void setDepositService(TeamsUiaDepositService depositService) {
+        this.depositService = depositService;
+    }
 
     /** F-285 / SF-285-03 : la validation d'une carte du raccourci (même chemin que la bulle du poste). */
     @org.springframework.beans.factory.annotation.Autowired
@@ -57,7 +72,24 @@ public class WorkspaceTeamsUiaController {
         return availability == null
                 ? new StateResponse("NO_HOST", TeamsUiaCollectService.NO_HOST, null)
                 : new StateResponse(availability.state().name(), availability.message(),
-                        service.hostName(userId, workspaceId));
+                        service.hostName(userId, workspaceId),
+                        availability.ready() && depositService != null
+                                && depositService.available(userId, workspaceId));
+    }
+
+    /**
+     * F-303 / SF-303-01 — dépose le bloc ```message dans Teams (brouillon, <b>jamais envoyé</b>) ; {@code CHOOSE} :
+     * la conversation est ambiguë ou introuvable, rien n'a bougé, l'utilisateur choisit.
+     */
+    @PostMapping("/deposit")
+    public TeamsUiaDepositService.DepositResult deposit(@PathVariable("workspaceId") UUID workspaceId,
+            @org.springframework.web.bind.annotation.RequestBody DepositRequest request) {
+        atelierAccess.requireAccess();
+        if (request == null || request.messageId() == null || request.blockIndex() == null) {
+            throw new TeamsUiaCollectionNotFoundException(TeamsUiaDepositService.NOT_FOUND);
+        }
+        return depositService.deposit(currentUser.requireId(), workspaceId, request.messageId(),
+                request.blockIndex(), request.aid(), request.label());
     }
 
     @PostMapping("/collect")
