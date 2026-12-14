@@ -362,4 +362,113 @@ class TeamsUiaCollectServiceTest {
         TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
         assertThat(result.history()).isNull();
     }
+
+    // ------------------------------------------------------------------ F-299 : non lues
+
+    private static TeamsUiaUnread.Group group(String title, TeamsUiaConversation.Message... messages) {
+        return new TeamsUiaUnread.Group(title, "group", false, true, null,
+                new TeamsUiaConversation(title, "Conversation | " + title + " | Microsoft Teams", 100, 3000,
+                        List.of(messages), new TeamsUiaConversation.History("last_read", 1, "known", true, true, null)));
+    }
+
+    private void sweep(TeamsUiaUnread.Group... groups) {
+        when(teamsUia.sweepUnread(eq(userId), eq(hostId), eq("sujet"), anyList())).thenReturn(
+                new TeamsUiaUnread.Sweep("Emma", true, List.of(groups), 0, 1, 13, List.of("Bi-Monthly"), 42_000L));
+    }
+
+    @Test
+    void laListeAnnonceLePremierPlanEtCeQuiNeSeraPasReleve() {
+        when(teamsUia.listUnread(userId, hostId, "sujet")).thenReturn(new TeamsUiaUnread.Listing("Emma", true,
+                List.of(new TeamsUiaUnread.Entry("Projet X", "group", true)), 2, 1, 13, 15));
+
+        TeamsUiaCollectService.UnreadListView view = service.unreadList(userId, workspaceId);
+
+        assertThat(view.announce()).contains("premier plan pendant ~15 s").contains("« Emma »")
+                .contains("marquées lues");
+        assertThat(view.notice()).contains("2 autres conversations").contains("Voir plus").contains("13 canaux");
+        verify(teamsUia, never()).sweepUnread(any(), any(), any(), anyList());
+    }
+
+    @Test
+    void sansOrigineLaListeLeDitSansAnnonce() {
+        when(teamsUia.listUnread(userId, hostId, "sujet")).thenReturn(new TeamsUiaUnread.Listing("Calendrier", false,
+                List.of(new TeamsUiaUnread.Entry("Projet X", "group", false)), 0, 0, 0, 15));
+
+        TeamsUiaCollectService.UnreadListView view = service.unreadList(userId, workspaceId);
+
+        assertThat(view.announce()).isNull();
+        assertThat(view.notice()).contains("Ouvrez une conversation");
+    }
+
+    @Test
+    void releveRegroupeParConversationNouveauxParConversationSansCapture() {
+        TeamsUiaSentMessage old = TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey("projet x").messageId("10").sentAt(OffsetDateTime.now())
+                .build();
+        when(sent.findTop200ByUserIdAndWorkspaceIdOrderBySentAtDesc(userId, workspaceId)).thenReturn(List.of(old));
+        when(sent.findMessageIds(userId, workspaceId, "projet x")).thenReturn(List.of("10"));
+        when(sent.findMessageIds(userId, workspaceId, "roster")).thenReturn(List.of());
+        sweep(group("Projet X", message("10", "Bob", false, "déjà vu", false), message("11", "Bob", false, "neuf", true)),
+                new TeamsUiaUnread.Group("Réunion", "meeting", true, false, "la conversation ne s'est pas ouverte", null),
+                group("Roster", message("20", "Léa", false, "coucou", false)));
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "unread");
+
+        verify(teamsUia).sweepUnread(userId, hostId, "sujet", List.of("10"));
+        assertThat(result.title()).isEqualTo("Conversations non lues (2)");
+        assertThat(result.newCount()).isEqualTo(2);
+        assertThat(result.totalCount()).isEqualTo(3);
+        assertThat(result.messages()).extracting(TeamsUiaCollectService.PreviewMessage::conversation)
+                .containsExactly("Projet X", "Roster");
+        assertThat(result.block()).startsWith("Conversations Teams non lues relevées (2) :")
+                .contains("Conversation Teams « Projet X » — 1 nouveau message")
+                .contains("Conversation Teams « Roster » — 1 nouveau message")
+                .doesNotContain("déjà vu");
+        // Pas de capture : elle montrerait la conversation d'origine.
+        verify(teamsUia, never()).capture(any(), any(), any());
+        assertThat(result.imageNotice()).contains("Images non jointes");
+        TeamsUiaCollectService.UnreadView unread = result.unread();
+        assertThat(unread.groups()).extracting(TeamsUiaCollectService.UnreadGroupView::title)
+                .containsExactly("Projet X", "Réunion", "Roster");
+        assertThat(unread.groups().get(0).count()).isEqualTo(2);
+        assertThat(unread.groups().get(0).newCount()).isEqualTo(1);
+        assertThat(unread.groups().get(1).ok()).isFalse();
+        assertThat(unread.groups().get(1).error()).contains("ne s'est pas ouverte");
+        assertThat(unread.trace()).contains("premier plan pendant 42 s").contains("revenu sur « Emma »");
+        assertThat(unread.notice()).contains("Voir plus").contains("13 canaux").contains("Bi-Monthly");
+        verify(sent, never()).save(any());
+    }
+
+    @Test
+    void lEnvoiDuReleveRetientChaqueMessageSousSaConversation() {
+        when(sent.findMessageIds(any(), any(), any())).thenReturn(List.of());
+        sweep(group("Projet X", message("11", "Bob", false, "neuf", false)),
+                group("Roster", message("20", "Léa", false, "coucou", false)));
+        UUID id = service.collect(userId, workspaceId, false, "sujet", TeamsUiaCollection.STATUS_PREVIEW, "unread").id();
+
+        assertThat(service.commit(userId, workspaceId, id)).isTrue();
+
+        ArgumentCaptor<TeamsUiaSentMessage> saved = ArgumentCaptor.forClass(TeamsUiaSentMessage.class);
+        verify(sent, times(2)).save(saved.capture());
+        assertThat(saved.getAllValues()).extracting(TeamsUiaSentMessage::getConversationKey)
+                .containsExactly("projet x", "roster");
+        assertThat(saved.getAllValues()).allMatch(m -> m.getUserId().equals(userId)
+                && m.getWorkspaceId().equals(workspaceId));
+    }
+
+    @Test
+    void retourNonVerifieEstDitEnAvertissement() {
+        when(sent.findMessageIds(any(), any(), any())).thenReturn(List.of());
+        when(teamsUia.sweepUnread(eq(userId), eq(hostId), eq("sujet"), anyList())).thenReturn(
+                new TeamsUiaUnread.Sweep("Emma", false, List.of(group("Projet X", message("11", "Bob", false, "x",
+                        false))), 0, 0, 0, List.of(), 9_000L));
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "unread");
+
+        assertThat(result.unread().restored()).isFalse();
+        assertThat(result.unread().trace()).contains("n'a pas pu revenir sur « Emma »");
+        assertThat(result.unread().notice()).isNull();
+    }
 }

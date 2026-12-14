@@ -50,6 +50,12 @@ public class TeamsUiaService {
     public static final long HISTORY_CALL_TIMEOUT_MS = 120_000L;
     /** F-298 : la lecture de l'écran, sans défilement (comportement F-283). */
     public static final String SCOPE_SCREEN = "screen";
+    /** F-299 : capacité du runner — il sait lister et relever les conversations non lues. */
+    public static final String CAPABILITY_UNREAD = "teams-uia-unread";
+    /** F-299 : le runner borne le relevé à ≈ 200 s (170 s d'ouvertures + retour) ; un peu plus ici. */
+    public static final long UNREAD_CALL_TIMEOUT_MS = 240_000L;
+    static final String MSG_UNREAD_UPDATE = "Mettez à jour le runner de ce poste pour relever les conversations non lues.";
+    static final String MSG_UNREAD_BUSY = "Un relevé des conversations non lues est déjà en cours sur ce poste.";
     static final String MSG_HISTORY_UPDATE = "Mettez à jour le runner de ce poste pour remonter l'historique :"
             + " seuls les messages chargés à l'écran ont été lus.";
 
@@ -84,6 +90,8 @@ public class TeamsUiaService {
     private final RunnerCallRouter router;
     private final RunnerAuditService auditService;
     private final ObjectMapper objectMapper;
+    /** F-299 : les postes où un relevé des non lues est en cours (une seule exécution à la fois). */
+    private final Set<UUID> sweeping = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public TeamsUiaService(RunnerHostService hostService, RunnerStatusService statusService,
             RunnerCallRouter router, RunnerAuditService auditService, ObjectMapper objectMapper) {
@@ -159,6 +167,98 @@ public class TeamsUiaService {
         (knownIds == null ? List.<String>of() : knownIds).forEach(known::add);
         return parseOrFail(call(userId, host, READ_TOOL, (origin == null ? "lecture" : origin) + ", historique",
                 input, HISTORY_CALL_TIMEOUT_MS));
+    }
+
+    // ------------------------------------------------------------------ non lues (F-299)
+
+    /**
+     * F-299 / SF-299-01 — la liste des conversations non lues du poste, <b>sans rien ouvrir</b> dans Teams.
+     *
+     * @throws TeamsUiaException poste, runner (sans {@value #CAPABILITY_UNREAD} : « mettre à jour »), Teams
+     */
+    public TeamsUiaUnread.Listing listUnread(UUID userId, UUID hostId, String origin) {
+        RunnerHost host = requireUnread(userId, hostId);
+        com.fasterxml.jackson.databind.node.ObjectNode input = objectMapper.createObjectNode();
+        input.putObject("unread").put("mode", "list");
+        RunnerCallResult result = call(userId, host, READ_TOOL, label(origin) + ", non lues", input, CALL_TIMEOUT_MS);
+        try {
+            JsonNode node = objectMapper.readTree(result.content());
+            return new TeamsUiaUnread.Listing(node.path("originTitle").asText(""), node.path("originFound").asBoolean(),
+                    entries(node.path("conversations")), node.path("overCap").asInt(0), node.path("hidden").asInt(0),
+                    node.path("channels").asInt(0), node.path("estimateSeconds").asInt(0));
+        } catch (Exception e) {
+            throw new TeamsUiaException("uia_failed", "La liste des conversations Teams est illisible.");
+        }
+    }
+
+    /**
+     * F-299 / SF-299-01 — <b>relève les conversations non lues</b> : le runner les ouvre une à une (Teams passe au
+     * premier plan, elles passent « lues »), relève chacune depuis la dernière lecture, puis revient sur la
+     * conversation d'origine. Une seule exécution à la fois par poste.
+     *
+     * @param knownIds identifiants déjà envoyés au sujet, lus sous {@code user_id}
+     * @throws TeamsUiaException relevé impossible (dont {@code busy} et {@code origin_unknown}), message lisible
+     */
+    public TeamsUiaUnread.Sweep sweepUnread(UUID userId, UUID hostId, String origin, List<String> knownIds) {
+        RunnerHost host = requireUnread(userId, hostId);
+        if (!sweeping.add(host.getId())) {
+            throw new TeamsUiaException("busy", MSG_UNREAD_BUSY);
+        }
+        try {
+            com.fasterxml.jackson.databind.node.ObjectNode input = objectMapper.createObjectNode();
+            com.fasterxml.jackson.databind.node.ObjectNode request = input.putObject("unread");
+            request.put("mode", "sweep");
+            com.fasterxml.jackson.databind.node.ArrayNode known = request.putArray("knownIds");
+            (knownIds == null ? List.<String>of() : knownIds).forEach(known::add);
+            RunnerCallResult result = call(userId, host, READ_TOOL, label(origin) + ", relevé des non lues", input,
+                    UNREAD_CALL_TIMEOUT_MS);
+            return parseSweep(result.content());
+        } finally {
+            sweeping.remove(host.getId());
+        }
+    }
+
+    private TeamsUiaUnread.Sweep parseSweep(String content) {
+        try {
+            JsonNode node = objectMapper.readTree(content);
+            List<TeamsUiaUnread.Group> groups = new ArrayList<>();
+            for (JsonNode g : node.path("conversations")) {
+                boolean ok = g.path("ok").asBoolean(false);
+                TeamsUiaConversation conversation = ok ? parse(g) : null;
+                groups.add(new TeamsUiaUnread.Group(g.path("label").asText(""), g.path("type").asText(""),
+                        g.path("mention").asBoolean(false), ok, ok ? null : textOrNull(g.path("error")), conversation));
+            }
+            List<String> skipped = new ArrayList<>();
+            node.path("budgetSkipped").forEach(s -> skipped.add(s.asText()));
+            JsonNode origin = node.path("origin");
+            return new TeamsUiaUnread.Sweep(origin.path("title").asText(""), origin.path("restored").asBoolean(false),
+                    groups, node.path("overCap").asInt(0), node.path("hidden").asInt(0), node.path("channels").asInt(0),
+                    skipped, node.path("durationMs").asLong(0));
+        } catch (Exception e) {
+            throw new TeamsUiaException("uia_failed", "Le relevé des conversations Teams est illisible.");
+        }
+    }
+
+    private List<TeamsUiaUnread.Entry> entries(JsonNode array) {
+        List<TeamsUiaUnread.Entry> out = new ArrayList<>();
+        for (JsonNode e : array) {
+            out.add(new TeamsUiaUnread.Entry(e.path("label").asText(""), e.path("type").asText(""),
+                    e.path("mention").asBoolean(false)));
+        }
+        return out;
+    }
+
+    private RunnerHost requireUnread(UUID userId, UUID hostId) {
+        RunnerHost host = hostService.requireOwned(userId, hostId);
+        requireReady(userId, host);
+        if (!hostService.declaredCapabilities(host.getId()).contains(CAPABILITY_UNREAD)) {
+            throw new TeamsUiaException("update_runner", MSG_UNREAD_UPDATE);
+        }
+        return host;
+    }
+
+    private static String label(String origin) {
+        return origin == null || origin.isBlank() ? "lecture" : origin;
     }
 
     private TeamsUiaConversation parseOrFail(RunnerCallResult result) {

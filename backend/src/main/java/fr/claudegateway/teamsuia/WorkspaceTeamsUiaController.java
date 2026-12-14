@@ -71,6 +71,16 @@ public class WorkspaceTeamsUiaController {
                 TeamsUiaCollection.STATUS_PREVIEW, scope);
     }
 
+    /**
+     * F-299 / SF-299-01 — les conversations Teams non lues du poste du sujet, <b>sans rien ouvrir</b>, et l'annonce
+     * de ce que le relevé fera ({@code POST …/collect?scope=unread}).
+     */
+    @GetMapping("/unread")
+    public TeamsUiaCollectService.UnreadListView unread(@PathVariable("workspaceId") UUID workspaceId) {
+        atelierAccess.requireAccess();
+        return service.unreadList(currentUser.requireId(), workspaceId);
+    }
+
     /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */
     @PostMapping("/collections/{collectionId}/include-all")
     public TeamsUiaCollectService.CollectResult includeAll(@PathVariable("workspaceId") UUID workspaceId,

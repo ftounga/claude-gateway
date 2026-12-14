@@ -140,7 +140,7 @@ class TeamsUiaHotkeyServiceTest {
 
     private static TeamsUiaCollectService.PreviewMessage message(String author, boolean mine) {
         return new TeamsUiaCollectService.PreviewMessage(UUID.randomUUID().toString(), author, mine, null, null, null,
-                "texte", List.of(), false, true);
+                "texte", List.of(), false, true, null);
     }
 
     @Test

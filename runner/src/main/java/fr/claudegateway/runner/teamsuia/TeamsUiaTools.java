@@ -45,6 +45,11 @@ public final class TeamsUiaTools {
     public static final String CAPABILITY_HOTKEY = "teams-uia-hotkey";
     /** F-298 / SF-298-01 : ce runner sait remonter l'historique ({@code uia_teams_read} avec {@code history}). */
     public static final String CAPABILITY_HISTORY = "teams-uia-history";
+    /**
+     * F-299 / SF-299-01 : ce runner sait relever les conversations non lues ({@code uia_teams_read} avec
+     * {@code unread}).
+     */
+    public static final String CAPABILITY_UNREAD = "teams-uia-unread";
 
     /** Délai laissé à PowerShell (démarrage ~1 s + lecture ~2 s mesurés) ; la gateway attend un peu plus. */
     static final long PROCESS_TIMEOUT_MS = 25_000L;
@@ -107,8 +112,8 @@ public final class TeamsUiaTools {
         if (!available()) {
             return java.util.List.of(capability());
         }
-        return hotkey != null ? java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_HOTKEY)
-                : java.util.List.of(CAPABILITY, CAPABILITY_HISTORY);
+        return hotkey != null ? java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD, CAPABILITY_HOTKEY)
+                : java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD);
     }
 
     public ToolOutcome execute(String tool, JsonNode input, ToolContext context) {
@@ -119,19 +124,27 @@ public final class TeamsUiaTools {
         if (HOTKEY.equals(tool)) {
             return applyHotkey(input);
         }
+        JsonNode unread = input == null ? null : input.get("unread");
+        boolean sweep = READ.equals(tool) && unread != null && unread.isObject()
+                && "sweep".equals(unread.path("mode").asText(""));
         boolean locked;
         try {
-            locked = lock.tryLock(LOCK_WAIT_MS, TimeUnit.MILLISECONDS);
+            // F-299 : le relevé des non lues ne fait pas la queue (il dure jusqu'à 3 min) : une seule exécution.
+            locked = sweep ? lock.tryLock() : lock.tryLock(LOCK_WAIT_MS, TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return ToolOutcome.error("timeout", "Lecture de Teams interrompue.");
         }
         if (!locked) {
-            return ToolOutcome.error("timeout", "Une autre lecture de Teams est en cours sur ce poste.");
+            return sweep ? ToolOutcome.error("busy", "Une lecture ou un relevé de Teams est déjà en cours sur ce poste.")
+                    : ToolOutcome.error("timeout", "Une autre lecture de Teams est en cours sur ce poste.");
         }
         try {
             if (CAPTURE.equals(tool)) {
                 return capture();
+            }
+            if (unread != null && unread.isObject()) {
+                return readUnread(unread, sweep);
             }
             JsonNode history = input == null ? null : input.get("history");
             return history != null && history.isObject() ? readHistory(history) : read();
@@ -221,6 +234,48 @@ public final class TeamsUiaTools {
                     "Aucune conversation ouverte dans Teams : ouvrez-la, messages visibles à l'écran.");
         } catch (IOException | IllegalArgumentException e) {
             return ToolOutcome.error("uia_failed", "La lecture de Teams a rendu une sortie illisible.");
+        }
+    }
+
+    // ------------------------------------------------------------------ non lues (F-299)
+
+    /** {@code {mode:"list"}} : la liste, sans rien ouvrir ; {@code {mode:"sweep", knownIds}} : le relevé. */
+    private ToolOutcome readUnread(JsonNode request, boolean sweep) {
+        TeamsUiaUnread unread = new TeamsUiaUnread(this::runScript, MAPPER, System::currentTimeMillis);
+        try {
+            ObjectNode out = sweep ? unread.sweep(request.get("knownIds")) : unread.list();
+            String json = MAPPER.writeValueAsString(out);
+            return ToolOutcome.ok(json, false, json.length());
+        } catch (TeamsUiaUnread.Refused e) {
+            return ToolOutcome.error(e.code(), e.getMessage());
+        } catch (TeamsUiaUnread.ScriptFailure e) {
+            return ToolOutcome.error(e.code(), e.getMessage());
+        } catch (IOException e) {
+            return ToolOutcome.error("uia_failed", "Le relevé de Teams a rendu une sortie illisible.");
+        }
+    }
+
+    /** Lance un script (paramètres en tête, transport compressé) et rend le JSON de sa ligne {@code CGUIA:}. */
+    JsonNode runScript(String name, ObjectNode params, long timeoutMs) throws TeamsUiaUnread.ScriptFailure {
+        String source;
+        try {
+            source = TeamsUiaHistory.bootstrap(script(name), params, MAPPER);
+        } catch (IOException e) {
+            throw new TeamsUiaUnread.ScriptFailure("uia_failed", "Script de lecture introuvable dans ce runner.");
+        }
+        Run run = runSource(source, timeoutMs);
+        if (run.outcome != null) {
+            throw new TeamsUiaUnread.ScriptFailure(run.outcome.errorCode(), run.outcome.errorMessage());
+        }
+        String encoded = run.payload("CGUIA:");
+        if (encoded == null) {
+            ToolOutcome failed = failed(run.result);
+            throw new TeamsUiaUnread.ScriptFailure(failed.errorCode(), failed.errorMessage());
+        }
+        try {
+            return MAPPER.readTree(Base64.getDecoder().decode(encoded.strip()));
+        } catch (IOException | IllegalArgumentException e) {
+            throw new TeamsUiaUnread.ScriptFailure("uia_failed", "La lecture de Teams a rendu une sortie illisible.");
         }
     }
 
@@ -340,6 +395,9 @@ public final class TeamsUiaTools {
             case "teams_minimized" -> ToolOutcome.error("teams_minimized",
                     "Teams est réduit : affichez sa fenêtre pour la capture.");
             case "capture_too_large" -> ToolOutcome.error("uia_failed", "La capture de Teams est trop lourde.");
+            case "no_list" -> ToolOutcome.error("uia_failed", "La liste des conversations de Teams est introuvable.");
+            case "not_found" -> ToolOutcome.error("not_found", "Conversation introuvable dans la liste de Teams.");
+            case "not_selectable" -> ToolOutcome.error("uia_failed", "Teams ne laisse pas ouvrir cette conversation.");
             default -> ToolOutcome.error("uia_failed", "La lecture de Teams a échoué"
                     + (detail.isEmpty() ? "." : " : " + shorten(detail)));
         };

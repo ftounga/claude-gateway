@@ -220,4 +220,88 @@ class TeamsUiaServiceTest {
         assertThat(input.getValue().has("history")).isFalse();
         assertThat(conversation.history()).isNull();
     }
+
+    // ------------------------------------------------------------------ F-299 : non lues
+
+    static final String SWEEP = "{\"origin\":{\"title\":\"Emma\",\"restored\":true},\"conversations\":["
+            + "{\"label\":\"Projet X\",\"type\":\"group\",\"mention\":true,\"ok\":true,\"title\":\"Projet X\","
+            + "\"windowTitle\":\"Conversation | Projet X | Microsoft Teams\",\"messages\":[{\"id\":\"1797000000000\","
+            + "\"author\":\"Bob\",\"text\":\"salut\",\"timestampIso\":\"2026-12-14T09:00\",\"links\":[]}],"
+            + "\"history\":{\"scope\":\"last_read\",\"steps\":0,\"stop\":\"max\"}},"
+            + "{\"label\":\"Roster\",\"type\":\"meeting\",\"ok\":false,\"error\":\"introuvable\"}],"
+            + "\"overCap\":0,\"hidden\":1,\"channels\":13,\"budgetSkipped\":[\"Bi-Monthly\"],\"durationMs\":42000}";
+
+    @Test
+    void nonLuesSansLaCapaciteDemandeDeMettreAJour() {
+        declare(true, "teams-uia", "teams-uia-history");
+
+        assertThatThrownBy(() -> service.listUnread(userId, hostId, "sujet"))
+                .isInstanceOf(TeamsUiaException.class).hasMessageContaining("Mettez à jour le runner");
+        assertThatThrownBy(() -> service.sweepUnread(userId, hostId, "sujet", java.util.List.of()))
+                .isInstanceOf(TeamsUiaException.class).hasMessageContaining("Mettez à jour le runner");
+        verify(router, never()).call(any(RunnerTarget.class), anyString(), anyString(), any(), anyLong());
+    }
+
+    @Test
+    void listeDesNonLuesSansRienOuvrir() {
+        declare(true, "teams-uia", "teams-uia-unread");
+        org.mockito.ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> input =
+                org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        when(router.call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), input.capture(),
+                eq(TeamsUiaService.CALL_TIMEOUT_MS))).thenReturn(ok("{\"originTitle\":\"Emma\",\"originFound\":true,"
+                        + "\"conversations\":[{\"label\":\"Projet X\",\"type\":\"group\",\"mention\":true}],"
+                        + "\"overCap\":0,\"hidden\":1,\"channels\":13,\"estimateSeconds\":15}"));
+
+        TeamsUiaUnread.Listing listing = service.listUnread(userId, hostId, "sujet");
+
+        assertThat(input.getValue().path("unread").path("mode").asText()).isEqualTo("list");
+        assertThat(listing.conversations()).extracting(TeamsUiaUnread.Entry::label).containsExactly("Projet X");
+        assertThat(listing.channels()).isEqualTo(13);
+        assertThat(listing.estimateSeconds()).isEqualTo(15);
+    }
+
+    @Test
+    void releveAvecLesIdentifiantsConnusEtUnDelaiLong() {
+        declare(true, "teams-uia", "teams-uia-unread");
+        org.mockito.ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> input =
+                org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        when(router.call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), input.capture(),
+                eq(TeamsUiaService.UNREAD_CALL_TIMEOUT_MS))).thenReturn(ok(SWEEP));
+
+        TeamsUiaUnread.Sweep sweep = service.sweepUnread(userId, hostId, "sujet", java.util.List.of("17"));
+
+        assertThat(input.getValue().path("unread").path("mode").asText()).isEqualTo("sweep");
+        assertThat(input.getValue().path("unread").path("knownIds").get(0).asText()).isEqualTo("17");
+        assertThat(sweep.groups()).hasSize(2);
+        assertThat(sweep.groups().get(0).conversation().messages()).hasSize(1);
+        assertThat(sweep.groups().get(1).ok()).isFalse();
+        assertThat(sweep.groups().get(1).error()).isEqualTo("introuvable");
+        assertThat(sweep.restored()).isTrue();
+        assertThat(sweep.budgetSkipped()).containsExactly("Bi-Monthly");
+        verify(audit).recordCall(eq(userId), any(), anyString(), eq(TeamsUiaService.READ_TOOL),
+                eq("Teams (sujet, relevé des non lues)"), any());
+    }
+
+    @Test
+    void unSeulReleveALaFoisParPoste() throws Exception {
+        declare(true, "teams-uia", "teams-uia-unread");
+        java.util.concurrent.CountDownLatch inCall = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        when(router.call(any(RunnerTarget.class), anyString(), anyString(), any(), anyLong())).thenAnswer(a -> {
+            inCall.countDown();
+            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return ok(SWEEP);
+        });
+        Thread first = new Thread(() -> service.sweepUnread(userId, hostId, "sujet", java.util.List.of()));
+        first.start();
+        try {
+            assertThat(inCall.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThatThrownBy(() -> service.sweepUnread(userId, hostId, "sujet", java.util.List.of()))
+                    .isInstanceOf(TeamsUiaException.class).hasMessageContaining("déjà en cours");
+        } finally {
+            release.countDown();
+            first.join(5_000);
+        }
+        assertThat(service.sweepUnread(userId, hostId, "sujet", java.util.List.of()).groups()).hasSize(2);
+    }
 }

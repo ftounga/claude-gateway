@@ -5,7 +5,8 @@
 # porte ScrollPattern. Teams garde ≈ 7 écrans de messages chargés autour de la vue : on remonte de 3 hauteurs de vue
 # par pas (SetScrollPercent relatif), ce qui recouvre toujours le pas précédent. Le saut direct en haut (0 %) a été
 # écarté : quand Teams a déjà chargé l'historique, il saute au plus ancien et laisse un trou (mesuré le 2026-12-14).
-# Entrée : $CgParams (base64 du JSON {knownIds, maxMessages, maxSteps, maxSeconds, today, floorDays}) posé en tête par le runner.
+# Entrée : $CgParams (base64 du JSON {knownIds, maxMessages, maxSteps, maxSeconds, today, floorDays, floorAlways}) posé
+# en tête par le runner. F-299 : floorAlways applique le plancher même avec des identifiants connus (relevé des non lues).
 # Sortie : une ligne « CGUIA:<base64 UTF-8 du JSON> », ou « CGERR:<code>:<message> ».
 $ErrorActionPreference = 'Stop'
 $MaxDepth = 80
@@ -39,7 +40,7 @@ $maxSeconds = [int](GetParam 'maxSeconds' 60)
 $floor = [long]0
 if ([bool](GetParam 'today' $false)) {
   $floor = ([DateTimeOffset](Get-Date).Date).ToUnixTimeMilliseconds()
-} elseif ([int](GetParam 'floorDays' 0) -gt 0 -and $known.Count -eq 0) {
+} elseif ([int](GetParam 'floorDays' 0) -gt 0 -and ($known.Count -eq 0 -or [bool](GetParam 'floorAlways' $false))) {
   $floor = ([DateTimeOffset](Get-Date).Date.AddDays(-[int](GetParam 'floorDays' 0))).ToUnixTimeMilliseconds()
 }
 
