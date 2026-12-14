@@ -173,6 +173,20 @@ class TeamsRoutingApiIntegrationTest {
         mockMvc.perform(as(get(base + "settings"), bobToken)).andExpect(status().isNotFound());
     }
 
+    /** SF-300-04 — traiter : rien à traiter ⇒ 409 ; hors terminal du poste ⇒ 409 ; autre compte ⇒ 404 ; état lisible. */
+    @Test
+    void traiterRefusLisiblesEtEtat() throws Exception {
+        String base = "/api/workspaces/" + central.getId() + "/teams-routing/" + releve.getId() + "/process";
+        mockMvc.perform(as(post(base), adaToken)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("nothing_to_process"));
+        mockMvc.perform(as(get(base), adaToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.running").value(false));
+        mockMvc.perform(as(post("/api/workspaces/" + waf.getId() + "/teams-routing/" + releve.getId() + "/process"),
+                adaToken)).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("unread_central_only"));
+        mockMvc.perform(as(post(base), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(get(base), bobToken)).andExpect(status().isNotFound());
+    }
+
     private Workspace subject(User owner, RunnerHost host, String name) {
         return workspaceRepository.save(Workspace.builder().userId(owner.getId()).name(name).hostId(host.getId())
                 .projectPath(name).executionTarget(WorkspaceExecutionTarget.RUNNER).build());
