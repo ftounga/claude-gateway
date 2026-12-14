@@ -170,6 +170,9 @@ app:
     # Atelier / Claude Code Lite (F-28). Stockage `in-memory` par défaut (dev/tests, sans S3) ;
     # `s3` en cluster (bucket applicatif). Garde-fous zip-bomb : total/nb-fichiers/taille-fichier.
     storage: ${APP_ATELIER_STORAGE:in-memory}
+    # F-301 / SF-301-01 — la consigne système part en deux blocs de cache : partie commune aux terminaux d'un poste, puis
+    # partie propre au terminal (même texte). Coupe-circuit : APP_ATELIER_SHARED_SYSTEM_PREFIX=false (un seul bloc).
+    shared-system-prefix: ${APP_ATELIER_SHARED_SYSTEM_PREFIX:true}
     # F-175 / SF-175-06 : une attente « Demandé » depuis ce nombre de jours ouvrés appelle une relance.
     followup-days: ${APP_ATELIER_FOLLOWUP_DAYS:3}
     # F-175 / SF-175-03 : distance cosine sous laquelle deux attentes disent la même chose.

@@ -963,6 +963,87 @@ class AnthropicAgentProviderTest {
         assertThat(system.get(0).path("cache_control").path("ttl").asText()).isEqualTo("1h");
     }
 
+    // ------------------------------- F-301 / SF-301-01 : préfixe de consigne partagé entre terminaux
+
+    private JsonNode captureBody(AgentTurnRequest request) {
+        java.util.concurrent.atomic.AtomicReference<String> captured = new java.util.concurrent.atomic.AtomicReference<>();
+        server.expect(requestTo(URL))
+                .andExpect(r -> captured.set(
+                        ((org.springframework.mock.http.client.MockClientHttpRequest) r).getBodyAsString()))
+                .andRespond(withSuccess("""
+                        {"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+                         "usage": {"input_tokens": 1, "output_tokens": 1}}
+                        """, MediaType.APPLICATION_JSON));
+        provider.nextTurn(request);
+        server.verify();
+        try {
+            return new com.fasterxml.jackson.databind.ObjectMapper().readTree(captured.get());
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private static AgentTurnRequest splitRequest(String system, int split) {
+        return new AgentTurnRequest("claude-model", system, List.of(AgentMessage.userText("bonjour")),
+                List.of(new AgentTool("read_file", "Lit un fichier", java.util.Map.of("type", "object"))),
+                null).withSystemCacheSplit(split);
+    }
+
+    private static long markers(JsonNode body) {
+        long count = 0;
+        for (String part : List.of("tools", "system")) {
+            for (JsonNode block : body.path(part)) {
+                count += block.has("cache_control") ? 1 : 0;
+            }
+        }
+        for (JsonNode message : body.path("messages")) {
+            for (JsonNode block : message.path("content")) {
+                count += block.has("cache_control") ? 1 : 0;
+            }
+        }
+        return count;
+    }
+
+    @Test
+    void aSplitSystemIsSentAsTwoCachedBlocksWhoseConcatenationIsTheSystem() {
+        build(null);
+        JsonNode body = captureBody(splitRequest("PARTIE COMMUNE|propre au terminal", 15));
+
+        JsonNode system = body.get("system");
+        assertThat(system).hasSize(2);
+        assertThat(system.get(0).get("text").asText() + system.get(1).get("text").asText())
+                .isEqualTo("PARTIE COMMUNE|propre au terminal");
+        assertThat(system.get(0).path("cache_control").path("ttl").asText()).isEqualTo("1h");
+        assertThat(system.get(1).path("cache_control").path("ttl").asText()).isEqualTo("1h");
+        // Le repère de la partie commune couvre les outils : le leur est retiré, 4 repères au plus.
+        JsonNode tools = body.get("tools");
+        for (JsonNode tool : tools) {
+            assertThat(tool.has("cache_control")).isFalse();
+        }
+        assertThat(markers(body)).isLessThanOrEqualTo(4);
+    }
+
+    @Test
+    void withoutSplitTheSystemStaysASingleBlockAndTheToolsKeepTheirMarker() {
+        build(null);
+        JsonNode body = captureBody(splitRequest("consigne de projet", 0));
+
+        assertThat(body.get("system")).hasSize(1);
+        JsonNode tools = body.get("tools");
+        assertThat(tools.get(tools.size() - 1).has("cache_control")).isTrue();
+    }
+
+    @Test
+    void anOutOfBoundsSplitFallsBackToASingleBlock() {
+        build(null);
+        assertThat(splitRequest("abc", 3).systemCacheSplit()).isZero();
+        assertThat(splitRequest("abc", -1).systemCacheSplit()).isZero();
+        JsonNode body = captureBody(splitRequest("abc", 3));
+
+        assertThat(body.get("system")).hasSize(1);
+        assertThat(body.get("system").get(0).get("text").asText()).isEqualTo("abc");
+    }
+
     // ------------------------------- F-134 / SF-134-02 : des marqueurs à portée
 
     @Test
