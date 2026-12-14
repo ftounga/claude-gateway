@@ -206,6 +206,16 @@
   }
 }
 
+// F-299 / SF-299-02 — l'intertitre d'une conversation dans un relevé des non lues.
+.tb__group {
+  margin: 8px 0 4px;
+  font-family: var(--cg-font-body);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tb-link);
+  list-style: none;
+}
+
 @media (max-width: 600px) {
   .tb__row {
     max-width: 94%;

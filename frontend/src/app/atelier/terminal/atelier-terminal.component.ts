@@ -234,7 +234,13 @@ import {
 import { TerminalAction, TerminalActionBoard } from '../../core/models/terminal-actions.models';
 import { AtelierTerminalDemandeComponent } from './atelier-terminal-demande.component';
 import { TerminalActionsService } from '../../core/services/terminal-actions.service';
-import { TEAMS_SCOPES, TeamsCard, TeamsUiaCollectResult, TeamsUiaScope } from '../../core/services/teams-uia.service';
+import {
+  TEAMS_SCOPES,
+  TeamsCard,
+  TeamsUiaCollectResult,
+  TeamsUiaScope,
+  TeamsUnreadList,
+} from '../../core/services/teams-uia.service';
 import { TeamsCaptureRef, TeamsPreviewComponent } from '../../shared/teams-uia/teams-preview.component';
 import { TeamsCardComponent } from '../../shared/teams-uia/teams-card.component';
 import { TEAMS_READ_TOOL, parseTeamsBlock, withoutTeamsBlock } from '../../shared/teams-uia/teams-view';
@@ -2153,7 +2159,7 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   readonly teamsScopes = TEAMS_SCOPES;
   /** F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). F-298 : `scope` = la portée demandée. */
   @Input() teamsPreview: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
-    scope?: TeamsUiaScope | null } | null = null;
+    scope?: TeamsUiaScope | null; unreadList?: TeamsUnreadList | null } | null = null;
   /** F-285 / SF-285-02 — « Tout inclure » en cours. */
   @Input() teamsPreviewBusy = false;
   /** F-285 / SF-285-02 — le poste lu (« Lecture de Teams sur … »). */
@@ -2163,6 +2169,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() teamsPreviewAdd = new EventEmitter<void>();
   @Output() teamsPreviewCancel = new EventEmitter<void>();
   @Output() teamsPreviewIncludeAll = new EventEmitter<void>();
+  /** F-299 / SF-299-02 — « Relever » : le relevé des conversations non lues part (Teams passe au premier plan). */
+  @Output() teamsUnreadConfirm = new EventEmitter<void>();
   @Output() teamsOpenSubject = new EventEmitter<string>();
   @Output() teamsOpenCapture = new EventEmitter<TeamsCaptureRef>();
   @Output() teamsAttachedRemove = new EventEmitter<void>();

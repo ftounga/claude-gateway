@@ -2822,11 +2822,18 @@ describe('AtelierTerminalComponent', () => {
       (fixture.nativeElement.querySelector('.terminal-teams-scope') as HTMLButtonElement).click();
       fixture.detectChanges();
       const items = Array.from(document.querySelectorAll('.terminal-teams-scope-item')) as HTMLButtonElement[];
+      // F-299 / SF-299-02 — 5ᵉ entrée : toutes les conversations non lues.
       expect(items.map((b) => b.querySelector('span:not(.mat-icon)')?.textContent?.trim())).toEqual([
-        'Depuis ma dernière lecture', "Ce qui est à l'écran", "Aujourd'hui", 'Les 50 derniers']);
+        'Depuis ma dernière lecture', "Ce qui est à l'écran", "Aujourd'hui", 'Les 50 derniers',
+        'Toutes mes conversations non lues']);
       items[3].click();
       fixture.detectChanges();
       expect(order).toEqual(['caret', 'read:null', 'caret', 'read:last50']);
+      (fixture.nativeElement.querySelector('.terminal-teams-scope') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      (document.querySelector('.terminal-teams-unread') as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(order).toEqual(['caret', 'read:null', 'caret', 'read:last50', 'caret', 'read:unread']);
 
       component.teamsUiaBusy = true;
       fixture.detectChanges();

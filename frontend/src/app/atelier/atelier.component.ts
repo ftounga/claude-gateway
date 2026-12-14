@@ -23,7 +23,13 @@ import { MatListModule } from '@angular/material/list';
 import { MatMenuModule } from '@angular/material/menu';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { TeamsCard, TeamsUiaCollectResult, TeamsUiaScope, TeamsUiaService } from '../core/services/teams-uia.service';
+import {
+  TeamsCard,
+  TeamsUiaCollectResult,
+  TeamsUiaScope,
+  TeamsUiaService,
+  TeamsUnreadList,
+} from '../core/services/teams-uia.service';
 import { cardOf } from '../shared/teams-uia/teams-view';
 import { TeamsCaptureRef } from '../shared/teams-uia/teams-preview.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -925,7 +931,9 @@ export class AtelierComponent implements OnInit, OnDestroy {
    */
   readonly teamsPreview = signal<{ workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
     /** F-298 — la portée demandée (`null` : le défaut du clic, depuis la dernière lecture). */
-    scope?: TeamsUiaScope | null }
+    scope?: TeamsUiaScope | null;
+    /** F-299 — « Toutes mes conversations non lues » : la liste lue avant le relevé (annonce, puis « Relever »). */
+    unreadList?: TeamsUnreadList | null }
     | null>(null);
   /** F-285 / SF-285-02 — « Tout inclure » en cours. */
   readonly teamsPreviewBusy = signal(false);
@@ -4057,8 +4065,54 @@ export class AtelierComponent implements OnInit, OnDestroy {
     }
     // Un aperçu déjà ouvert est remplacé (rien n'est consommé).
     this.dropTeamsOf((workspaceId) => workspaceId === id, true);
+    if (scope === 'unread') {
+      this.listTeamsUnread(id);
+      return;
+    }
+    this.collectTeams(id, all, scope, null);
+  }
+
+  /**
+   * F-299 / SF-299-02 — « Toutes mes conversations non lues », 1er temps : la LISTE, lue sans rien ouvrir dans Teams,
+   * et l'annonce (Teams au premier plan ~N s). Le relevé ne part que sur « Relever » ({@link onTeamsUnreadConfirm}).
+   */
+  private listTeamsUnread(id: string): void {
     this.teamsUiaBusy.set(true);
-    this.teamsPreview.set({ workspaceId: id, loading: true, result: null, scope });
+    this.teamsPreview.set({ workspaceId: id, loading: true, result: null, scope: 'unread', unreadList: null });
+    this.teamsUia.unreadList(id).subscribe({
+      next: (unreadList) => {
+        this.teamsUiaBusy.set(false);
+        const open = this.teamsPreview();
+        if (this.activeWorkspaceId() !== id || !open || open.workspaceId !== id || !open.loading) {
+          return;
+        }
+        this.teamsPreview.set({ workspaceId: id, loading: false, result: null, scope: 'unread', unreadList });
+      },
+      error: (err: unknown) => {
+        this.teamsUiaBusy.set(false);
+        if (this.teamsPreview()?.workspaceId === id) {
+          this.teamsPreview.set(null);
+        }
+        this.notifyError(httpErrorMessage(err, "Les conversations Teams non lues n'ont pas pu être listées."));
+      },
+    });
+  }
+
+  /** F-299 / SF-299-02 — « Relever » : le relevé part ; la liste reste pour le libellé et l'estimation. */
+  onTeamsUnreadConfirm(): void {
+    const id = this.activeWorkspaceId();
+    const open = this.teamsPreview();
+    if (!id || !open || open.workspaceId !== id || open.loading || !open.unreadList || this.teamsUiaBusy()) {
+      return;
+    }
+    this.collectTeams(id, false, 'unread', open.unreadList);
+  }
+
+  /** La lecture (ou le relevé) puis l'aperçu ; un aperçu annulé entre-temps fait annuler la collecte revenue. */
+  private collectTeams(id: string, all: boolean, scope: TeamsUiaScope | null,
+      unreadList: TeamsUnreadList | null): void {
+    this.teamsUiaBusy.set(true);
+    this.teamsPreview.set({ workspaceId: id, loading: true, result: null, scope, unreadList });
     this.teamsUia.collect(id, all, scope).subscribe({
       next: (result) => {
         this.teamsUiaBusy.set(false);
@@ -4068,7 +4122,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
           this.teamsUia.cancel(id, result.id).subscribe({ error: () => undefined });
           return;
         }
-        this.teamsPreview.set({ workspaceId: id, loading: false, result, scope });
+        this.teamsPreview.set({ workspaceId: id, loading: false, result, scope, unreadList });
       },
       error: (err: unknown) => {
         this.teamsUiaBusy.set(false);
@@ -4189,7 +4243,10 @@ export class AtelierComponent implements OnInit, OnDestroy {
       next: (result) => {
         this.teamsPreviewBusy.set(false);
         if (this.teamsPreview()?.result?.id === result.id) {
-          this.teamsPreview.set({ workspaceId: open.workspaceId, loading: false, result });
+          // F-298 / F-299 : la trace de la lecture (remontée, relevé) ne revient pas avec « Tout inclure » : on la garde.
+          this.teamsPreview.set({ workspaceId: open.workspaceId, loading: false, scope: open.scope,
+            result: { ...result, history: result.history ?? open.result?.history,
+              unread: result.unread ?? open.result?.unread } });
         }
       },
       error: (err: unknown) => {
