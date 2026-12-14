@@ -7,7 +7,7 @@
 `F-298` — Remonter l'historique de la conversation Teams (accessibilité Windows)
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-14
