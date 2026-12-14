@@ -932,6 +932,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
   });
   /** F-285 / SF-285-02 — le poste du sujet (« Lecture de Teams sur … »). */
   readonly teamsHostName = signal<string | null>(null);
+  /** F-303 / SF-303-02 — le poste du sujet sait déposer un brouillon dans Teams (bouton « Déposer dans Teams »). */
+  readonly teamsDeposit = signal(false);
   /**
    * F-285 / SF-285-02 — L'APERÇU TEAMS du composer : `loading` pendant la lecture, puis ce qui partira. `null` :
    * fermé. Il appartient au sujet ouvert (`workspaceId`).
@@ -4100,6 +4102,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
   private loadTeamsUia(id: string): void {
     this.teamsUiaState.set(null);
     this.teamsHostName.set(null);
+    this.teamsDeposit.set(false);
     this.teamsPending.set(null);
     // F-285 / SF-285-02 : un aperçu ou une carte d'un AUTRE sujet est abandonné (rien n'est consommé ; ses captures
     // ne repartiront pas au tour suivant de cet autre sujet).
@@ -4109,6 +4112,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
         if (this.activeWorkspaceId() === id) {
           this.teamsUiaState.set(state.state);
           this.teamsHostName.set(state.hostName ?? null);
+          this.teamsDeposit.set(state.deposit === true);
           // F-285 / SF-285-03 : les cartes du raccourci qui attendent leur validation (ouverture depuis le push).
           if (this.teamsUiaShown()) {
             this.loadTeamsPending(id);

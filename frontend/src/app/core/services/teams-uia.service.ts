@@ -225,6 +225,23 @@ export interface TeamsCard {
 }
 
 /** Réglage du raccourci clavier Teams d'un poste (F-283 / SF-283-04). */
+/** F-303 — une conversation à choisir quand le destinataire est ambigu ou introuvable. */
+export interface TeamsDepositCandidate {
+  label: string;
+  type: string;
+  aid: string;
+}
+
+/** F-303 — le dépôt d'un brouillon : `DEPOSITED` (à relire et envoyer dans Teams) ou `CHOOSE` (rien n'a bougé). */
+export interface TeamsDepositResult {
+  status: 'DEPOSITED' | 'CHOOSE';
+  recipient: string;
+  conversation: string | null;
+  candidates: TeamsDepositCandidate[];
+  mentions: { name: string; resolved: boolean; reason: string | null }[];
+  message: string;
+}
+
 export interface TeamsHotkeySettings {
   enabled: boolean;
   combo: string;
@@ -275,9 +292,19 @@ export class TeamsUiaService {
    * (F-285 / SF-285-01) : le poste lu (« Lecture de Teams sur … »).
    */
   subjectState(workspaceId: string):
-    Observable<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null }> {
-    return this.http.get<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null }>(
-      `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia`);
+    Observable<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null; deposit?: boolean }> {
+    return this.http.get<{ state: TeamsUiaState | 'NO_HOST'; message: string; hostName?: string | null;
+      deposit?: boolean }>(`/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia`);
+  }
+
+  /**
+   * F-303 / SF-303-02 — « Déposer dans Teams » : le poste ouvre la conversation du destinataire et y dépose le
+   * bloc en BROUILLON (jamais envoyé). `aid`/`label` : la conversation choisie après une réponse `CHOOSE`.
+   */
+  deposit(workspaceId: string, messageId: string, blockIndex: number,
+    choice: { aid: string; label: string } | null = null): Observable<TeamsDepositResult> {
+    return this.http.post<TeamsDepositResult>(`/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/deposit`,
+      { messageId, blockIndex, aid: choice?.aid ?? null, label: choice?.label ?? null });
   }
 
   /**

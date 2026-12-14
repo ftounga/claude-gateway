@@ -114,6 +114,12 @@
   margin-left: 0;
 }
 
+// F-303 : « Déposer dans Teams », à gauche de « Copier ».
+.copy-block-deposit {
+  flex: none;
+  font-size: 13px;
+}
+
 // SF-212-05 : « Texte seul » ouvre le groupe de droite.
 .copy-text-only-button {
   margin-left: auto;

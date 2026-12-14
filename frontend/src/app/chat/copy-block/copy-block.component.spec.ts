@@ -258,6 +258,38 @@ describe('CopyBlockComponent', () => {
     });
   });
 
+  describe('« Déposer dans Teams » (F-303 / SF-303-02)', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+    const teams = block({ type: 'message', language: 'message', title: 'Message', content: 'À : Monica\n\nBonjour' });
+    const mail = block({ type: 'mail', language: 'mail', title: 'E-mail', content: 'À : Zahi\nObjet : Accès\n\nBonjour' });
+
+    it('seulement sur un message, quand le poste le sait, hors lecture seule ; le clic émet', () => {
+      fixture.componentRef.setInput('block', teams);
+      fixture.detectChanges();
+      expect(host().querySelector('.copy-block-deposit')).toBeNull();
+
+      fixture.componentRef.setInput('depositable', true);
+      fixture.detectChanges();
+      const emitted = jasmine.createSpy('deposit');
+      component.deposit.subscribe(emitted);
+      host().querySelector<HTMLButtonElement>('.copy-block-deposit')?.click();
+      expect(emitted).toHaveBeenCalled();
+
+      fixture.componentRef.setInput('depositBusy', true);
+      fixture.detectChanges();
+      expect(host().querySelector<HTMLButtonElement>('.copy-block-deposit')?.disabled).toBeTrue();
+
+      fixture.componentRef.setInput('sendReadOnly', true);
+      fixture.detectChanges();
+      expect(host().querySelector('.copy-block-deposit')).toBeNull();
+
+      fixture.componentRef.setInput('sendReadOnly', false);
+      fixture.componentRef.setInput('block', mail);
+      fixture.detectChanges();
+      expect(host().querySelector('.copy-block-deposit')).toBeNull();
+    });
+  });
+
   describe('« Copier » emporte les captures jointes (F-212 / SF-212-05)', () => {
     const message = block({ type: 'message', language: 'message', title: 'Message', content: 'Objet : Fini\n\nC’est **en ligne**.' });
     const png = () => Promise.resolve(new Blob(['png'], { type: 'image/png' }));

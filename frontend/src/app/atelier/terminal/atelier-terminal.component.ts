@@ -119,6 +119,7 @@ import { httpErrorMessage, humanFileSize } from '../../shared/http-error.util';
 import { MarkdownPipe } from '../../shared/markdown.pipe';
 import { TeamsLinkBadgeComponent } from '../../shared/teams-link-badge/teams-link-badge.component';
 import { TeamsLink } from '../teams/teams-link.service';
+import { TeamsDepositCandidate, TeamsDepositResult, TeamsUiaService } from '../../core/services/teams-uia.service';
 
 import {
   AtelierEngine,
@@ -414,6 +415,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     // d'en-tête et actions qui passent à la ligne sous 819 px, boutons de décision au pouce) vit à
     // part, pour la même raison de budget de build (12 ko) de la feuille principale.
     './atelier-terminal-mobile.component.scss',
+    './atelier-terminal-teams-deposit.component.scss',
   ],
 })
 export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
@@ -2192,6 +2194,15 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Input() teamsPreviewBusy = false;
   /** F-285 / SF-285-02 — le poste lu (« Lecture de Teams sur … »). */
   @Input() teamsHostName: string | null = null;
+  /** F-303 / SF-303-02 — le poste sait déposer un brouillon dans Teams (bouton sur les blocs ```message). */
+  @Input() teamsDeposit = false;
+  /** F-303 — le bloc en cours de dépôt (`messageId:index`). */
+  readonly teamsDepositing = signal<string | null>(null);
+  /**
+   * F-303 — le résultat d'un dépôt sous son encart : la phrase à lire, et les conversations à choisir quand le
+   * destinataire est ambigu ou introuvable (rien n'a bougé dans Teams).
+   */
+  readonly depositOutcome = signal<{ key: string; result: TeamsDepositResult } | null>(null);
   /** F-285 / SF-285-02 — la carte Teams ajoutée au message en préparation (puce du composer). */
   @Input() teamsAttached: { title: string; count: number } | null = null;
   @Output() teamsPreviewAdd = new EventEmitter<void>();
@@ -3845,6 +3856,7 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   // ---- F-211 / SF-211-02 : « Marquer envoyé » sur un encart mail/message ----
 
   private readonly messageSends = inject(MessageSendsService);
+  private readonly teamsUiaApi = inject(TeamsUiaService);
 
   /** Les envois marqués du terminal ouvert, par « messageId#rang ». */
   readonly sentBlocks = signal<Record<string, MessageSend>>({});
@@ -3986,6 +3998,52 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
         // Best-effort : sans l'état, l'encart propose simplement « Marquer envoyé ».
       },
     });
+  }
+
+  /** F-303 — le dépôt de cet encart est en cours. */
+  isDepositing(message: AtelierThreadItem | null | undefined, index: number): boolean {
+    return !!message && index >= 0 && this.teamsDepositing() === AtelierTerminalComponent.sendKey(message.id, index);
+  }
+
+  /** F-303 — le résultat du dernier dépôt de cet encart, ou `null`. */
+  depositOutcomeOf(message: AtelierThreadItem | null | undefined, index: number): TeamsDepositResult | null {
+    const outcome = this.depositOutcome();
+    return !!message && index >= 0 && outcome?.key === AtelierTerminalComponent.sendKey(message.id, index)
+      ? outcome.result : null;
+  }
+
+  /**
+   * F-303 / SF-303-02 — [Déposer dans Teams] : le poste ouvre la conversation du destinataire et y dépose le
+   * message en brouillon. JAMAIS envoyé : l'utilisateur relit et appuie sur Entrée dans Teams. `choice` : la
+   * conversation choisie dans la liste proposée.
+   */
+  onDeposit(message: AtelierThreadItem, index: number, choice: TeamsDepositCandidate | null = null): void {
+    const workspaceId = this.projectId;
+    if (!workspaceId || index < 0 || this.readOnly || this.teamsDepositing()) {
+      return;
+    }
+    const key = AtelierTerminalComponent.sendKey(message.id, index);
+    this.teamsDepositing.set(key);
+    this.depositOutcome.set(null);
+    this.teamsUiaApi.deposit(workspaceId, message.id, index,
+      choice ? { aid: choice.aid, label: choice.label } : null).subscribe({
+      next: (result) => {
+        this.teamsDepositing.set(null);
+        if (this.projectId === workspaceId) {
+          this.depositOutcome.set({ key, result });
+        }
+      },
+      error: (err) => {
+        this.teamsDepositing.set(null);
+        this.snackBar.open(httpErrorMessage(err, 'Le message n\'a pas pu être déposé dans Teams.'), 'OK',
+          { duration: 6000 });
+      },
+    });
+  }
+
+  /** F-303 — ferme le résultat d'un dépôt. */
+  closeDepositOutcome(): void {
+    this.depositOutcome.set(null);
   }
 
   /** [Marquer envoyé] — aucun tour n'est lancé ; l'agent l'apprendra au tour suivant. */
