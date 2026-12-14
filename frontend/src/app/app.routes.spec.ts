@@ -53,7 +53,8 @@ describe('app.routes', () => {
     expect(parent.canActivate).toContain(authGuard);
     const children = (parent.children ?? []).map((c) => c.path);
     for (const path of ['chat', 'atelier', 'documents', 'ask', 'templates', 'billing',
-                        'reports', 'settings', 'profile', 'admin', 'pages/:id']) {
+                        'reports', 'settings', 'profile', 'admin', 'pages/:id',
+                        'aide/ventiler-teams']) { // F-300 / SF-300-06
       expect(children).withContext(`${path} n'est plus sous la route protégée`).toContain(path);
     }
   });

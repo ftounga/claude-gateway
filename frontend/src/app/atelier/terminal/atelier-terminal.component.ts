@@ -237,6 +237,7 @@ import { TerminalActionsService } from '../../core/services/terminal-actions.ser
 import {
   TEAMS_SCOPES,
   TeamsCard,
+  TeamsDetectionItem,
   TeamsUiaCollectResult,
   TeamsUiaScope,
   TeamsUnreadList,
@@ -2157,9 +2158,35 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   @Output() teamsUiaRead = new EventEmitter<TeamsUiaScope | null>();
   /** F-298 / SF-298-02 — les portées du menu ▾ accolé au bouton. */
   readonly teamsScopes = TEAMS_SCOPES;
-  /** F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). F-298 : `scope` = la portée demandée. */
-  @Input() teamsPreview: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
+  /**
+   * F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). F-298 : `scope` = la portée demandée.
+   * F-302 / SF-302-02 : une capture qui a reconnu des messages envoyés fait relire l'état « Envoyé » des encarts.
+   */
+  @Input() set teamsPreview(value: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
+    scope?: TeamsUiaScope | null; unreadList?: TeamsUnreadList | null } | null) {
+    const before = this.teamsPreviewValue?.result?.id ?? null;
+    this.teamsPreviewValue = value;
+    const result = value?.result ?? null;
+    if (value && result && result.id !== before) {
+      this.markedProposals.set(new Set());
+      if ((result.detection?.detected?.length ?? 0) > 0 && this.projectId === value.workspaceId) {
+        this.loadSentBlocks(value.workspaceId);
+      }
+    }
+  }
+
+  get teamsPreview(): { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
+    scope?: TeamsUiaScope | null; unreadList?: TeamsUnreadList | null } | null {
+    return this.teamsPreviewValue;
+  }
+
+  private teamsPreviewValue: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
     scope?: TeamsUiaScope | null; unreadList?: TeamsUnreadList | null } | null = null;
+
+  /** F-302 / SF-302-02 — les propositions de l'aperçu marquées envoyées par l'utilisateur (`messageId#rang`). */
+  readonly markedProposals = signal<ReadonlySet<string>>(new Set());
+  /** F-302 / SF-302-02 — la proposition en cours de marquage. */
+  readonly markingProposal = signal<string | null>(null);
   /** F-285 / SF-285-02 — « Tout inclure » en cours. */
   @Input() teamsPreviewBusy = false;
   /** F-285 / SF-285-02 — le poste lu (« Lecture de Teams sur … »). */
@@ -3954,6 +3981,44 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       },
       error: () => {
         this.setSending(key, false);
+        this.snackBar.open('Impossible de marquer ce message comme envoyé.', 'OK', { duration: 4000 });
+      },
+    });
+  }
+
+  /** F-302 / SF-302-02 — l'envoi a été reconnu dans une capture Teams (et non marqué à la main). */
+  sentDetectedOf(message: AtelierThreadItem | null | undefined, index: number): boolean {
+    if (!message || index < 0) {
+      return false;
+    }
+    return this.sentBlocks()[AtelierTerminalComponent.sendKey(message.id, index)]?.origin === 'DETECTED';
+  }
+
+  /**
+   * F-302 / SF-302-02 — « Marquer envoyé » sur un message que la capture Teams a seulement proposé : même geste que
+   * sur l'encart (F-211), sans tour.
+   */
+  onMarkProposed(item: TeamsDetectionItem): void {
+    const workspaceId = this.projectId;
+    if (!workspaceId || this.readOnly || this.markingProposal()) {
+      return;
+    }
+    const key = AtelierTerminalComponent.sendKey(item.messageId, item.blockIndex);
+    this.markingProposal.set(key);
+    this.messageSends.mark(workspaceId, item.messageId, item.blockIndex).subscribe({
+      next: (send) => {
+        this.markingProposal.set(null);
+        if (this.projectId !== workspaceId) {
+          return;
+        }
+        this.markedProposals.update((current) => new Set([...current, key]));
+        this.sentBlocks.update((current) => ({ ...current, [key]: send }));
+        if (send.attenteKey) {
+          this.loadActionCount(workspaceId);
+        }
+      },
+      error: () => {
+        this.markingProposal.set(null);
         this.snackBar.open('Impossible de marquer ce message comme envoyé.', 'OK', { duration: 4000 });
       },
     });

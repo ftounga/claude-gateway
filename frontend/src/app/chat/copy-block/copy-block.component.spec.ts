@@ -219,6 +219,16 @@ describe('CopyBlockComponent', () => {
       expect(cancelled).toHaveBeenCalled();
     });
 
+    it('F-302 : un envoi reconnu dans une capture Teams se lit « Envoyé (vu dans Teams) », « Annuler » compris', () => {
+      fixture.componentRef.setInput('block', mail);
+      fixture.componentRef.setInput('sendable', true);
+      fixture.componentRef.setInput('sentAt', new Date(2026, 11, 14, 14, 5).toISOString());
+      fixture.componentRef.setInput('sentDetected', true);
+      fixture.detectChanges();
+      expect(host().querySelector('.copy-block-sent')?.textContent).toContain('Envoyé (vu dans Teams) · 14/12 14:05');
+      expect(host().querySelector('.copy-block-sent-cancel')).not.toBeNull();
+    });
+
     it('lecture seule : l’état se lit, sans bouton ni « Annuler »', () => {
       fixture.componentRef.setInput('block', mail);
       fixture.componentRef.setInput('sendable', true);

@@ -473,3 +473,56 @@ kbd {
   font-weight: 600;
   color: var(--tp-accent);
 }
+
+// F-302 / SF-302-02 — les messages préparés reconnus dans la capture : marqués envoyés, ou proposés.
+.tp__detect {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 12px;
+  border-left: 4px solid var(--tp-accent);
+  border-radius: 4px;
+  font-size: 12px;
+  color: var(--tp-muted);
+}
+
+.tp__detect-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.tp__detect-icon {
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  color: var(--tp-accent);
+}
+
+.tp__detect-icon--maybe {
+  color: var(--tp-muted);
+}
+
+.tp__detect-label {
+  font-weight: 600;
+  color: var(--tp-ink);
+}
+
+.tp__detect-text {
+  flex: 1;
+  min-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tp-ink);
+}
+
+.tp__detect-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+.tp__detect-mark {
+  --mdc-text-button-label-text-color: var(--tp-accent);
+}
