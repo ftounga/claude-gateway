@@ -19,6 +19,9 @@ public interface MessageBlockSendRepository extends JpaRepository<MessageBlockSe
     List<MessageBlockSend> findByUserIdAndWorkspaceIdAndCancelledAtIsNullOrderBySentAtAsc(
             UUID userId, UUID workspaceId);
 
+    /** Tous les envois d'un terminal, annulés compris (F-302 : un envoi annulé n'est jamais re-marqué). */
+    List<MessageBlockSend> findByUserIdAndWorkspaceIdOrderBySentAtAsc(UUID userId, UUID workspaceId);
+
     /** Les envois actifs postérieurs à un instant : la matière de la note de tour. */
     List<MessageBlockSend> findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(
             UUID userId, UUID workspaceId, OffsetDateTime after);

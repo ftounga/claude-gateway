@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-302 / SF-302-01 — ENVOYE DETECTE PAR LA CAPTURE TEAMS (besoin PO du 2026-12-14).
+
+      Un envoi F-211 peut desormais venir d'une capture Teams : origine DETECTED, score du
+      rapprochement (en %), identifiant Teams du message « Moi », et ce qui est arrive depuis dans la
+      conversation. Les lignes existantes prennent l'origine MANUAL.
+
+      Isolation : inchangee (user_id sur chaque ligne). Rollback : les colonnes se retirent.
+    -->
+
+    <changeSet id="302-01-message-block-sends-detected" author="claude-gateway">
+        <addColumn tableName="message_block_sends">
+            <column name="origin" type="varchar(16)" defaultValue="MANUAL">
+                <constraints nullable="false"/>
+            </column>
+            <column name="detected_score" type="integer"/>
+            <column name="teams_message_id" type="varchar(200)"/>
+            <column name="detected_received" type="varchar(300)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="message_block_sends" columnName="detected_received"/>
+            <dropColumn tableName="message_block_sends" columnName="teams_message_id"/>
+            <dropColumn tableName="message_block_sends" columnName="detected_score"/>
+            <dropColumn tableName="message_block_sends" columnName="origin"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>
