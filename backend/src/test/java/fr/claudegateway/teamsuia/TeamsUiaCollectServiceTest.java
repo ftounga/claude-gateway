@@ -299,4 +299,67 @@ class TeamsUiaCollectServiceTest {
         String block = TeamsUiaBlockFormatter.format("T", List.of(big, big2), true);
         assertThat(block).contains("1 plus ancien(s) omis").doesNotContain("xxxx");
     }
+
+    // ------------------------------------------------------------------ F-298 / SF-298-01
+
+    private void history(String scope, TeamsUiaConversation.History history, TeamsUiaConversation.Message... messages) {
+        when(teamsUia.read(eq(userId), eq(hostId), eq("sujet"), eq(scope), anyList())).thenReturn(
+                new TeamsUiaConversation("David Martin", "Conversation | David Martin | Microsoft Teams", 400, 9000,
+                        List.of(messages), history));
+    }
+
+    @Test
+    void derniereLecturePasseLesIdentifiantsDuSujetEtNeSelectionneQueLesNouveaux() {
+        TeamsUiaSentMessage old = TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey("david martin").messageId("1").sentAt(OffsetDateTime.now())
+                .build();
+        when(sent.findTop200ByUserIdAndWorkspaceIdOrderBySentAtDesc(userId, workspaceId)).thenReturn(List.of(old));
+        when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
+        history("last_read", new TeamsUiaConversation.History("last_read", 3, "known", true, true, null),
+                message("1", "David Martin", false, "Ancien", false),
+                message("2", "David Martin", false, "Nouveau", false));
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "last_read");
+
+        verify(teamsUia).read(userId, hostId, "sujet", "last_read", List.of("1"));
+        assertThat(result.newCount()).isEqualTo(1);
+        assertThat(result.totalCount()).isEqualTo(2);
+        assertThat(result.includeAll()).isFalse();
+        assertThat(result.history().count()).isEqualTo(2);
+        assertThat(result.history().stopLabel()).contains("dernier message déjà envoyé");
+        assertThat(result.history().trace()).contains("défilé").contains("remise en bas");
+        assertThat(result.history().fromIso()).isEqualTo("2026-12-02T10:39");
+    }
+
+    @Test
+    void porteesExplicitesSelectionnentToutSansIdentifiantsConnus() {
+        history("last50", new TeamsUiaConversation.History("last50", 4, "max", true, false, null),
+                message("1", "David Martin", false, "Ancien", false),
+                message("2", "David Martin", false, "Nouveau", false));
+        when(sent.findMessageIds(userId, workspaceId, "david martin")).thenReturn(List.of("1"));
+
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "LAST50");
+
+        verify(teamsUia).read(userId, hostId, "sujet", "last50", List.of());
+        verify(sent, never()).findTop200ByUserIdAndWorkspaceIdOrderBySentAtDesc(any(), any());
+        assertThat(result.includeAll()).isTrue();
+        assertThat(result.newCount()).isEqualTo(2);
+        assertThat(result.history().trace()).contains("n'a pas pu être remise en bas");
+    }
+
+    @Test
+    void porteeInconnueRefusee() {
+        assertThatThrownBy(() -> service.collect(userId, workspaceId, false, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, "tout")).isInstanceOf(IllegalArgumentException.class);
+        verify(teamsUia, never()).read(any(), any(), any());
+    }
+
+    @Test
+    void ecranSansHistoriqueGardeLaReponseF283() {
+        conversation(message("1", "David Martin", false, "Bonjour", false));
+        TeamsUiaCollectService.CollectResult result = service.collect(userId, workspaceId, false, "sujet");
+        assertThat(result.history()).isNull();
+    }
 }

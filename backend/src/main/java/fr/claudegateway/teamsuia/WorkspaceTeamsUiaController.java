@@ -62,9 +62,13 @@ public class WorkspaceTeamsUiaController {
 
     @PostMapping("/collect")
     public TeamsUiaCollectService.CollectResult collect(@PathVariable("workspaceId") UUID workspaceId,
-            @RequestParam(name = "all", required = false, defaultValue = "false") boolean all) {
+            @RequestParam(name = "all", required = false, defaultValue = "false") boolean all,
+            @RequestParam(name = "scope", required = false,
+                    defaultValue = TeamsUiaCollectService.SCOPE_LAST_READ) String scope) {
         atelierAccess.requireAccess();
-        return service.collect(currentUser.requireId(), workspaceId, all, "sujet");
+        // F-298 : la portée ; par défaut, remonter jusqu'au dernier envoi à ce sujet (inconnue : 400).
+        return service.collect(currentUser.requireId(), workspaceId, all, "sujet",
+                TeamsUiaCollection.STATUS_PREVIEW, scope);
     }
 
     /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */
@@ -102,6 +106,12 @@ public class WorkspaceTeamsUiaController {
     @ExceptionHandler(TeamsUiaCollectionNotFoundException.class)
     public ResponseEntity<ErrorResponse> notFound(TeamsUiaCollectionNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("not_found", ex.getMessage()));
+    }
+
+    /** F-298 : portée de lecture inconnue. */
+    @ExceptionHandler(TeamsUiaCollectService.InvalidScopeException.class)
+    public ResponseEntity<ErrorResponse> invalidScope(TeamsUiaCollectService.InvalidScopeException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse("invalid_scope", ex.getMessage()));
     }
 
     @ExceptionHandler(TeamsUiaException.class)

@@ -26,6 +26,12 @@ public interface TeamsUiaSentMessageRepository extends JpaRepository<TeamsUiaSen
     Optional<TeamsUiaSentMessage> findFirstByUserIdAndConversationKeyOrderBySentAtDesc(UUID userId,
             String conversationKey);
 
+    /**
+     * F-298 / SF-298-01 — les derniers messages envoyés à ce sujet (toutes conversations) : leurs identifiants arrêtent
+     * la remontée de l'historique (« depuis ma dernière lecture »). Filtré {@code user_id} + {@code workspace_id}.
+     */
+    List<TeamsUiaSentMessage> findTop200ByUserIdAndWorkspaceIdOrderBySentAtDesc(UUID userId, UUID workspaceId);
+
     @Modifying
     @Transactional
     @Query("delete from TeamsUiaSentMessage s where s.sentAt < :before")
