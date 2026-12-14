@@ -234,7 +234,7 @@ import {
 import { TerminalAction, TerminalActionBoard } from '../../core/models/terminal-actions.models';
 import { AtelierTerminalDemandeComponent } from './atelier-terminal-demande.component';
 import { TerminalActionsService } from '../../core/services/terminal-actions.service';
-import { TeamsCard, TeamsUiaCollectResult } from '../../core/services/teams-uia.service';
+import { TEAMS_SCOPES, TeamsCard, TeamsUiaCollectResult, TeamsUiaScope } from '../../core/services/teams-uia.service';
 import { TeamsCaptureRef, TeamsPreviewComponent } from '../../shared/teams-uia/teams-preview.component';
 import { TeamsCardComponent } from '../../shared/teams-uia/teams-card.component';
 import { TEAMS_READ_TOOL, parseTeamsBlock, withoutTeamsBlock } from '../../shared/teams-uia/teams-view';
@@ -2148,9 +2148,12 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
    * F-283 / SF-283-03 — Lire la conversation Teams ouverte sur le poste : le curseur part d'abord par
    * {@link filesCaret}, le parent y insérera le bloc et les marqueurs des captures.
    */
-  @Output() teamsUiaRead = new EventEmitter<void>();
-  /** F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). */
-  @Input() teamsPreview: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null } | null = null;
+  @Output() teamsUiaRead = new EventEmitter<TeamsUiaScope | null>();
+  /** F-298 / SF-298-02 — les portées du menu ▾ accolé au bouton. */
+  readonly teamsScopes = TEAMS_SCOPES;
+  /** F-285 / SF-285-02 — l'aperçu Teams du composer (`null` : fermé). F-298 : `scope` = la portée demandée. */
+  @Input() teamsPreview: { workspaceId: string; loading: boolean; result: TeamsUiaCollectResult | null;
+    scope?: TeamsUiaScope | null } | null = null;
   /** F-285 / SF-285-02 — « Tout inclure » en cours. */
   @Input() teamsPreviewBusy = false;
   /** F-285 / SF-285-02 — le poste lu (« Lecture de Teams sur … »). */
@@ -2513,10 +2516,13 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     this.depositInput?.nativeElement.click();
   }
 
-  /** F-283 / SF-283-03 — Le bouton « Teams » : le curseur, puis la demande de lecture. */
-  readTeams(): void {
+  /**
+   * F-283 / SF-283-03 — Le bouton « Teams » : le curseur, puis la demande de lecture. F-298 / SF-298-02 : le clic
+   * simple n'a pas de portée (le serveur remonte depuis la dernière lecture) ; le menu ▾ en choisit une.
+   */
+  readTeams(scope: TeamsUiaScope | null = null): void {
     this.filesCaret.emit(this.caretSelection().start);
-    this.teamsUiaRead.emit();
+    this.teamsUiaRead.emit(scope);
   }
 
   onFilePicked(event: Event): void {

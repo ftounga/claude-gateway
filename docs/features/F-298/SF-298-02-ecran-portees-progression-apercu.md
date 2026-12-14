@@ -7,7 +7,7 @@
 `F-298` — Remonter l'historique de la conversation Teams (accessibilité Windows)
 
 ## Statut
-`ready`
+`in-review`
 
 ## Date de création
 2026-12-14
@@ -44,7 +44,7 @@ chacun (auteur, heure, début du texte) avant l'envoi.
 | Situation | Comportement attendu | Code HTTP |
 |---|---|---|
 | Lecture en échec (poste hors ligne, Teams fermé, délai) | message F-285 inchangé, aperçu fermé | 409 |
-| Vue non remise en bas | trace en avertissement (couleur `--cg-warning` du design system) | 200 |
+| Vue non remise en bas | trace en avertissement (jetons `--tp-warn-*` de l'aperçu F-285, déjà conformes au design system) | 200 |
 | Annuler pendant la remontée | aperçu fermé ; la collecte qui revient est annulée (F-285) ; Teams finit son pas et redescend (côté runner) | — |
 
 ## Critères d'acceptation

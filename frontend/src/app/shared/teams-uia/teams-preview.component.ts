@@ -10,12 +10,13 @@ import {
   input,
   output,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 
-import { TeamsUiaCollectResult } from '../../core/services/teams-uia.service';
+import { TeamsPreviewMessage, TeamsUiaCollectResult, TeamsUiaScope } from '../../core/services/teams-uia.service';
 import { depositContentUrl } from '../../atelier/terminal/deposit-preview';
 import { TeamsBubblesComponent } from './teams-bubbles.component';
 import { initialsOf } from './teams-view';
@@ -47,7 +48,10 @@ export interface TeamsCaptureRef {
         <header class="tp__head">
           <span class="tp__avatar tp__avatar--ghost" aria-hidden="true"></span>
           <div class="tp__titles">
-            <span class="tp__title" role="status">Lecture de Teams{{ hostName() ? ' sur ' + hostName() : '' }}…</span>
+            <span class="tp__title" role="status">{{ loadingLabel() }}</span>
+            @if (scope() !== 'screen') {
+              <span class="tp__elapsed" aria-live="off">{{ elapsed() }} s</span>
+            }
             <span class="tp__target">→ {{ subjectName() || 'ce sujet' }}</span>
           </div>
           <button mat-button type="button" class="tp__cancel" (click)="cancel.emit()">Annuler</button>
@@ -71,6 +75,20 @@ export interface TeamsCaptureRef {
               : (p.newCount > 1 ? 'nouveaux' : 'nouveau') }}</span>
           }
         </header>
+        @if (p.history; as h) {
+          <div class="tp__history">
+            <span class="tp__history-count">{{ summaryOf(p) }}</span>
+            @if (h.stopLabel) {
+              <span class="tp__history-stop">{{ h.stopLabel }}</span>
+            }
+            @if (h.trace) {
+              <span class="tp__history-trace" [class.tp__history-trace--warn]="h.scrolled && !h.restored">{{ h.trace }}</span>
+            }
+            @if (h.notice) {
+              <span class="tp__history-trace tp__history-trace--warn">{{ h.notice }}</span>
+            }
+          </div>
+        }
         @if (p.usualSubject; as usual) {
           <div class="tp__warn" role="alert">
             <mat-icon class="tp__warn-icon" aria-hidden="true">warning_amber</mat-icon>
@@ -81,9 +99,24 @@ export interface TeamsCaptureRef {
           </div>
         }
         @if (p.messages.length > 0) {
-          <div class="tp__scroll">
-            <app-teams-bubbles [messages]="p.messages" [title]="p.title"></app-teams-bubbles>
-          </div>
+          @if (folded(p)) {
+            <ul class="tp__lines" aria-label="Messages qui partiront, une ligne chacun">
+              @for (m of p.messages; track m.id) {
+                <li class="tp__line">
+                  <span class="tp__line-author">{{ m.mine ? 'Moi' : (m.author || 'Inconnu') }}</span>
+                  <span class="tp__line-time">{{ m.time }}</span>
+                  <span class="tp__line-text">{{ firstLine(m) }}</span>
+                </li>
+              }
+            </ul>
+            <button mat-button type="button" class="tp__unfold" (click)="expanded.set(true)">
+              Tout déplier ({{ p.messages.length }})
+            </button>
+          } @else {
+            <div class="tp__scroll">
+              <app-teams-bubbles [messages]="p.messages" [title]="p.title"></app-teams-bubbles>
+            </div>
+          }
         } @else {
           <p class="tp__empty">Aucun nouveau message dans « {{ p.title }} ».
             @if (p.totalCount > 0) { {{ p.totalCount }} {{ p.totalCount > 1 ? 'messages visibles ont' : 'message visible a' }}
@@ -146,6 +179,8 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
    * « Écarter » (Échap) annule ; elle ne prend pas le focus d'elle-même (elle peut arriver pendant la saisie).
    */
   readonly pending = input(false);
+  /** F-298 / SF-298-02 — la portée demandée : « à l'écran » garde le libellé de F-285, les autres remontent. */
+  readonly scope = input<TeamsUiaScope | null>(null);
 
   readonly add = output<void>();
   readonly cancel = output<void>();
@@ -158,6 +193,18 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   private focusedFor: string | null = null;
 
   readonly initials = computed(() => initialsOf(this.preview()?.title));
+  /** F-298 — secondes écoulées depuis le début de la lecture (la réponse du poste n'arrive qu'à la fin). */
+  readonly elapsed = signal(0);
+  /** F-298 — l'aperçu replié a été déplié (bulles). */
+  readonly expanded = signal(false);
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  /** F-298 — au-delà de ce nombre de messages, l'aperçu montre une ligne par message. */
+  static readonly FOLD_ABOVE = 5;
+
+  readonly loadingLabel = computed(() => this.scope() === 'screen'
+    ? `Lecture de Teams${this.hostName() ? ' sur ' + this.hostName() : ''}…`
+    : `Remonte la conversation${this.hostName() ? ' sur ' + this.hostName() : ''}…`);
   readonly captures = computed<TeamsCaptureRef[]>(() =>
     (this.preview()?.deposits ?? []).map((d) => ({ id: d.id, path: d.path, size: d.size })));
   /** Les vignettes chargées (URL d'objet), par dépôt. */
@@ -165,6 +212,16 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   private readonly urls: string[] = [];
 
   constructor() {
+    // F-298 — un nouvel aperçu repart replié.
+    effect(() => {
+      this.preview()?.id;
+      untracked(() => this.expanded.set(false));
+    });
+    // F-298 — le compteur de secondes vit le temps de la lecture.
+    effect(() => {
+      const loading = this.loading();
+      untracked(() => (loading ? this.startTimer() : this.stopTimer()));
+    });
     effect(() => {
       const workspaceId = this.workspaceId();
       for (const c of this.captures()) {
@@ -200,8 +257,53 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.stopTimer();
     for (const url of this.urls) {
       URL.revokeObjectURL(url);
+    }
+  }
+
+  /** F-298 — l'aperçu se replie (une ligne par message) au-delà de {@link FOLD_ABOVE} messages, sauf déplié. */
+  folded(p: TeamsUiaCollectResult): boolean {
+    return p.messages.length > TeamsPreviewComponent.FOLD_ABOVE && !this.expanded();
+  }
+
+  /** F-298 — « N messages récupérés, du JJ/MM HH:MM au JJ/MM HH:MM ». */
+  summaryOf(p: TeamsUiaCollectResult): string {
+    const h = p.history;
+    if (!h) {
+      return '';
+    }
+    const n = `${h.count} message${h.count > 1 ? 's' : ''} récupéré${h.count > 1 ? 's' : ''}`;
+    const from = shortDate(h.fromIso);
+    const to = shortDate(h.toIso);
+    if (from && to && from !== to) {
+      return `${n}, du ${from} au ${to}`;
+    }
+    return from ? `${n}, le ${from}` : n;
+  }
+
+  /** F-298 — le début du texte, sur une ligne. */
+  firstLine(m: TeamsPreviewMessage): string {
+    const text = (m.text ?? '').replace(/\s+/g, ' ').trim();
+    if (text) {
+      return text;
+    }
+    return m.hasImage ? '(image)' : '';
+  }
+
+  private startTimer(): void {
+    if (this.timer !== null) {
+      return;
+    }
+    this.elapsed.set(0);
+    this.timer = setInterval(() => this.elapsed.update((s) => s + 1), 1000);
+  }
+
+  private stopTimer(): void {
+    if (this.timer !== null) {
+      clearInterval(this.timer);
+      this.timer = null;
     }
   }
 
@@ -228,4 +330,10 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
       }
     }
   }
+}
+
+/** F-298 — « 2026-12-09T16:03 » ⇒ « 09/12 16:03 » ; `null` si illisible. */
+export function shortDate(iso: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso ?? '');
+  return m ? `${m[3]}/${m[2]} ${m[4]}:${m[5]}` : null;
 }

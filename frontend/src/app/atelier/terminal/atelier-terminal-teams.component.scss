@@ -86,7 +86,8 @@
   /* F-115 / SF-115-02 — LE TROMBONE DU COMPOSER (« Joindre un fichier »). Son icône héritait de
      `--cg-text-secondary`, qui tombe à ~2,2:1 sur le papier ; l'encre secondaire « Papier » (≥ 5:1)
      tient l'AA. Repéré par le balayage AA de F-126 ; aucune couleur nouvelle. */
-  .terminal-attach {
+  .terminal-attach,
+  .terminal-teams-scope.mat-mdc-icon-button {
     color: var(--cg-terminal-teams-muted);
   }
 
