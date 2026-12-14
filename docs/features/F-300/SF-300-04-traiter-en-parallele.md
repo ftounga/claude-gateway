@@ -7,7 +7,7 @@
 `F-300` — Ventiler Teams vers les sujets
 
 ## Statut
-`in-progress`
+`done`
 
 ## Date de création
 2026-12-14
