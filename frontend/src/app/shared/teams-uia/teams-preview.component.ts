@@ -17,6 +17,7 @@ import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 
 import {
+  TeamsDetectionItem,
   TeamsPreviewMessage,
   TeamsUiaCollectResult,
   TeamsUiaScope,
@@ -164,6 +165,39 @@ export interface TeamsCaptureRef {
             }
           </div>
         }
+        <!-- F-302 / SF-302-02 — les messages préparés reconnus dans la capture : marqués envoyés, ou proposés. -->
+        @if (p.detection; as d) {
+          <div class="tp__detect" role="status" aria-label="Messages préparés reconnus dans Teams">
+            @for (item of d.detected; track detectKey(item)) {
+              <div class="tp__detect-line tp__detect-line--done">
+                <mat-icon class="tp__detect-icon" aria-hidden="true">check_circle</mat-icon>
+                <span class="tp__detect-label">Envoyé détecté</span>
+                <span class="tp__detect-text" [title]="item.excerpt">« {{ item.excerpt }} »</span>
+                <span class="tp__detect-meta">{{ detectMeta(item) }}</span>
+              </div>
+            }
+            @for (item of d.proposed; track detectKey(item)) {
+              @if (markedProposals().has(detectKey(item))) {
+                <div class="tp__detect-line tp__detect-line--done">
+                  <mat-icon class="tp__detect-icon" aria-hidden="true">check_circle</mat-icon>
+                  <span class="tp__detect-label">Marqué envoyé</span>
+                  <span class="tp__detect-text" [title]="item.excerpt">« {{ item.excerpt }} »</span>
+                  <span class="tp__detect-meta">{{ detectMeta(item) }}</span>
+                </div>
+              } @else {
+                <div class="tp__detect-line">
+                  <mat-icon class="tp__detect-icon tp__detect-icon--maybe" aria-hidden="true">help_outline</mat-icon>
+                  <span class="tp__detect-label">Peut-être envoyé</span>
+                  <span class="tp__detect-text" [title]="item.excerpt">« {{ item.excerpt }} »</span>
+                  <span class="tp__detect-meta">{{ detectMeta(item) }}</span>
+                  <button mat-button type="button" class="tp__detect-mark" [disabled]="markingProposal() !== null"
+                          (click)="markProposed.emit(item)"
+                          [attr.aria-label]="'Marquer envoyé : ' + item.excerpt">Marquer envoyé</button>
+                </div>
+              }
+            }
+          </div>
+        }
         @if (p.usualSubject; as usual) {
           <div class="tp__warn" role="alert">
             <mat-icon class="tp__warn-icon" aria-hidden="true">warning_amber</mat-icon>
@@ -265,6 +299,11 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
    */
   readonly unreadList = input<TeamsUnreadList | null>(null);
 
+  /** F-302 / SF-302-02 — les propositions déjà marquées envoyées depuis l'aperçu (clé `messageId#rang`). */
+  readonly markedProposals = input<ReadonlySet<string>>(new Set());
+  /** F-302 / SF-302-02 — la proposition en cours de marquage, ou `null`. */
+  readonly markingProposal = input<string | null>(null);
+
   readonly add = output<void>();
   readonly cancel = output<void>();
   readonly includeAll = output<void>();
@@ -272,12 +311,39 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   readonly openCapture = output<TeamsCaptureRef>();
   /** F-299 — « Relever » : le geste part (Teams passe au premier plan). */
   readonly confirmUnread = output<void>();
+  /** F-302 / SF-302-02 — « Marquer envoyé » sur un message seulement proposé (rien n'est marqué sans ce geste). */
+  readonly markProposed = output<TeamsDetectionItem>();
 
   private readonly root = viewChild<ElementRef<HTMLElement>>('root');
   private readonly addButton = viewChild('addButton', { read: ElementRef });
   private readonly confirmButton = viewChild('confirmButton', { read: ElementRef });
   private focusedFor: string | null = null;
   private focusedList: TeamsUnreadList | null = null;
+
+  /** F-302 — la clé d'un message préparé (`messageId#rang`). */
+  detectKey(item: TeamsDetectionItem): string {
+    return TeamsPreviewComponent.detectKeyOf(item);
+  }
+
+  static detectKeyOf(item: { messageId: string; blockIndex: number }): string {
+    return `${item.messageId}#${item.blockIndex}`;
+  }
+
+  /** F-302 — « à Monica · DUPONT Monica · Teams 14/12 14:05 · 92 % ». */
+  detectMeta(item: TeamsDetectionItem): string {
+    const parts: string[] = [];
+    if (item.recipient) {
+      parts.push('à ' + item.recipient);
+    }
+    if (item.conversation && item.conversation !== item.recipient) {
+      parts.push(item.conversation);
+    }
+    if (item.teamsTime) {
+      parts.push('Teams ' + item.teamsTime);
+    }
+    parts.push(item.score + ' %');
+    return parts.join(' · ');
+  }
 
   readonly initials = computed(() => initialsOf(this.preview()?.title));
   /** F-298 — secondes écoulées depuis le début de la lecture (la réponse du poste n'arrive qu'à la fin). */

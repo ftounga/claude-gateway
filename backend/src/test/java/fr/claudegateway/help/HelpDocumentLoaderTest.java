@@ -26,7 +26,8 @@ class HelpDocumentLoaderTest {
                 .contains("Lancer le runner et exécuter des commandes")
                 .contains("Fichiers, confinement et exclusions")
                 .contains("Compte, offres et consommation")
-                .contains("Messages d'erreur et dépannage");
+                .contains("Messages d'erreur et dépannage")
+                .contains("Ventiler Teams vers les sujets"); // F-300 / SF-300-06
     }
 
     @Test

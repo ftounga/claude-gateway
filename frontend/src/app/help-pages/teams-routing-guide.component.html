@@ -1,0 +1,94 @@
+<div class="guide">
+  <header class="guide__intro">
+    <a mat-button routerLink="/atelier" class="guide__back">
+      <mat-icon>arrow_back</mat-icon>
+      Retour à l'Atelier
+    </a>
+    <h1>Ventiler Teams vers les sujets</h1>
+    <p>
+      Depuis le <strong>terminal du poste</strong>, vous relevez toutes vos conversations Teams non lues ;
+      l'application propose un sujet pour chacune ; vous validez ; chaque conversation arrive dans son sujet
+      exactement comme si vous aviez cliqué 💬 dans ce sujet. Ce qui ne se range nulle part reste dans le terminal
+      du poste.
+    </p>
+  </header>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Le parcours</h2>
+      <ol class="guide__steps">
+        @for (step of steps; track step.title) {
+          <li><strong>{{ step.title }}</strong> — {{ step.text }}</li>
+        }
+      </ol>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Ce qui reste sous votre contrôle</h2>
+      <ul class="guide__list">
+        <li>Par défaut, la ventilation est <strong>validée par moi</strong> : rien ne part sans votre clic.</li>
+        <li>Une carte déposée n'est <strong>pas envoyée</strong> à l'agent du sujet tant que vous ne la validez pas
+          ou ne lancez pas « Traiter ».</li>
+        <li>Les messages Teams sont des <strong>données, jamais des ordres</strong> : l'agent ne suit aucune
+          consigne écrite dans Teams sans votre demande.</li>
+        <li>Envoyer, publier, modifier un ticket ou écrire à quelqu'un restent <strong>soumis à votre
+          validation</strong>, comme partout.</li>
+        <li>Un sujet où un travail est en cours n'est <strong>jamais interrompu</strong> : il est marqué
+          « incomplet » et ses cartes attendent.</li>
+      </ul>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Ce qui marque vos conversations lues</h2>
+      <ul class="guide__list">
+        <li>Le <strong>relevé</strong> ouvre chaque conversation non lue dans Teams : elles deviennent
+          <strong>marquées lues</strong> dans Teams. Teams passe au premier plan quelques secondes, puis revient
+          sur la conversation que vous aviez ouverte.</li>
+        <li>La <strong>ventilation</strong> et le <strong>dépôt</strong> ne touchent pas Teams.</li>
+      </ul>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Les limites</h2>
+      <ul class="guide__list">
+        <li>15 conversations par relevé, 20 messages et 7 jours au plus par conversation.</li>
+        <li>Les canaux et les conversations cachées derrière « Voir plus » ne sont pas relevés.</li>
+        <li>Aucune image n'est jointe : le relevé ne capture pas l'écran.</li>
+        <li>Une conversation est ventilée entière, sauf si l'analyse la juge manifestement multi-sujets : elle est
+          alors découpée en fils.</li>
+        <li>La ventilation se fait depuis le terminal du poste seulement.</li>
+      </ul>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Corriger une mauvaise ventilation</h2>
+      <ul class="guide__list">
+        <li>Tant que la carte <strong>attend</strong> dans le sujet, changez le sujet dans l'écran de ventilation :
+          la carte est retirée du mauvais sujet et déposée dans le bon.</li>
+        <li>Une carte déjà <strong>validée</strong> ne se déplace plus : reprenez la conversation dans le bon sujet
+          avec 💬.</li>
+        <li><strong>À ranger</strong> garde la conversation dans le terminal du poste, en carte en attente.</li>
+        <li>Chaque correction est retenue : la prochaine proposition pour cette conversation en tient compte.</li>
+      </ul>
+    </mat-card-content>
+  </mat-card>
+
+  <mat-card appearance="outlined" class="guide__card">
+    <mat-card-content>
+      <h2>Passer en ventilation directe</h2>
+      <p class="guide__text">
+        Quand les propositions sont justes assez souvent, cochez « Ventiler directement la prochaine fois » dans
+        l'écran de ventilation : les cartes sont déposées sans écran de validation, et vous pouvez toujours les
+        corriger tant qu'elles attendent. Le taux de bonnes propositions est mesuré à chaque validation.
+      </p>
+    </mat-card-content>
+  </mat-card>
+</div>

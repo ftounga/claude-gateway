@@ -13,4 +13,8 @@ export interface MessageSend {
   sentAt: string;
   /** Clé de l'attente passée « Demandé » par ce geste ; absente sinon. */
   attenteKey: string | null;
+  /** F-302 — `DETECTED` : reconnu dans une capture Teams ; `MANUAL` : « Marquer envoyé ». */
+  origin?: 'MANUAL' | 'DETECTED';
+  /** F-302 — score du rapprochement, en %, pour un envoi détecté. */
+  detectedScore?: number | null;
 }

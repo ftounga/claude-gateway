@@ -8,7 +8,7 @@
       <!-- Envoi marqué (F-211) : l'état, et « Annuler » sauf en lecture seule. -->
       <span class="copy-block-sent" role="status">
         <mat-icon aria-hidden="true">check_circle</mat-icon>
-        Envoyé · {{ label }}
+        {{ sentDetected() ? 'Envoyé (vu dans Teams)' : 'Envoyé' }} · {{ label }}
       </span>
       @if (!sendReadOnly()) {
         <button
