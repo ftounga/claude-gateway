@@ -1966,6 +1966,7 @@
         [preview]="teamsPreview.result"
         [loading]="teamsPreview.loading"
         [scope]="teamsPreview.scope ?? null"
+        [unreadList]="teamsPreview.unreadList ?? null"
         [busy]="teamsPreviewBusy"
         [hostName]="teamsHostName"
         [subjectName]="projectName"
@@ -1973,6 +1974,7 @@
         (add)="teamsPreviewAdd.emit()"
         (cancel)="teamsPreviewCancel.emit()"
         (includeAll)="teamsPreviewIncludeAll.emit()"
+        (confirmUnread)="teamsUnreadConfirm.emit()"
         (openSubject)="teamsOpenSubject.emit($event)"
         (openCapture)="teamsOpenCapture.emit($event)"
       ></app-teams-preview>
@@ -2122,6 +2124,12 @@
               <span>{{ s.label }}</span>
             </button>
           }
+          <!-- F-299 / SF-299-02 — relever TOUTES les conversations non lues : la liste et l'annonce d'abord. -->
+          <button mat-menu-item type="button" class="terminal-teams-scope-item terminal-teams-unread"
+                  (click)="readTeams('unread')">
+            <mat-icon>mark_chat_unread</mat-icon>
+            <span>Toutes mes conversations non lues</span>
+          </button>
         </mat-menu>
       }
       <!-- F-145 / SF-145-01 — DICTER sa demande. La barre d'espace seule sert à écrire : le micro

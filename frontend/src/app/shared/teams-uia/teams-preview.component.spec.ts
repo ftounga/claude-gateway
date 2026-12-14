@@ -3,7 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
-import { TeamsUiaCollectResult } from '../../core/services/teams-uia.service';
+import { TeamsUiaCollectResult, TeamsUnreadList } from '../../core/services/teams-uia.service';
 import { TeamsPreviewComponent } from './teams-preview.component';
 
 /** Données fictives uniquement. */
@@ -228,5 +228,111 @@ describe('TeamsPreviewComponent (F-285 / SF-285-02)', () => {
     fixture.detectChanges();
     expect(root().querySelector('app-teams-bubbles')).not.toBeNull();
     expect(root().querySelector('.tp__line')).toBeNull();
+  });
+
+  // ------------------------------------------------------------------ F-299 / SF-299-02
+
+  function unreadList(over: Partial<TeamsUnreadList> = {}): TeamsUnreadList {
+    return {
+      originTitle: 'Emma Martin',
+      originFound: true,
+      conversations: [{ label: 'Projet X', type: 'group', mention: true },
+        { label: 'Point hebdo', type: 'meeting', mention: false }],
+      estimateSeconds: 24,
+      announce: 'Teams va passer au premier plan pendant ~24 s, puis reviendra sur « Emma Martin ». Les conversations'
+        + ' relevées seront marquées lues dans Teams.',
+      notice: '13 canaux non lus : les canaux ne sont pas relevés.',
+      ...over,
+    };
+  }
+
+  it('non lues : la liste et l\'annonce AVANT le relevé ; Relever (Entrée, focalisé) puis Échap', () => {
+    const confirmed: string[] = [];
+    fixture.componentInstance.confirmUnread.subscribe(() => confirmed.push('relever'));
+    fixture.componentRef.setInput('scope', 'unread');
+    fixture.componentRef.setInput('unreadList', unreadList());
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__title')?.textContent).toContain('Conversations non lues (2)');
+    const lines = root().querySelectorAll('.tp__unread-list .tp__line');
+    expect(lines.length).toBe(2);
+    expect(lines[0].textContent).toContain('Projet X');
+    expect(lines[0].textContent).toContain('groupe');
+    expect(lines[0].querySelector('.tp__mention')?.textContent).toBe('@');
+    expect(lines[1].textContent).toContain('réunion');
+    expect(root().querySelector('.tp__announce')?.textContent).toContain('premier plan pendant ~24 s');
+    expect(root().querySelector('.tp__notice')?.textContent).toContain('13 canaux');
+    const confirm = root().querySelector('.tp__confirm') as HTMLButtonElement;
+    expect(confirm.textContent).toContain('Relever 2');
+    expect(document.activeElement).toBe(confirm);
+    confirm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    root().querySelector('.tp')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(confirmed).toEqual(['relever']);
+    expect(emitted).toEqual(['cancel']);
+  });
+
+  it('non lues : aucune ⇒ Fermer seul ; origine introuvable ⇒ Relever désactivé', () => {
+    fixture.componentRef.setInput('scope', 'unread');
+    fixture.componentRef.setInput('unreadList', unreadList({ conversations: [], announce: null, notice: null }));
+    fixture.detectChanges();
+    expect(root().querySelector('.tp__title')?.textContent).toContain('Aucune conversation non lue');
+    expect(root().querySelector('.tp__confirm')).toBeNull();
+    expect(root().querySelector('.tp__cancel')?.textContent).toContain('Fermer');
+
+    fixture.componentRef.setInput('unreadList', unreadList({ originFound: false, announce: null,
+      notice: 'Ouvrez une conversation dans Teams' }));
+    fixture.detectChanges();
+    expect((root().querySelector('.tp__confirm') as HTMLButtonElement).disabled).toBeTrue();
+    expect(root().querySelector('.tp__notice')?.textContent).toContain('Ouvrez une conversation');
+  });
+
+  it('non lues : recherche, puis relevé avec les secondes sur l\'estimation', fakeAsync(() => {
+    fixture.componentRef.setInput('scope', 'unread');
+    fixture.componentRef.setInput('loading', true);
+    fixture.detectChanges();
+    expect(root().textContent).toContain('Recherche des conversations non lues…');
+    fixture.componentRef.setInput('unreadList', unreadList());
+    fixture.detectChanges();
+    tick(3000);
+    fixture.detectChanges();
+    expect(root().textContent).toContain('Relève 2 conversations non lues… Teams est au premier plan');
+    expect(root().querySelector('.tp__elapsed')?.textContent).toContain('3 s / ~24 s');
+    discardPeriodicTasks();
+  }));
+
+  it('non lues : récapitulatif par conversation, échec nommé, trace, intertitres repliés', () => {
+    const msg = (id: string, conversation: string) => ({ id, author: 'Léa', mine: false, timestamp: null,
+      timestampIso: null, time: '14/12 09:0' + id, text: 'texte ' + id, links: [], hasImage: false, fresh: true,
+      conversation });
+    fixture.componentRef.setInput('preview', fakePreview({
+      title: 'Conversations non lues (2)', newCount: 6,
+      messages: [msg('1', 'Projet X'), msg('2', 'Projet X'), msg('3', 'Projet X'), msg('4', 'Roster'),
+        msg('5', 'Roster'), msg('6', 'Roster')],
+      unread: { originTitle: 'Emma Martin', restored: false, durationMs: 42000,
+        trace: 'Teams est passé au premier plan pendant 42 s mais n\'a pas pu revenir sur « Emma Martin »',
+        notice: '1 conversation non lue masquée derrière « Voir plus »',
+        groups: [
+          { title: 'Projet X', type: 'group', mention: true, ok: true, error: null, count: 3, newCount: 3,
+            fromIso: '2026-12-13T09:00', toIso: '2026-12-14T09:03', stopLabel: null },
+          { title: 'Point hebdo', type: 'meeting', mention: false, ok: false,
+            error: 'la conversation ne s\'est pas ouverte', count: 0, newCount: 0, fromIso: null, toIso: null,
+            stopLabel: null },
+          { title: 'Roster', type: 'group', mention: false, ok: true, error: null, count: 3, newCount: 3,
+            fromIso: '2026-12-14T09:04', toIso: '2026-12-14T09:06', stopLabel: null },
+        ] },
+    }));
+    fixture.detectChanges();
+    const groups = root().querySelectorAll('.tp__group');
+    expect(groups.length).toBe(3);
+    expect(groups[0].textContent).toContain('3 messages, du 13/12 09:00 au 14/12 09:03');
+    expect(groups[1].classList).toContain('tp__group--failed');
+    expect(groups[1].textContent).toContain('non relevée : la conversation ne s\'est pas ouverte');
+    expect(root().querySelector('.tp__unread .tp__history-trace--warn')?.textContent).toContain('pas pu revenir');
+    expect(root().querySelector('.tp__unread')?.textContent).toContain('Voir plus');
+    const headers = Array.from(root().querySelectorAll('.tp__line-group')).map((h) => h.textContent?.trim());
+    expect(headers).toEqual(['Projet X', 'Roster']);
+    (root().querySelector('.tp__unfold') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const bubbleHeaders = Array.from(root().querySelectorAll('.tb__group')).map((h) => h.textContent?.trim());
+    expect(bubbleHeaders).toEqual(['Projet X', 'Roster']);
   });
 });

@@ -396,3 +396,80 @@ kbd {
   color: var(--tp-accent, inherit);
   font-weight: 600;
 }
+
+// F-299 / SF-299-02 — « Toutes mes conversations non lues » : la liste avant le relevé, puis le récapitulatif par
+// conversation et les intertitres de l'aperçu replié. Jetons --tp-* de l'aperçu (design system).
+.tp__avatar-icon {
+  width: 20px;
+  height: 20px;
+  font-size: 20px;
+}
+
+.tp__unread-label {
+  max-width: 60%;
+}
+
+.tp__mention {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--tp-badge-bg);
+  color: var(--tp-badge-ink);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.tp__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tp__group {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tp__group-title {
+  flex: 0 1 auto;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--tp-title);
+}
+
+.tp__group-type {
+  flex: 0 0 auto;
+  color: var(--tp-muted);
+}
+
+.tp__group-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--tp-ink);
+}
+
+.tp__group--failed .tp__group-detail {
+  padding: 0 4px;
+  border-left: 4px solid var(--tp-warn-rule);
+  background: var(--tp-warn-bg);
+  color: var(--tp-warn-ink);
+}
+
+.tp__line-group {
+  padding: 8px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--tp-accent);
+}

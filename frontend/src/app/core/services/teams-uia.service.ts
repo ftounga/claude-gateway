@@ -37,13 +37,15 @@ export interface TeamsPreviewMessage {
   hasImage: boolean;
   /** Pas encore envoyé à ce sujet. */
   fresh?: boolean;
+  /** F-299 — la conversation du message, dans un relevé des conversations non lues ; absent sinon. */
+  conversation?: string | null;
 }
 
 /**
  * F-298 — jusqu'où remonter la conversation Teams : depuis le dernier envoi à ce sujet (défaut du clic), ce qui est à
  * l'écran (sans défilement), aujourd'hui, ou les 50 derniers messages.
  */
-export type TeamsUiaScope = 'last_read' | 'screen' | 'today' | 'last50';
+export type TeamsUiaScope = 'last_read' | 'screen' | 'today' | 'last50' | 'unread';
 
 /** F-298 — les portées proposées par le menu ▾ du bouton, dans l'ordre. */
 export const TEAMS_SCOPES: { scope: TeamsUiaScope; label: string }[] = [
@@ -69,6 +71,51 @@ export interface TeamsHistoryView {
   stopLabel: string | null;
   trace: string | null;
   notice: string | null;
+}
+
+/** F-299 — une conversation non lue de la liste ; `type` : `person`, `group` ou `meeting`. */
+export interface TeamsUnreadEntry {
+  label: string;
+  type: string;
+  mention: boolean;
+}
+
+/**
+ * F-299 / SF-299-01 — les conversations non lues, lues SANS rien ouvrir dans Teams, et l'annonce de ce que le relevé
+ * fera (Teams au premier plan ~N s, conversations marquées lues). `announce` est nul s'il n'y a rien à relever ou si
+ * la conversation d'origine est introuvable (`notice` dit alors quoi faire).
+ */
+export interface TeamsUnreadList {
+  originTitle: string;
+  originFound: boolean;
+  conversations: TeamsUnreadEntry[];
+  estimateSeconds: number;
+  announce: string | null;
+  notice: string | null;
+}
+
+/** F-299 — une conversation du relevé : ce qui a été récupéré, ou l'échec, nommé. */
+export interface TeamsUnreadGroup {
+  title: string;
+  type: string;
+  mention: boolean;
+  ok: boolean;
+  error: string | null;
+  count: number;
+  newCount: number;
+  fromIso: string | null;
+  toIso: string | null;
+  stopLabel: string | null;
+}
+
+/** F-299 — ce que le relevé a fait : les conversations, le retour à l'origine, ce qui n'a pas été relevé. */
+export interface TeamsUnreadView {
+  groups: TeamsUnreadGroup[];
+  originTitle: string;
+  restored: boolean;
+  trace: string | null;
+  notice: string | null;
+  durationMs: number;
 }
 
 /** Le sujet où la conversation part d'habitude, quand ce n'est pas le sujet courant (F-285, D3). */
@@ -97,6 +144,8 @@ export interface TeamsUiaCollectResult {
   createdAt?: string | null;
   /** F-298 — la remontée de l'historique ; absente pour une lecture de l'écran. */
   history?: TeamsHistoryView | null;
+  /** F-299 — le relevé des conversations non lues ; absent pour une conversation seule. */
+  unread?: TeamsUnreadView | null;
 }
 
 /** La carte Teams d'un message du fil (F-285 / SF-285-01) : ce que le message a envoyé, en lecture seule. */
@@ -184,6 +233,14 @@ export class TeamsUiaService {
     return this.http.post<TeamsUiaCollectResult>(
       `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/collect`
       + (params.length > 0 ? `?${params.join('&')}` : ''), null);
+  }
+
+  /**
+   * F-299 / SF-299-01 — les conversations Teams non lues du poste du sujet, sans rien ouvrir, et l'annonce du relevé
+   * (`collect(id, false, 'unread')`).
+   */
+  unreadList(workspaceId: string): Observable<TeamsUnreadList> {
+    return this.http.get<TeamsUnreadList>(`/api/workspaces/${encodeURIComponent(workspaceId)}/teams-uia/unread`);
   }
 
   /** « Tout inclure » (F-285 / SF-285-01) : tous les messages visibles, sans relire Teams. */

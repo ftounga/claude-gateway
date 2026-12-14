@@ -23,6 +23,9 @@ import { authorOf, avatarTone, extraLinks, initialsOf, lastMessages, linkLabel }
     }
     <ol class="tb" [attr.aria-label]="'Messages de la conversation ' + (title() || 'Teams')">
       @for (m of shown(); track m.id + '-' + $index; let i = $index) {
+        @if (startsGroup(i)) {
+          <li class="tb__group">{{ m.conversation }}</li>
+        }
         <li class="tb__row" [class.tb__row--mine]="m.mine" [class.tb__row--follow]="follows(i)">
           @if (!m.mine) {
             @if (follows(i)) {
@@ -99,9 +102,16 @@ export class TeamsBubblesComponent {
     return linkLabel(link);
   }
 
+  /** F-299 — un intertitre quand la conversation change (relevé des conversations non lues). */
+  startsGroup(i: number): boolean {
+    const list = this.shown();
+    const c = list[i]?.conversation;
+    return !!c && (i === 0 || list[i - 1].conversation !== c);
+  }
+
   /** Même auteur que la bulle précédente, à la même heure : on regroupe (pas d'avatar ni d'en-tête répétés). */
   follows(i: number): boolean {
-    if (i === 0) {
+    if (i === 0 || this.startsGroup(i)) {
       return false;
     }
     const list = this.shown();

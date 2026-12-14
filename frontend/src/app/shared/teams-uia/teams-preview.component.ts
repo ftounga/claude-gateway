@@ -16,7 +16,13 @@ import {
 import { MatButtonModule } from '@angular/material/button';
 import { MatIconModule } from '@angular/material/icon';
 
-import { TeamsPreviewMessage, TeamsUiaCollectResult, TeamsUiaScope } from '../../core/services/teams-uia.service';
+import {
+  TeamsPreviewMessage,
+  TeamsUiaCollectResult,
+  TeamsUiaScope,
+  TeamsUnreadGroup,
+  TeamsUnreadList,
+} from '../../core/services/teams-uia.service';
 import { depositContentUrl } from '../../atelier/terminal/deposit-preview';
 import { TeamsBubblesComponent } from './teams-bubbles.component';
 import { initialsOf } from './teams-view';
@@ -42,7 +48,8 @@ export interface TeamsCaptureRef {
     <section #root class="tp" [class.tp--loading]="loading()" [class.tp--pending]="pending()" role="dialog"
              aria-modal="false"
              [attr.aria-label]="loading() ? 'Lecture de la conversation Teams'
-               : pending() ? 'Messages Teams du raccourci, en attente de validation' : 'Aperçu de la conversation Teams'"
+               : pending() ? 'Messages Teams du raccourci, en attente de validation'
+               : confirming() ? 'Conversations Teams non lues, avant le relevé' : 'Aperçu de la conversation Teams'"
              [attr.aria-busy]="loading()" tabindex="-1" (keydown)="onKeydown($event)">
       @if (loading()) {
         <header class="tp__head">
@@ -50,7 +57,7 @@ export interface TeamsCaptureRef {
           <div class="tp__titles">
             <span class="tp__title" role="status">{{ loadingLabel() }}</span>
             @if (scope() !== 'screen') {
-              <span class="tp__elapsed" aria-live="off">{{ elapsed() }} s</span>
+              <span class="tp__elapsed" aria-live="off">{{ elapsed() }} s{{ sweepEstimate() ? ' / ~' + sweepEstimate() + ' s' : '' }}</span>
             }
             <span class="tp__target">→ {{ subjectName() || 'ce sujet' }}</span>
           </div>
@@ -62,6 +69,54 @@ export interface TeamsCaptureRef {
           <span class="tp__ghost tp__ghost--3"></span>
         </div>
       } @else {
+      <!-- F-299 / SF-299-02 — AVANT le relevé : les non lues trouvées et l'annonce (Teams au premier plan ~N s,
+           conversations marquées lues). Rien n'a bougé dans Teams ; « Relever » (Entrée) lance le geste. -->
+      @if (confirming()) {
+        @if (unreadList(); as u) {
+          <header class="tp__head">
+            <span class="tp__avatar" aria-hidden="true"><mat-icon class="tp__avatar-icon">mark_chat_unread</mat-icon></span>
+            <div class="tp__titles">
+              <span class="tp__title">{{ u.conversations.length > 0
+                ? 'Conversations non lues (' + u.conversations.length + ')' : 'Aucune conversation non lue dans Teams.' }}</span>
+              <span class="tp__target">→ {{ subjectName() || 'ce sujet' }}</span>
+            </div>
+          </header>
+          @if (u.conversations.length > 0) {
+            <ul class="tp__lines tp__unread-list" aria-label="Conversations non lues trouvées">
+              @for (c of u.conversations; track $index) {
+                <li class="tp__line">
+                  <span class="tp__line-author tp__unread-label" [title]="c.label">{{ c.label }}</span>
+                  <span class="tp__line-time">{{ typeLabel(c.type) }}</span>
+                  @if (c.mention) {
+                    <span class="tp__mention" title="Vous y êtes mentionné">{{ '@' }}</span>
+                  }
+                </li>
+              }
+            </ul>
+          }
+          @if (u.announce) {
+            <div class="tp__warn tp__announce" role="note">
+              <mat-icon class="tp__warn-icon" aria-hidden="true">open_in_new</mat-icon>
+              <span class="tp__warn-text">{{ u.announce }}</span>
+            </div>
+          }
+          @if (u.notice) {
+            <p class="tp__notice">{{ u.notice }}</p>
+          }
+          <footer class="tp__actions">
+            <span class="tp__spacer"></span>
+            <button mat-button type="button" class="tp__cancel" (click)="cancel.emit()">
+              {{ canSweep(u) ? 'Annuler' : 'Fermer' }} <kbd>Échap</kbd>
+            </button>
+            @if (u.conversations.length > 0) {
+              <button #confirmButton mat-flat-button type="button" class="tp__add tp__confirm" [disabled]="!canSweep(u)"
+                      (click)="confirmUnread.emit()">
+                Relever {{ u.conversations.length }} <kbd>Entrée</kbd>
+              </button>
+            }
+          </footer>
+        }
+      }
       @if (preview(); as p) {
         <header class="tp__head">
           <span class="tp__avatar" aria-hidden="true">{{ initials() }}</span>
@@ -75,6 +130,26 @@ export interface TeamsCaptureRef {
               : (p.newCount > 1 ? 'nouveaux' : 'nouveau') }}</span>
           }
         </header>
+        <!-- F-299 / SF-299-02 — le récapitulatif du relevé : une ligne par conversation, les échecs nommés. -->
+        @if (p.unread; as u) {
+          <div class="tp__history tp__unread">
+            <ul class="tp__groups" aria-label="Conversations relevées">
+              @for (g of u.groups; track $index) {
+                <li class="tp__group" [class.tp__group--failed]="!g.ok">
+                  <span class="tp__group-title" [title]="g.title">{{ g.title }}</span>
+                  <span class="tp__group-type">{{ typeLabel(g.type) }}</span>
+                  <span class="tp__group-detail">{{ groupSummary(g) }}</span>
+                </li>
+              }
+            </ul>
+            @if (u.trace) {
+              <span class="tp__history-trace" [class.tp__history-trace--warn]="!u.restored">{{ u.trace }}</span>
+            }
+            @if (u.notice) {
+              <span class="tp__history-stop">{{ u.notice }}</span>
+            }
+          </div>
+        }
         @if (p.history; as h) {
           <div class="tp__history">
             <span class="tp__history-count">{{ summaryOf(p) }}</span>
@@ -101,7 +176,10 @@ export interface TeamsCaptureRef {
         @if (p.messages.length > 0) {
           @if (folded(p)) {
             <ul class="tp__lines" aria-label="Messages qui partiront, une ligne chacun">
-              @for (m of p.messages; track m.id) {
+              @for (m of p.messages; track m.id; let i = $index) {
+                @if (startsGroup(p.messages, i)) {
+                  <li class="tp__line-group">{{ m.conversation }}</li>
+                }
                 <li class="tp__line">
                   <span class="tp__line-author">{{ m.mine ? 'Moi' : (m.author || 'Inconnu') }}</span>
                   <span class="tp__line-time">{{ m.time }}</span>
@@ -181,16 +259,25 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   readonly pending = input(false);
   /** F-298 / SF-298-02 — la portée demandée : « à l'écran » garde le libellé de F-285, les autres remontent. */
   readonly scope = input<TeamsUiaScope | null>(null);
+  /**
+   * F-299 / SF-299-02 — « Toutes mes conversations non lues » : la liste lue AVANT le relevé (annonce, puis
+   * « Relever ») ; gardée pendant le relevé pour son libellé et son estimation.
+   */
+  readonly unreadList = input<TeamsUnreadList | null>(null);
 
   readonly add = output<void>();
   readonly cancel = output<void>();
   readonly includeAll = output<void>();
   readonly openSubject = output<string>();
   readonly openCapture = output<TeamsCaptureRef>();
+  /** F-299 — « Relever » : le geste part (Teams passe au premier plan). */
+  readonly confirmUnread = output<void>();
 
   private readonly root = viewChild<ElementRef<HTMLElement>>('root');
   private readonly addButton = viewChild('addButton', { read: ElementRef });
+  private readonly confirmButton = viewChild('confirmButton', { read: ElementRef });
   private focusedFor: string | null = null;
+  private focusedList: TeamsUnreadList | null = null;
 
   readonly initials = computed(() => initialsOf(this.preview()?.title));
   /** F-298 — secondes écoulées depuis le début de la lecture (la réponse du poste n'arrive qu'à la fin). */
@@ -202,9 +289,23 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   /** F-298 — au-delà de ce nombre de messages, l'aperçu montre une ligne par message. */
   static readonly FOLD_ABOVE = 5;
 
-  readonly loadingLabel = computed(() => this.scope() === 'screen'
-    ? `Lecture de Teams${this.hostName() ? ' sur ' + this.hostName() : ''}…`
-    : `Remonte la conversation${this.hostName() ? ' sur ' + this.hostName() : ''}…`);
+  readonly loadingLabel = computed(() => {
+    const on = this.hostName() ? ' sur ' + this.hostName() : '';
+    if (this.scope() === 'unread') {
+      const list = this.unreadList();
+      if (!list) {
+        return `Recherche des conversations non lues${on}…`;
+      }
+      const n = list.conversations.length;
+      return `Relève ${n} conversation${n > 1 ? 's' : ''} non lue${n > 1 ? 's' : ''}${on}… Teams est au premier plan`;
+    }
+    return this.scope() === 'screen' ? `Lecture de Teams${on}…` : `Remonte la conversation${on}…`;
+  });
+  /** F-299 — la liste des non lues attend « Relever » (rien n'est encore lu dans les conversations). */
+  readonly confirming = computed(() => !this.loading() && !this.preview() && this.unreadList() !== null);
+  /** F-299 — pendant le relevé : la durée annoncée, à côté des secondes écoulées. */
+  readonly sweepEstimate = computed(() => this.scope() === 'unread' && this.loading()
+    ? (this.unreadList()?.estimateSeconds || null) : null);
   readonly captures = computed<TeamsCaptureRef[]>(() =>
     (this.preview()?.deposits ?? []).map((d) => ({ id: d.id, path: d.path, size: d.size })));
   /** Les vignettes chargées (URL d'objet), par dépôt. */
@@ -243,6 +344,18 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
 
   /** Le bouton « Ajouter » prend le focus quand l'aperçu arrive : Entrée ajoute, Échap annule. */
   ngAfterViewChecked(): void {
+    const list = this.unreadList();
+    if (this.confirming() && list && this.focusedList !== list) {
+      // F-299 : « Relever » prend le focus (Entrée), sinon l'aperçu (Échap ferme).
+      this.focusedList = list;
+      const confirm = this.confirmButton()?.nativeElement as HTMLButtonElement | undefined;
+      if (confirm && !confirm.disabled) {
+        confirm.focus();
+      } else {
+        this.root()?.nativeElement.focus();
+      }
+      return;
+    }
     const p = this.preview();
     if (this.loading() || !p || this.focusedFor === p.id || this.pending()) {
       return;
@@ -283,6 +396,36 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
     return from ? `${n}, le ${from}` : n;
   }
 
+  /** F-299 — le relevé peut partir : des non lues, une origine où revenir, et l'annonce faite. */
+  canSweep(list: TeamsUnreadList): boolean {
+    return list.originFound && list.conversations.length > 0 && !!list.announce;
+  }
+
+  /** F-299 — « personne », « groupe », « réunion ». */
+  typeLabel(type: string): string {
+    return type === 'person' ? 'personne' : type === 'group' ? 'groupe' : type === 'meeting' ? 'réunion' : '';
+  }
+
+  /** F-299 — « 3 messages, du 12/12 09:00 au 14/12 11:39 » ; l'échec, nommé. */
+  groupSummary(g: TeamsUnreadGroup): string {
+    if (!g.ok) {
+      return `non relevée : ${g.error ?? 'relevé impossible'}`;
+    }
+    const n = `${g.count} message${g.count > 1 ? 's' : ''}`;
+    const from = shortDate(g.fromIso);
+    const to = shortDate(g.toIso);
+    if (from && to && from !== to) {
+      return `${n}, du ${from} au ${to}`;
+    }
+    return from ? `${n}, le ${from}` : n;
+  }
+
+  /** F-299 — un intertitre quand la conversation change (relevé des non lues). */
+  startsGroup(messages: TeamsPreviewMessage[], i: number): boolean {
+    const c = messages[i]?.conversation;
+    return !!c && (i === 0 || messages[i - 1].conversation !== c);
+  }
+
   /** F-298 — le début du texte, sur une ligne. */
   firstLine(m: TeamsPreviewMessage): string {
     const text = (m.text ?? '').replace(/\s+/g, ' ').trim();
@@ -316,6 +459,17 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
     }
     if (event.key === 'Enter' && !event.shiftKey && !this.loading()) {
       const target = event.target as HTMLElement | null;
+      const list = this.unreadList();
+      if (this.confirming() && list) {
+        if (target && target.tagName === 'BUTTON' && !target.classList.contains('tp__confirm')) {
+          return;
+        }
+        event.preventDefault();
+        if (this.canSweep(list)) {
+          this.confirmUnread.emit();
+        }
+        return;
+      }
       // Un bouton focalisé (Annuler, Tout inclure, Ouvrir…) garde son propre geste.
       if (target && target.tagName === 'BUTTON' && !target.classList.contains('tp__add')) {
         return;
