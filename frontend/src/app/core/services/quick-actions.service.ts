@@ -2,6 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 
+import { SubjectChoiceView } from '../../atelier/subject-choice/subject-choice';
+
 /** Une action rapide d'un terminal (F-275) : action personnalisée ou déclencheur d'un skill. */
 export interface QuickAction {
   /** Clé stable des lancements : `c:<uuid>` ou `s:<ancre>:<skill>:<déclencheur>`. */
@@ -113,6 +115,15 @@ export class QuickActionsService {
   list(workspaceId: string, withSkills = true): Observable<QuickAction[]> {
     const params = new HttpParams().set('skills', String(withSkills));
     return this.http.get<QuickAction[]>(`/api/workspaces/${workspaceId}/quick-actions`, { params });
+  }
+
+  /**
+   * Les sujets que déclare le déclencheur `phrase`, et le coût estimé d'un suivi (F-301 / SF-301-02). Liste vide : la
+   * phrase part sans sélecteur, comme avant.
+   */
+  subjects(workspaceId: string, phrase: string): Observable<SubjectChoiceView> {
+    const params = new HttpParams().set('phrase', phrase);
+    return this.http.get<SubjectChoiceView>(`/api/workspaces/${workspaceId}/skills/subjects`, { params });
   }
 
   recordLaunch(workspaceId: string, key: string): Observable<QuickActionLaunch> {
