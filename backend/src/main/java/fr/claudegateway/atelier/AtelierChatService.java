@@ -3742,6 +3742,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         boolean continuation = ComplementFollowUp.isContinuation(rawMessage);
         // F-285 / SF-285-01 : la carte Teams validée à l'envoi — lue ici, retirée avec la marque « suite ».
         UUID teamsCollectionId = TeamsCardRef.idIn(rawMessage);
+        // F-301 / SF-301-02 : les sujets cochés au lancement (null = tous) — lus ici, retirés avec les autres marques.
+        List<String> chosenSubjects = SubjectSelection.of(rawMessage);
         String userText = ComplementFollowUp.withoutMark(rawMessage).trim();
 
         // Compaction automatique du fil (F-117 / SF-117-01), AVANT de bâtir la requête : si le texte
@@ -3852,8 +3854,30 @@ public class AtelierChatService implements RelayInterruptTarget {
         // message (jamais à la consigne système). Le plafond de la routine, s'il existe, est réparti.
         List<String> subjectPassLabels = new ArrayList<>();
         if (subjectPasses != null && invokedSkillContent[0] != null && !subjectPass) {
-            List<String> subjects = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0],
+            List<String> declared = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0],
                     invokedTrigger[0]);
+            // F-301 / SF-301-02 — seuls les sujets cochés au lancement sont passés (le sujet de lancement, agrégé par ce
+            // tour, est toujours suivi). Sans sélection : tous, comme avant. La demande d'un passage ne change pas.
+            SubjectSelection.Choice choice = SubjectSelection.apply(declared, chosenSubjects,
+                    subject -> SubjectSelection.designates(subject, workspace.getName(), workspace.getProjectPath()));
+            if (choice.ignored()) {
+                log.info("Sélection de sujets ignorée : aucun sujet coché n'est déclaré (skill={})",
+                        outputContractSkill[0]);
+            }
+            if (outputContract[0] != null) {
+                // La variable « sujets » de la commande de contrôle : les sujets suivis, pour ne réclamer qu'eux.
+                List<String> unsafe = SubjectSelection.unsafeNames(choice.followed());
+                if (!unsafe.isEmpty()) {
+                    log.warn("Sujets omis de la variable sujets du contrôle (caractères non sûrs) : {}", unsafe);
+                }
+                outputContract[0] = outputContract[0].withSubjects(SubjectSelection.commandValue(choice.followed()));
+            }
+            String choiceLabel = SubjectSelection.label(choice);
+            if (choiceLabel != null) {
+                subjectPassLabels.add(choiceLabel);
+                listener.onAction(new AtelierProgressListener.AtelierStepEvent("skill", choiceLabel));
+            }
+            List<String> subjects = choice.followed();
             if (!subjects.isEmpty()) {
                 String capKey = turnKey(userId, workspace);
                 AtelierSpendCap launchCap = spendCaps.get(capKey);
@@ -3870,9 +3894,17 @@ public class AtelierChatService implements RelayInterruptTarget {
                             launchCap.usdToEur()));
                 }
                 consigne = consigne + "\n\n" + SubjectPasses.aggregationNote(outputContractSkill[0], passes);
+                String choiceNote = SubjectSelection.aggregationNote(choice);
+                if (!choiceNote.isEmpty()) {
+                    consigne = consigne + "\n\n" + choiceNote;
+                }
             }
         }
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
+        // F-301 / SF-301-02 : sans sujets déclarés (ou sans lanceur), la variable des sujets du contrôle est vide.
+        if (outputContract[0] != null) {
+            outputContract[0] = outputContract[0].withSubjects("");
+        }
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
 
         try {

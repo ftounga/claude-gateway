@@ -58,7 +58,25 @@ public record AtelierChatRequest(
 
         Boolean continuation,
 
-        UUID teamsCollectionId) {
+        UUID teamsCollectionId,
+
+        /*
+         * F-301 / SF-301-02 : les sujets cochés au lancement d'une routine qui déclare `sujets:` (absent = tous).
+         */
+        @Size(max = 20, message = "Vingt sujets au plus.")
+        List<@Size(max = 120, message = "Nom de sujet trop long.") String> subjects) {
+
+    public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,
+            Integer chantier, Boolean split, String via, String heardBeforeCut, Boolean presentation,
+            Boolean continuation, UUID teamsCollectionId) {
+        this(message, mode, force, attachedDepositIds, chantier, split, via, heardBeforeCut, presentation, continuation,
+                teamsCollectionId, null);
+    }
+
+    /** Les sujets cochés, ou {@code null} : tous (F-301 / SF-301-02). */
+    public List<String> subjectsOrNull() {
+        return subjects == null || subjects.isEmpty() ? null : subjects;
+    }
 
     /** Forme d'avant F-285 / SF-285-01 : envoi sans collecte Teams. */
     public AtelierChatRequest(String message, AgentTurnMode mode, Boolean force, List<UUID> attachedDepositIds,

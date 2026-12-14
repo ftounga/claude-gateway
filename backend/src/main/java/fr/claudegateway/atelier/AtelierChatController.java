@@ -139,7 +139,9 @@ public class AtelierChatController {
         // F-285 / SF-285-01 : la collecte Teams validée est consommée ICI (l'envoi) et sa carte voyage avec le texte.
         AtelierChatResult result = atelierChatService.chat(currentUser.requireId(), id, request.chantier(),
                 withTeamsCard(currentUser.requireId(), id,
-                        ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault()),
+                        SubjectSelection.attach(
+                                ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault()),
+                                request.subjectsOrNull()),
                         request.teamsCollectionId()),
                 request.modeOrDefault(), request.forceOrDefault(),
                 request.attachedDepositIdsOrEmpty());
@@ -193,6 +195,8 @@ public class AtelierChatController {
         // F-282 / SF-282-04 : la « suite » indiquée par l'utilisateur voyage AVEC le texte — qu'il ouvre un tour, qu'il
         // devienne une précision (ici ou chez le pod pair) ou qu'il rouvre un tour de suite. Retirée au service.
         String transported = ComplementFollowUp.forTransport(request.message(), request.continuationOrDefault());
+        // F-301 / SF-301-02 : les sujets cochés au lancement voyagent avec le texte (marque retirée au service).
+        transported = SubjectSelection.attach(transported, request.subjectsOrNull());
         // F-285 / SF-285-01 : l'envoi consomme la collecte Teams validée ; sa carte voyage avec le texte (marque
         // retirée au service). Sans droit Forge, rien n'est consommé : le flux refusera l'envoi.
         String message = hasAccess ? withTeamsCard(userId, id, transported, request.teamsCollectionId()) : transported;
