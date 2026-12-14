@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-300 / SF-300-02 - le mode de ventilation de Teams, par poste.
+
+      teams_routing_settings : une ligne par poste ayant regle la ventilation. direct (defaut faux) : faux = chaque
+      ventilation est validee par le PO ; vrai = les propositions sont deposees sans ecran (decision DIRECTE).
+      auto_process (defaut faux) : enchainer le traitement par sujet apres le depot (SF-300-04). Aucune ligne = les
+      deux a faux. Toute lecture filtre user_id.
+
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="300-02-teams-routing-settings" author="claude-gateway">
+        <createTable tableName="teams_routing_settings">
+            <column name="host_id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="direct" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="auto_process" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <rollback>
+            <dropTable tableName="teams_routing_settings"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

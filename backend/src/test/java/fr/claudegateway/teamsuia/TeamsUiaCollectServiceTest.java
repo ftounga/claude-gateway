@@ -498,4 +498,40 @@ class TeamsUiaCollectServiceTest {
         assertThat(result.unread().trace()).contains("n'a pas pu revenir sur « Emma »");
         assertThat(result.unread().notice()).isNull();
     }
+
+    /**
+     * F-300 / SF-300-02 — la carte déposée par la ventilation est celle d'une capture 💬 du sujet : en attente, origine
+     * SUJET, clé et titre de la conversation, « nouveau » contre la mémoire du sujet, sans capture d'écran.
+     */
+    @Test
+    void laVentilationDeposeUneCarteEnAttenteCommeUneCaptureDuSujet() {
+        Workspace subject = Workspace.builder().id(workspaceId).userId(userId).hostId(hostId)
+                .executionTarget(WorkspaceExecutionTarget.RUNNER).build();
+        when(sent.findMessageIds(userId, workspaceId, "projet x")).thenReturn(List.of("10"));
+        TeamsUiaCollection older = TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey("projet x").status(TeamsUiaCollection.STATUS_PENDING)
+                .messagesJson("[]").build();
+        when(collections.findByUserIdAndWorkspaceIdAndStatusOrderByCreatedAtAsc(userId, workspaceId,
+                TeamsUiaCollection.STATUS_PENDING)).thenReturn(List.of(older));
+
+        TeamsUiaCollection card = service.depositRouted(userId, subject, "Projet X", List.of(
+                TeamsUiaCollectService.toPreview(message("10", "Bob", false, "déjà vu", false), true, "Projet X"),
+                TeamsUiaCollectService.toPreview(message("11", "Bob", false, "neuf", true), true, "Projet X")));
+
+        assertThat(card.getStatus()).isEqualTo(TeamsUiaCollection.STATUS_PENDING);
+        assertThat(card.getOrigin()).isEqualTo(TeamsUiaCollection.ORIGIN_SUBJECT);
+        assertThat(card.getWorkspaceId()).isEqualTo(workspaceId);
+        assertThat(card.getConversationKey()).isEqualTo("projet x");
+        assertThat(card.getTitle()).isEqualTo("Projet X");
+        assertThat(card.getNewCount()).isEqualTo(1);
+        assertThat(card.getBlock()).contains("neuf").doesNotContain("déjà vu");
+        assertThat(card.getImageNotice()).contains("ne capture pas l'écran");
+        assertThat(older.getStatus()).isEqualTo(TeamsUiaCollection.STATUS_CANCELLED);
+        verify(teamsUia, never()).capture(any(), any(), any());
+
+        // Tout déjà envoyé à ce sujet : aucune carte.
+        assertThat(service.depositRouted(userId, subject, "Projet X", List.of(
+                TeamsUiaCollectService.toPreview(message("10", "Bob", false, "déjà vu", false), true, "Projet X"))))
+                .isNull();
+    }
 }

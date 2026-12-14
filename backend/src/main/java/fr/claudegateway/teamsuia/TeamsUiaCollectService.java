@@ -475,6 +475,46 @@ public class TeamsUiaCollectService {
     }
 
     /**
+     * F-300 / SF-300-02 — dépose dans {@code subject} une carte <b>en attente</b> identique à une capture 💬 faite dans
+     * ce sujet : titre et clé de la conversation, « nouveau » recalculé contre la mémoire <b>de ce sujet</b>, bloc
+     * F-283, carte en attente précédente de la même conversation remplacée. Jamais de capture d'écran (elle montrerait
+     * une autre conversation) : notice si une image est sélectionnée.
+     *
+     * @return la carte, ou {@code null} si tout a déjà été envoyé à ce sujet
+     */
+    @org.springframework.transaction.annotation.Transactional
+    public TeamsUiaCollection depositRouted(UUID userId, Workspace subject, String title,
+            List<PreviewMessage> messages) {
+        String cleanTitle = clip(title == null || title.isBlank() ? "Conversation Teams" : title, MAX_TITLE);
+        String key = conversationKey(cleanTitle);
+        Set<String> sent = new HashSet<>(sentRepository.findMessageIds(userId, subject.getId(), key));
+        List<PreviewMessage> visible = new ArrayList<>();
+        for (PreviewMessage m : messages) {
+            String id = m.id() == null ? "" : m.id();
+            boolean fresh = !id.isBlank() && !sent.contains(clip(id, MAX_MESSAGE_ID));
+            visible.add(new PreviewMessage(id, m.author(), m.mine(), m.timestamp(), m.timestampIso(), m.time(),
+                    m.text(), m.links(), m.hasImage(), fresh, null));
+        }
+        if (visible.stream().noneMatch(PreviewMessage::fresh)) {
+            return null;
+        }
+        if (visible.size() > MAX_STORED_MESSAGES) {
+            visible = new ArrayList<>(visible.subList(visible.size() - MAX_STORED_MESSAGES, visible.size()));
+        }
+        TeamsUiaCollection row = TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(subject.getId()).conversationKey(key).title(cleanTitle)
+                .origin(TeamsUiaCollection.ORIGIN_SUBJECT).status(TeamsUiaCollection.STATUS_PENDING).includeAll(false)
+                .totalCount(visible.size()).messagesJson(write(visible)).createdAt(OffsetDateTime.now()).build();
+        if (visible.stream().anyMatch(m -> m.fresh() && m.hasImage())) {
+            row.setImageNotice(UNREAD_IMAGE_NOTICE);
+        }
+        select(row, subject, visible, "ventilation");
+        supersedePending(userId, subject.getId(), key);
+        collectionRepository.save(row);
+        return row;
+    }
+
+    /**
      * F-285 / SF-285-03 — les cartes du raccourci en attente de validation dans ce sujet (les plus anciennes
      * d'abord). Sujet d'autrui : 404 (comme partout).
      */

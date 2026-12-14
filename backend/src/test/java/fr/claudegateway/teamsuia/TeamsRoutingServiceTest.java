@@ -44,6 +44,8 @@ class TeamsRoutingServiceTest {
     private TeamsRoutingProposalRepository proposals;
     private AtelierMessageRepository messages;
     private TeamsRoutingService service;
+    private TeamsUiaCollectService collectService;
+    private TeamsRoutingSettingsRepository settings;
     private final List<TeamsRoutingProposal> saved = new ArrayList<>();
 
     private Workspace central;
@@ -64,7 +66,10 @@ class TeamsRoutingServiceTest {
         sent = mock(TeamsUiaSentMessageRepository.class);
         proposals = mock(TeamsRoutingProposalRepository.class);
         messages = mock(AtelierMessageRepository.class);
-        service = new TeamsRoutingService(workspaceService, workspaces, collections, sent, proposals, messages, json);
+        collectService = mock(TeamsUiaCollectService.class);
+        settings = mock(TeamsRoutingSettingsRepository.class);
+        service = new TeamsRoutingService(workspaceService, workspaces, collections, sent, proposals, messages, json,
+                collectService, settings);
         central = Workspace.builder().id(centralId).userId(userId).hostId(hostId).name("Terminal du poste")
                 .hostTerminal(true).executionTarget(WorkspaceExecutionTarget.RUNNER).build();
         Workspace teams = Workspace.builder().id(UUID.randomUUID()).userId(userId).hostId(hostId).name("Teams")
@@ -76,7 +81,11 @@ class TeamsRoutingServiceTest {
         when(proposals.findByUserIdAndCollectionIdOrderByPositionAsc(userId, collectionId))
                 .thenAnswer(inv -> List.copyOf(saved));
         when(proposals.saveAll(any())).thenAnswer(inv -> {
-            ((Iterable<TeamsRoutingProposal>) inv.getArgument(0)).forEach(saved::add);
+            ((Iterable<TeamsRoutingProposal>) inv.getArgument(0)).forEach(p -> {
+                if (saved.stream().noneMatch(q -> q.getId().equals(p.getId()))) {
+                    saved.add(p);
+                }
+            });
             return inv.getArgument(0);
         });
         when(proposals.findFirstByUserIdAndHostIdAndConversationKeyAndDecidedAtIsNotNullAndFinalWorkspaceIdInOrderByDecidedAtDesc(
@@ -222,5 +231,110 @@ class TeamsRoutingServiceTest {
         assertThatThrownBy(() -> service.proposals(userId, centralId, UUID.randomUUID()))
                 .isInstanceOf(TeamsUiaCollectionNotFoundException.class);
         verify(proposals, never()).saveAll(any());
+    }
+
+    // ------------------------------------------------------------------ SF-300-02 : décider et déposer
+
+    private TeamsUiaCollection card(Workspace in, String status) {
+        TeamsUiaCollection c = TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(in.getId()).status(status).build();
+        when(collections.findByIdAndUserIdAndWorkspaceId(c.getId(), userId, in.getId())).thenReturn(Optional.of(c));
+        return c;
+    }
+
+    private List<UUID> ids() throws Exception {
+        return service.proposals(userId, centralId, collectionId).proposals().stream()
+                .map(TeamsRoutingService.ProposalView::id).toList();
+    }
+
+    @Test
+    void validerCorrigerEtLaisserARangerDeposentDansLeBonSujet() throws Exception {
+        relevé(msg("Projet WAF", "a"), msg("Alerte", "b"), msg("Divers", "c"));
+        when(sent.findFirstByUserIdAndConversationKeyAndWorkspaceIdInOrderBySentAtDesc(eq(userId), eq("projet waf"),
+                anyCollection())).thenReturn(Optional.of(TeamsUiaSentMessage.builder().workspaceId(waf.getId())
+                        .sentAt(OffsetDateTime.now()).build()));
+        when(sent.findFirstByUserIdAndConversationKeyAndWorkspaceIdInOrderBySentAtDesc(eq(userId), eq("alerte"),
+                anyCollection())).thenReturn(Optional.of(TeamsUiaSentMessage.builder().workspaceId(waf.getId())
+                        .sentAt(OffsetDateTime.now()).build()));
+        TeamsUiaCollection wafCard = card(waf, TeamsUiaCollection.STATUS_PENDING);
+        TeamsUiaCollection vulnCard = card(vulnman, TeamsUiaCollection.STATUS_PENDING);
+        when(collectService.depositRouted(eq(userId), eq(waf), eq("Projet WAF"), any())).thenReturn(wafCard);
+        when(collectService.depositRouted(eq(userId), eq(vulnman), eq("Alerte"), any())).thenReturn(vulnCard);
+        List<UUID> ids = ids();
+
+        TeamsRoutingService.RoutingView view = service.decide(userId, centralId, collectionId, List.of(
+                new TeamsRoutingService.Choice(ids.get(0), waf.getId()),
+                new TeamsRoutingService.Choice(ids.get(1), vulnman.getId()),
+                new TeamsRoutingService.Choice(ids.get(2), null)));
+
+        assertThat(view.proposals()).extracting(TeamsRoutingService.ProposalView::decision)
+                .containsExactly("VALIDE", "CORRIGE", "A_RANGER");
+        assertThat(view.proposals()).extracting(TeamsRoutingService.ProposalView::deposited)
+                .containsExactly(true, true, false); // à ranger : déposée dans le terminal du poste (rien de nouveau ici)
+        verify(collectService).depositRouted(eq(userId), eq(central), eq("Divers"), any());
+        assertThat(saved.get(0).getDepositedCollectionId()).isEqualTo(wafCard.getId());
+        assertThat(saved.get(1).getFinalWorkspaceId()).isEqualTo(vulnman.getId());
+        assertThat(saved.get(2).getDecidedAt()).isNotNull();
+        verify(collectService).depositRouted(eq(userId), eq(waf), eq("Projet WAF"),
+                org.mockito.ArgumentMatchers.argThat(l -> l.size() == 1 && "a".equals(l.get(0).text())));
+    }
+
+    @Test
+    void corrigerAnnuleLaCarteEnAttenteEtRedepose() throws Exception {
+        relevé(msg("Projet WAF", "a"));
+        TeamsUiaCollection wafCard = card(waf, TeamsUiaCollection.STATUS_PENDING);
+        TeamsUiaCollection vulnCard = card(vulnman, TeamsUiaCollection.STATUS_PENDING);
+        when(collectService.depositRouted(eq(userId), eq(waf), any(), any())).thenReturn(wafCard);
+        when(collectService.depositRouted(eq(userId), eq(vulnman), any(), any())).thenReturn(vulnCard);
+        UUID id = ids().get(0);
+        service.decide(userId, centralId, collectionId, List.of(new TeamsRoutingService.Choice(id, waf.getId())));
+
+        service.decide(userId, centralId, collectionId, List.of(new TeamsRoutingService.Choice(id, vulnman.getId())));
+
+        verify(collectService).cancel(userId, waf.getId(), wafCard.getId());
+        assertThat(saved.get(0).getDecision()).isEqualTo("CORRIGE");
+        assertThat(saved.get(0).getDepositedCollectionId()).isEqualTo(vulnCard.getId());
+
+        // Carte déjà envoyée : plus de correction possible.
+        vulnCard.setStatus(TeamsUiaCollection.STATUS_SENT);
+        assertThatThrownBy(() -> service.decide(userId, centralId, collectionId,
+                List.of(new TeamsRoutingService.Choice(id, waf.getId()))))
+                .isInstanceOfSatisfying(TeamsUiaException.class, e -> assertThat(e.code()).isEqualTo("already_sent"));
+    }
+
+    @Test
+    void unSujetHorsDuPosteEstRefuseSansRienEcrire() throws Exception {
+        relevé(msg("A", "x"));
+        UUID id = ids().get(0);
+        assertThatThrownBy(() -> service.decide(userId, centralId, collectionId,
+                List.of(new TeamsRoutingService.Choice(id, centralId))))
+                .isInstanceOfSatisfying(TeamsRoutingService.InvalidChoiceException.class,
+                        e -> assertThat(e.code()).isEqualTo("invalid_subject"));
+        assertThatThrownBy(() -> service.decide(userId, centralId, collectionId,
+                List.of(new TeamsRoutingService.Choice(UUID.randomUUID(), waf.getId()))))
+                .isInstanceOf(TeamsUiaCollectionNotFoundException.class);
+        verify(collectService, never()).depositRouted(any(), any(), any(), any());
+    }
+
+    @Test
+    void ventilationDirecteSeulementSiActiveeEtMarqueeDirecte() throws Exception {
+        relevé(msg("Projet WAF", "a"), msg("Divers", "b"));
+        when(sent.findFirstByUserIdAndConversationKeyAndWorkspaceIdInOrderBySentAtDesc(eq(userId), eq("projet waf"),
+                anyCollection())).thenReturn(Optional.of(TeamsUiaSentMessage.builder().workspaceId(waf.getId())
+                        .sentAt(OffsetDateTime.now()).build()));
+        when(settings.findByHostIdAndUserId(hostId, userId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.direct(userId, centralId, collectionId))
+                .isInstanceOfSatisfying(TeamsUiaException.class, e -> assertThat(e.code()).isEqualTo("not_direct"));
+
+        when(settings.findByHostIdAndUserId(hostId, userId)).thenReturn(Optional.of(TeamsRoutingSettings.builder()
+                .hostId(hostId).userId(userId).direct(true).build()));
+        TeamsUiaCollection wafCard = card(waf, TeamsUiaCollection.STATUS_PENDING);
+        when(collectService.depositRouted(eq(userId), eq(waf), any(), any())).thenReturn(wafCard);
+
+        TeamsRoutingService.RoutingView view = service.direct(userId, centralId, collectionId);
+
+        assertThat(view.proposals()).extracting(TeamsRoutingService.ProposalView::decision)
+                .containsExactly("DIRECTE", null);
+        assertThat(service.settings(userId, centralId).direct()).isTrue();
     }
 }
