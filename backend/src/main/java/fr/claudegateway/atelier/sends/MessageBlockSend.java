@@ -99,6 +99,31 @@ public class MessageBlockSend {
     @Column(name = "cancelled_at")
     private OffsetDateTime cancelledAt;
 
+    /** F-302 : {@value #ORIGIN_MANUAL} (« Marquer envoyé ») ou {@value #ORIGIN_DETECTED} (capture Teams). */
+    @Builder.Default
+    @Column(name = "origin", nullable = false, length = 16)
+    private String origin = ORIGIN_MANUAL;
+
+    /** F-302 : score du rapprochement, en %, pour un envoi détecté. */
+    @Column(name = "detected_score")
+    private Integer detectedScore;
+
+    /** F-302 : identifiant Teams du message « Moi » qui a servi de preuve. */
+    @Column(name = "teams_message_id", length = 200)
+    private String teamsMessageId;
+
+    /** F-302 : « 2 message(s) de Monica (14:32, 14:40) » — ce qui est arrivé depuis, dans la même conversation. */
+    @Column(name = "detected_received", length = 300)
+    private String detectedReceived;
+
+    public static final String ORIGIN_MANUAL = "MANUAL";
+    public static final String ORIGIN_DETECTED = "DETECTED";
+
+    /** Vrai pour un envoi reconnu dans une capture Teams (F-302). */
+    public boolean isDetected() {
+        return ORIGIN_DETECTED.equals(origin);
+    }
+
     /** Vrai tant que l'envoi n'a pas été annulé. */
     public boolean isActive() {
         return cancelledAt == null;
