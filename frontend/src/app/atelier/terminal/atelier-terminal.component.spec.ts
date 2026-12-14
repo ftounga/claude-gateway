@@ -2858,6 +2858,31 @@ describe('AtelierTerminalComponent', () => {
       expect(fixture.nativeElement.querySelector('.terminal-teams-uia')).toBeNull();
     });
 
+    // F-300 / SF-300-03 — « Ventiler vers les sujets » : seulement au terminal du poste, sur un relevé des non lues.
+    it('propose « Ventiler vers les sujets » sur le relevé des non lues du terminal du poste', () => {
+      const result = { id: 'r1', title: 'Non lues', newCount: 1, totalCount: 1, block: 'x', deposits: [],
+        imageNotice: null, usualSubject: null, includeAll: false,
+        messages: [{ id: '1', author: 'A', mine: false, timestamp: null, timestampIso: null, time: '10:00',
+          text: 'Bonjour', links: [], hasImage: false, fresh: true }] };
+      component.teamsPreview = { workspaceId: 'w1', loading: false, result, scope: 'unread' };
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('.tp__route')).toBeNull();
+
+      component.teamsUnreadAllowed = true;
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('.tp__route') as HTMLButtonElement).click();
+      expect(component.teamsRoutingFor()).toBe('r1');
+
+      const cancelled: void[] = [];
+      component.teamsPreviewCancel.subscribe(() => cancelled.push(undefined));
+      component.onTeamsRoutingClosed(false);
+      expect(component.teamsRoutingFor()).toBeNull();
+      expect(cancelled.length).toBe(0);
+      component.openTeamsRouting();
+      component.onTeamsRoutingClosed(true);
+      expect(cancelled.length).toBe(1);
+    });
+
     // F-285 / SF-285-02 — l'aperçu au-dessus de la saisie, puis la puce de la carte ajoutée.
     it('montre l\'aperçu Teams, puis la puce de la carte ajoutée qui suffit à envoyer', () => {
       component.teamsPreview = { workspaceId: 'w1', loading: true, result: null, scope: 'screen' };
