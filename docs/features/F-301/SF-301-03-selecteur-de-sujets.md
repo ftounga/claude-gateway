@@ -4,7 +4,7 @@
 `F-301 / SF-301-03`. Feature parente : `F-301` (un suivi du jour économe, sans perte de justesse).
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-14
