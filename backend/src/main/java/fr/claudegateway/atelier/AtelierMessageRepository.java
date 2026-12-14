@@ -1,5 +1,7 @@
 package fr.claudegateway.atelier;
 
+import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
 
@@ -14,6 +16,16 @@ import org.springframework.transaction.annotation.Transactional;
 /** Persistance des messages Atelier (F-28 / SF-28-02). Lecture toujours filtrée sur {@code user_id}. */
 @Repository
 public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, UUID> {
+
+    /**
+     * F-300 / SF-300-01 — (sujet, texte) des messages des sujets {@code workspaceIds} qui contiennent ce texte depuis
+     * {@code since} : un ticket cité, vérifié ensuite mot pour mot (un {@code like} ne voit pas les frontières de
+     * mot). Filtré {@code user_id} ; borné par {@code page}.
+     */
+    @Query("select m.workspaceId, m.content from AtelierMessage m where m.userId = :userId"
+            + " and m.workspaceId in :workspaceIds and m.createdAt > :since and m.content like :pattern")
+    List<Object[]> findCiting(@Param("userId") UUID userId, @Param("workspaceIds") Collection<UUID> workspaceIds,
+            @Param("since") OffsetDateTime since, @Param("pattern") String pattern, Pageable page);
 
     List<AtelierMessage> findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(UUID workspaceId, UUID userId);
 

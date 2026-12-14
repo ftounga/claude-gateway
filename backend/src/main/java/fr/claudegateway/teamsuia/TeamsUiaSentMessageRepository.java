@@ -1,6 +1,7 @@
 package fr.claudegateway.teamsuia;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +26,13 @@ public interface TeamsUiaSentMessageRepository extends JpaRepository<TeamsUiaSen
      */
     Optional<TeamsUiaSentMessage> findFirstByUserIdAndConversationKeyOrderBySentAtDesc(UUID userId,
             String conversationKey);
+
+    /**
+     * F-300 / SF-300-01 — le dernier envoi de cette conversation vers l'un des sujets candidats du poste (mémoire de la
+     * ventilation). Filtré {@code user_id}.
+     */
+    Optional<TeamsUiaSentMessage> findFirstByUserIdAndConversationKeyAndWorkspaceIdInOrderBySentAtDesc(UUID userId,
+            String conversationKey, Collection<UUID> workspaceIds);
 
     /**
      * F-298 / SF-298-01 — les derniers messages envoyés à ce sujet (toutes conversations) : leurs identifiants arrêtent
