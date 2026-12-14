@@ -1,0 +1,96 @@
+<section class="tp tp--routing" role="dialog" aria-modal="false" aria-label="Ventiler les conversations Teams vers les sujets"
+         tabindex="-1" (keydown)="onKeydown($event)">
+  <header class="tp__head">
+    <span class="tp__avatar" aria-hidden="true"><mat-icon class="tp__avatar-icon">alt_route</mat-icon></span>
+    <div class="tp__titles">
+      <span class="tp__title">Ventiler vers les sujets</span>
+      <span class="tp__target">
+        {{ decided() ? 'Les cartes attendent dans chaque sujet : rien n’est envoyé à l’agent tant que vous ne les validez pas.'
+          : 'Vérifiez le sujet de chaque conversation, puis validez.' }}
+      </span>
+    </div>
+    <a mat-button class="tr__help" routerLink="/aide/ventiler-teams" target="_blank" rel="noopener">
+      <mat-icon>help_outline</mat-icon> Comment ça marche
+    </a>
+  </header>
+
+  @if (!view()) {
+    <p class="tp__notice" role="status">Préparation des propositions…</p>
+  } @else {
+    @if (view(); as v) {
+      <ul class="tr__rows" aria-label="Conversations et sujet de destination">
+        @for (p of v.proposals; track p.id) {
+          <li class="tr__row">
+            <div class="tr__conv">
+              <span class="tr__label" [title]="p.conversation">{{ p.conversation }}</span>
+              <span class="tr__count">{{ p.messageCount }} {{ p.messageCount > 1 ? 'messages' : 'message' }}</span>
+            </div>
+            <mat-select class="tr__select" [value]="currentOf(p)" (valueChange)="choose(p, $event)"
+                        [attr.aria-label]="'Sujet de destination de « ' + p.conversation + ' »'">
+              @for (s of v.subjects; track s.id) {
+                <mat-option [value]="s.id">{{ s.name }}</mat-option>
+              }
+              <mat-option [value]="unfiled">À ranger (reste ici)</mat-option>
+            </mat-select>
+            <div class="tr__why">
+              <span class="tr__source" [class.tr__source--none]="p.source === 'AUCUNE'">{{ sourceLabel(p) }}</span>
+              @if (p.evidence) {
+                <span class="tr__evidence">{{ p.evidence }}</span>
+              }
+            </div>
+            @if (outcomeOf(p); as outcome) {
+              <div class="tr__outcome">
+                <mat-icon class="tr__outcome-icon" aria-hidden="true">{{ p.deposited ? 'move_to_inbox' : 'inbox' }}</mat-icon>
+                <span>{{ outcome }}{{ p.decision === 'DIRECTE' ? ' (directe)' : '' }}</span>
+                @if (p.finalSubject) {
+                  <button mat-button type="button" class="tr__open" (click)="openSubject.emit(p.finalSubject.id)">
+                    Ouvrir
+                  </button>
+                }
+              </div>
+            }
+          </li>
+        }
+      </ul>
+
+      @if (process(); as run) {
+        <div class="tp__history tr__process" role="status">
+          <ul class="tp__groups" aria-label="Traitement par sujet">
+            @for (s of run.subjects; track s.workspaceId) {
+              <li class="tp__group" [class.tp__group--failed]="s.status === 'INCOMPLET'">
+                <span class="tp__group-title">{{ s.name }}</span>
+                <span class="tp__group-type">{{ statusLabel(s.status) }}</span>
+                @if (s.reason) {
+                  <span class="tp__group-detail">{{ s.reason }}</span>
+                }
+              </li>
+            }
+          </ul>
+          @if (!run.running && run.report) {
+            <p class="tr__report">{{ run.report }}</p>
+          }
+        </div>
+      }
+
+      <footer class="tp__actions">
+        <mat-checkbox class="tr__direct" [checked]="settings().direct" (change)="toggleDirect($event.checked)">
+          Ventiler directement la prochaine fois
+        </mat-checkbox>
+        <span class="tp__spacer"></span>
+        <button mat-button type="button" class="tp__cancel" (click)="close()">
+          {{ decided() ? 'Fermer' : 'Annuler' }} <kbd>Échap</kbd>
+        </button>
+        @if (pendingChoices().length > 0) {
+          <button mat-flat-button type="button" class="tp__add tr__validate" [disabled]="busy()" (click)="validate()">
+            Valider la ventilation ({{ pendingChoices().length }}) <kbd>Entrée</kbd>
+          </button>
+        } @else if (toProcess() > 0 && !process()?.running) {
+          <button mat-flat-button type="button" class="tp__add tr__process-start" [disabled]="busy()"
+                  (click)="startProcess()">
+            Traiter {{ toProcess() }} {{ toProcess() > 1 ? 'sujets' : 'sujet' }}
+          </button>
+        }
+      </footer>
+    }
+  }
+</section>

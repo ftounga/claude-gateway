@@ -1,0 +1,99 @@
+// F-300 / SF-300-03 — l'écran de ventilation : la peau et les jetons de l'aperçu Teams (teams-preview.component.scss),
+// plus les lignes « conversation → sujet ». Espacements multiples de 4 px.
+
+.tr__help {
+  color: var(--tp-accent);
+}
+
+.tr__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.tr__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 200px;
+  gap: 4px 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--tp-rule);
+}
+
+.tr__conv {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.tr__label {
+  color: var(--tp-title);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tr__count,
+.tr__evidence {
+  color: var(--tp-muted);
+  font-size: 12px;
+}
+
+.tr__select {
+  color: var(--tp-ink);
+}
+
+.tr__why,
+.tr__outcome {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tr__source {
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--tp-badge-bg);
+  color: var(--tp-badge-ink);
+  font-size: 12px;
+}
+
+.tr__source--none {
+  background: var(--tp-warn-bg);
+  color: var(--tp-warn-ink);
+}
+
+.tr__outcome {
+  color: var(--tp-accent);
+  font-size: 12px;
+}
+
+.tr__outcome-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+}
+
+.tr__report {
+  margin: 8px 0 0;
+  color: var(--tp-ink);
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+
+.tr__direct {
+  color: var(--tp-muted);
+}
+
+@media (max-width: 599px) {
+  .tr__row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -243,6 +243,7 @@ import {
   TeamsUnreadList,
 } from '../../core/services/teams-uia.service';
 import { TeamsCaptureRef, TeamsPreviewComponent } from '../../shared/teams-uia/teams-preview.component';
+import { TeamsRoutingComponent } from '../../shared/teams-uia/teams-routing.component';
 import { TeamsCardComponent } from '../../shared/teams-uia/teams-card.component';
 import { TEAMS_READ_TOOL, parseTeamsBlock, withoutTeamsBlock } from '../../shared/teams-uia/teams-view';
 import {
@@ -322,7 +323,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
 @Component({
   selector: 'app-atelier-terminal',
   imports: [
-    TeamsPreviewComponent, TeamsCardComponent,
+    TeamsPreviewComponent, TeamsCardComponent, TeamsRoutingComponent,
     FormsModule, ForgeBreadcrumbComponent, LiveBadgeComponent, MarkdownPipe, MatButtonModule,
     TeamsLinkBadgeComponent, NgTemplateOutlet, TerminalEmailComponent, PageBlockComponent, PagePanelComponent,
     TerminalActionsPanelComponent, TerminalAttentesBandComponent, TerminalMorningBandComponent, TerminalFilComponent, SubjectSwitchButtonComponent,
@@ -2203,6 +2204,33 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
    * mes conversations non lues » n'existe que là (la gateway refuse ailleurs).
    */
   @Input() teamsUnreadAllowed = false;
+  /**
+   * F-300 / SF-300-03 — l'écran de ventilation ouvert sur ce relevé des non lues (`null` : fermé). Terminal du poste
+   * seulement ; il remplace l'aperçu du relevé le temps de ventiler.
+   */
+  readonly teamsRoutingFor = signal<string | null>(null);
+
+  /** F-300 / SF-300-03 — « Ventiler vers les sujets » est proposé sur le résultat d'un relevé des non lues. */
+  canRouteTeams(): boolean {
+    const open = this.teamsPreview;
+    return this.teamsUnreadAllowed && !!open && !open.loading && open.scope === 'unread' && !!open.result
+      && (open.result.messages?.length ?? 0) > 0;
+  }
+
+  openTeamsRouting(): void {
+    const id = this.teamsPreview?.result?.id;
+    if (id) {
+      this.teamsRoutingFor.set(id);
+    }
+  }
+
+  /** Fermé : si quelque chose a été déposé dans les sujets, le relevé du terminal du poste est retiré (annulé). */
+  onTeamsRoutingClosed(deposited: boolean): void {
+    this.teamsRoutingFor.set(null);
+    if (deposited) {
+      this.teamsPreviewCancel.emit();
+    }
+  }
   @Output() teamsOpenSubject = new EventEmitter<string>();
   @Output() teamsOpenCapture = new EventEmitter<TeamsCaptureRef>();
   @Output() teamsAttachedRemove = new EventEmitter<void>();
