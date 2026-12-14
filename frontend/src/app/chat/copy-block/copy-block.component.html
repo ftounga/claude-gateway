@@ -35,6 +35,21 @@
         Marquer envoyé
       </button>
     }
+    @if (canDeposit()) {
+      <!-- F-303 / SF-303-02 : le poste dépose le message en BROUILLON dans Teams ; l'utilisateur relit et envoie. -->
+      <button
+        mat-button
+        type="button"
+        class="copy-block-deposit"
+        [disabled]="depositBusy()"
+        (click)="deposit.emit()"
+        matTooltip="Ouvrir la conversation dans Teams et y déposer ce message, sans l'envoyer"
+        aria-label="Déposer ce message dans Teams, sans l'envoyer"
+      >
+        <mat-icon>{{ depositBusy() ? 'hourglass_top' : 'forum' }}</mat-icon>
+        {{ depositBusy() ? 'Dépôt…' : 'Déposer dans Teams' }}
+      </button>
+    }
     @if (withImages()) {
       <!-- F-212 / SF-212-05 : « Copier » porte les captures ; le texte seul reste à un geste. -->
       <button

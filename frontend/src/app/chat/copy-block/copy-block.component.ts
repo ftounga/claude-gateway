@@ -52,6 +52,18 @@ export class CopyBlockComponent implements OnDestroy {
   /** F-302 / SF-302-02 — l'envoi a été reconnu dans une capture Teams : « Envoyé (vu dans Teams) ». */
   readonly sentDetected = input(false);
 
+  /**
+   * F-303 / SF-303-02 — « Déposer dans Teams » : vrai quand le poste du sujet sait déposer un brouillon et que
+   * l'encart est un bloc ```message d'une réponse persistée. Jamais d'envoi : l'utilisateur relit dans Teams.
+   */
+  readonly depositable = input(false);
+
+  /** F-303 — vrai pendant le dépôt (le poste ouvre la conversation et colle). */
+  readonly depositBusy = input(false);
+
+  /** F-303 — [Déposer dans Teams]. */
+  readonly deposit = output<void>();
+
   /** Vrai pendant l'appel au serveur : les gestes d'envoi sont désactivés (F-211). */
   readonly sendBusy = input(false);
 
@@ -114,6 +126,11 @@ export class CopyBlockComponent implements OnDestroy {
   /** Vrai pour un encart mail/message : seuls ceux-là se marquent envoyés (F-211). */
   isMessage(): boolean {
     return isMessageBlockType(this.block().type);
+  }
+
+  /** F-303 — le bouton « Déposer dans Teams » : un message Teams (pas un mail), hors lecture seule. */
+  canDeposit(): boolean {
+    return this.depositable() && this.block().type === 'message' && !this.sendReadOnly();
   }
 
   /** Icône Material par type de bloc. */

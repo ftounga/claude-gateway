@@ -2580,9 +2580,34 @@
           [sentDetected]="sentDetectedOf(message, sendIndex)"
           [sendBusy]="isSending(message, sendIndex)"
           [sendReadOnly]="readOnly"
+          [depositable]="teamsDeposit && sendIndex >= 0"
+          [depositBusy]="isDepositing(message, sendIndex)"
           (markSent)="onMarkSent(message, sendIndex)"
           (cancelSent)="onCancelSent(message, sendIndex)"
+          (deposit)="onDeposit(message, sendIndex)"
         ></app-copy-block>
+        <!-- F-303 / SF-303-02 : le résultat du dépôt (brouillon à relire dans Teams), ou la conversation à choisir. -->
+        @if (depositOutcomeOf(message, sendIndex); as outcome) {
+          <div class="terminal-deposit" role="status">
+            <mat-icon aria-hidden="true">{{ outcome.status === 'DEPOSITED' ? 'edit_note' : 'help_outline' }}</mat-icon>
+            <div class="terminal-deposit__body">
+              <p class="terminal-deposit__message">{{ outcome.message }}</p>
+              @if (outcome.status === 'CHOOSE' && outcome.candidates.length > 0) {
+                <div class="terminal-deposit__choices">
+                  @for (candidate of outcome.candidates; track candidate.aid) {
+                    <button mat-stroked-button type="button" class="terminal-deposit__choice"
+                      [disabled]="teamsDepositing() !== null"
+                      (click)="onDeposit(message, sendIndex, candidate)">{{ candidate.label }}</button>
+                  }
+                </div>
+              }
+            </div>
+            <button mat-icon-button type="button" class="terminal-deposit__close" (click)="closeDepositOutcome()"
+              aria-label="Fermer">
+              <mat-icon>close</mat-icon>
+            </button>
+          </div>
+        }
         <!-- F-212 / SF-212-04 : les captures jointes à l'encart qu'elles prouvent. Elles restent aussi
              dans leur bloc du fil. -->
         @if (attached) {
