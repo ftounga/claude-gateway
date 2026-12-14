@@ -173,7 +173,8 @@ class ToolRouterTest {
                         .ProcessResult(0, List.of("CGERR:teams_closed:"), List.of(), false));
         ToolRouter router = new ToolRouter(new FileTools(guard), new BashTool(guard, false, ShellElection.elect()),
                 null, null, null, null, windows);
-        assertEquals(List.of("files", "mail_deposit", "teams-uia", "teams-uia-history", "teams-uia-unread"), router.capabilities());
+        assertEquals(List.of("files", "mail_deposit", "teams-uia", "teams-uia-history", "teams-uia-unread",
+                "teams-uia-deposit"), router.capabilities());
         ToolOutcome closed = router.execute("uia_teams_read", MAPPER.createObjectNode(), ToolContext.none());
         assertEquals("teams_closed", closed.errorCode());
 

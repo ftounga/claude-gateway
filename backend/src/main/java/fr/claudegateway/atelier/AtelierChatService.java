@@ -834,8 +834,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "restent hors du bloc. Pas de bloc pour un texte qui n'est pas à envoyer.\n"
                     // F-211 / SF-211-01 : le lien avec l'attente et le destinataire, tous deux facultatifs.
                     + "- Si le message sert une attente ouverte (liste « Attentes ouvertes »), ajoute sa clé "
-                    + "à la balise : ```mail attente=<key> (ou ```message attente=<key>). Si tu connais le "
-                    + "destinataire, mets en tête du bloc une ligne « À : … » (avant l'objet). Quand "
+                    + "à la balise : ```mail attente=<key> (ou ```message attente=<key>). Dès que tu connais le "
+                    + "destinataire, mets en tête du bloc une ligne « À : … » (avant l'objet). Pour un message "
+                    // F-303 / SF-303-01 : « Déposer dans Teams » ouvre la conversation de ce nom et le mentionne.
+                    + "Teams, elle est attendue : « À : Prénom Nom », le nom tel qu'il apparaît dans Teams ; "
+                    + "plusieurs personnes à qui tu t'adresses : séparées par des virgules, la principale d'abord. "
+                    + "Quand "
                     + "l'utilisateur clique « Marquer envoyé » sur l'encart, l'attente passe « demandé » "
                     + "d'elle-même.\n"
                     + "- Les messages marqués envoyés te sont signalés au tour suivant : ne redemande pas à "
