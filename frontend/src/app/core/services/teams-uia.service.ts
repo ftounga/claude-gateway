@@ -94,6 +94,47 @@ export interface TeamsUnreadList {
   notice: string | null;
 }
 
+/** F-300 — un sujet de destination. */
+export interface TeamsRoutingSubject {
+  id: string;
+  name: string;
+}
+
+/** F-300 / SF-300-01 — une proposition de ventilation. `proposed` nul = à ranger. */
+export interface TeamsRoutingProposal {
+  id: string;
+  conversation: string;
+  messageCount: number;
+  proposed: TeamsRoutingSubject | null;
+  source: 'MEMOIRE' | 'TICKETS' | 'AGENT' | 'AUCUNE';
+  evidence: string | null;
+  decision: 'VALIDE' | 'CORRIGE' | 'A_RANGER' | 'DIRECTE' | null;
+  finalSubject: TeamsRoutingSubject | null;
+  deposited: boolean;
+}
+
+/** F-300 — les propositions d'un relevé et les sujets entre lesquels choisir. */
+export interface TeamsRoutingView {
+  collectionId: string;
+  proposals: TeamsRoutingProposal[];
+  subjects: TeamsRoutingSubject[];
+}
+
+/** F-300 / SF-300-02 — le mode de ventilation du poste. */
+export interface TeamsRoutingSettings {
+  direct: boolean;
+  autoProcess: boolean;
+}
+
+/** F-300 / SF-300-04 — l'état du traitement par sujet. */
+export interface TeamsRoutingProcess {
+  running: boolean;
+  subjects: { name: string; workspaceId: string; status: 'EN_ATTENTE' | 'EN_COURS' | 'FAIT' | 'INCOMPLET';
+    reason: string | null }[];
+  costEur: number;
+  report: string | null;
+}
+
 /** F-299 — une conversation du relevé : ce qui a été récupéré, ou l'échec, nommé. */
 export interface TeamsUnreadGroup {
   title: string;
@@ -286,5 +327,46 @@ export class TeamsUiaService {
   cancel(workspaceId: string, collectionId: string): Observable<void> {
     return this.http.delete<void>(`/api/workspaces/${encodeURIComponent(workspaceId)}`
       + `/teams-uia/collections/${encodeURIComponent(collectionId)}`);
+  }
+
+  /** F-300 / SF-300-01 — les propositions de ventilation d'un relevé des non lues (terminal du poste). */
+  routing(workspaceId: string, collectionId: string): Observable<TeamsRoutingView> {
+    return this.http.get<TeamsRoutingView>(this.routingBase(workspaceId) + `/${encodeURIComponent(collectionId)}`);
+  }
+
+  /** F-300 / SF-300-02 — valider / corriger / laisser à ranger (`workspaceId` nul) ; dépose les cartes. */
+  decideRouting(workspaceId: string, collectionId: string,
+      choices: { proposalId: string; workspaceId: string | null }[]): Observable<TeamsRoutingView> {
+    return this.http.post<TeamsRoutingView>(
+      this.routingBase(workspaceId) + `/${encodeURIComponent(collectionId)}/decide`, { choices });
+  }
+
+  /** F-300 / SF-300-02 — ventilation directe (mode direct du poste). */
+  directRouting(workspaceId: string, collectionId: string): Observable<TeamsRoutingView> {
+    return this.http.post<TeamsRoutingView>(
+      this.routingBase(workspaceId) + `/${encodeURIComponent(collectionId)}/direct`, null);
+  }
+
+  routingSettings(workspaceId: string): Observable<TeamsRoutingSettings> {
+    return this.http.get<TeamsRoutingSettings>(this.routingBase(workspaceId) + '/settings');
+  }
+
+  saveRoutingSettings(workspaceId: string, settings: TeamsRoutingSettings): Observable<TeamsRoutingSettings> {
+    return this.http.put<TeamsRoutingSettings>(this.routingBase(workspaceId) + '/settings', settings);
+  }
+
+  /** F-300 / SF-300-04 — traiter les cartes déposées, un agent par sujet, en parallèle (asynchrone). */
+  processRouting(workspaceId: string, collectionId: string): Observable<TeamsRoutingProcess> {
+    return this.http.post<TeamsRoutingProcess>(
+      this.routingBase(workspaceId) + `/${encodeURIComponent(collectionId)}/process`, null);
+  }
+
+  routingProcess(workspaceId: string, collectionId: string): Observable<TeamsRoutingProcess> {
+    return this.http.get<TeamsRoutingProcess>(
+      this.routingBase(workspaceId) + `/${encodeURIComponent(collectionId)}/process`);
+  }
+
+  private routingBase(workspaceId: string): string {
+    return `/api/workspaces/${encodeURIComponent(workspaceId)}/teams-routing`;
   }
 }

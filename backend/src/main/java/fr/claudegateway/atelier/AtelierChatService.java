@@ -3746,6 +3746,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         boolean continuation = ComplementFollowUp.isContinuation(rawMessage);
         // F-285 / SF-285-01 : la carte Teams validée à l'envoi — lue ici, retirée avec la marque « suite ».
         UUID teamsCollectionId = TeamsCardRef.idIn(rawMessage);
+        // F-301 / SF-301-02 : les sujets cochés au lancement (null = tous) — lus ici, retirés avec les autres marques.
+        List<String> chosenSubjects = SubjectSelection.of(rawMessage);
         String userText = ComplementFollowUp.withoutMark(rawMessage).trim();
 
         // Compaction automatique du fil (F-117 / SF-117-01), AVANT de bâtir la requête : si le texte
@@ -3856,8 +3858,30 @@ public class AtelierChatService implements RelayInterruptTarget {
         // message (jamais à la consigne système). Le plafond de la routine, s'il existe, est réparti.
         List<String> subjectPassLabels = new ArrayList<>();
         if (subjectPasses != null && invokedSkillContent[0] != null && !subjectPass) {
-            List<String> subjects = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0],
+            List<String> declared = fr.claudegateway.atelier.skills.SkillSubjects.parse(invokedSkillContent[0],
                     invokedTrigger[0]);
+            // F-301 / SF-301-02 — seuls les sujets cochés au lancement sont passés (le sujet de lancement, agrégé par ce
+            // tour, est toujours suivi). Sans sélection : tous, comme avant. La demande d'un passage ne change pas.
+            SubjectSelection.Choice choice = SubjectSelection.apply(declared, chosenSubjects,
+                    subject -> SubjectSelection.designates(subject, workspace.getName(), workspace.getProjectPath()));
+            if (choice.ignored()) {
+                log.info("Sélection de sujets ignorée : aucun sujet coché n'est déclaré (skill={})",
+                        outputContractSkill[0]);
+            }
+            if (outputContract[0] != null) {
+                // La variable « sujets » de la commande de contrôle : les sujets suivis, pour ne réclamer qu'eux.
+                List<String> unsafe = SubjectSelection.unsafeNames(choice.followed());
+                if (!unsafe.isEmpty()) {
+                    log.warn("Sujets omis de la variable sujets du contrôle (caractères non sûrs) : {}", unsafe);
+                }
+                outputContract[0] = outputContract[0].withSubjects(SubjectSelection.commandValue(choice.followed()));
+            }
+            String choiceLabel = SubjectSelection.label(choice);
+            if (choiceLabel != null) {
+                subjectPassLabels.add(choiceLabel);
+                listener.onAction(new AtelierProgressListener.AtelierStepEvent("skill", choiceLabel));
+            }
+            List<String> subjects = choice.followed();
             if (!subjects.isEmpty()) {
                 String capKey = turnKey(userId, workspace);
                 AtelierSpendCap launchCap = spendCaps.get(capKey);
@@ -3874,9 +3898,17 @@ public class AtelierChatService implements RelayInterruptTarget {
                             launchCap.usdToEur()));
                 }
                 consigne = consigne + "\n\n" + SubjectPasses.aggregationNote(outputContractSkill[0], passes);
+                String choiceNote = SubjectSelection.aggregationNote(choice);
+                if (!choiceNote.isEmpty()) {
+                    consigne = consigne + "\n\n" + choiceNote;
+                }
             }
         }
         // F-182 / SF-182-02 — /agent <nom> : la délégation demandée rejoint la consigne, de façon déterministe.
+        // F-301 / SF-301-02 : sans sujets déclarés (ou sans lanceur), la variable des sujets du contrôle est vide.
+        if (outputContract[0] != null) {
+            outputContract[0] = outputContract[0].withSubjects("");
+        }
         consigne = withInvokedAgent(userId, workspace, userText, consigne);
 
         try {
@@ -4424,7 +4456,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                 }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
-                                contextPolicy, turnMode).withPreviousResponseId(previousResponseId);
+                                contextPolicy, turnMode).withPreviousResponseId(previousResponseId)
+                                // F-301 / SF-301-01 : partie commune et partie propre au terminal, deux blocs de cache.
+                                .withSystemCacheSplit(sharedSystemPrefix ? prompt.sharedPrefixChars() : 0);
                 if (turnMeasureWriter != null) {
                     // Copie des références seulement : la liste vivante s'allonge après l'appel.
                     lastSentMessages = new ArrayList<>(messages);
@@ -10229,6 +10263,17 @@ public class AtelierChatService implements RelayInterruptTarget {
      */
     private boolean routineFreshContext = true;
 
+    /**
+     * Coupe-circuit du préfixe de consigne partagé (F-301 / SF-301-01) : {@code APP_ATELIER_SHARED_SYSTEM_PREFIX=false}
+     * renvoie la consigne en un seul bloc de cache, comme avant (le bloc « Environnement » reste à sa nouvelle place).
+     */
+    private boolean sharedSystemPrefix = true;
+
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.shared-system-prefix:true}")
+    public void setSharedSystemPrefix(boolean sharedSystemPrefix) {
+        this.sharedSystemPrefix = sharedSystemPrefix;
+    }
+
     @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
     public void setRoutineFreshContext(boolean routineFreshContext) {
         this.routineFreshContext = routineFreshContext;
@@ -12285,7 +12330,13 @@ public class AtelierChatService implements RelayInterruptTarget {
      * en-têtes), à un autre endroit. {@code subjectContext} est vide quand il n'y a rien à injecter
      * (racine du poste sans sujet, pas de STATE/PLAN ni de skills).</p>
      */
-    record PromptBuild(String system, String subjectContext) {}
+    record PromptBuild(String system, String subjectContext, int sharedPrefixChars) {
+
+        /** Sans partie commune connue : un seul bloc de cache (forme d'avant F-301). */
+        PromptBuild(String system, String subjectContext) {
+            this(system, subjectContext, 0);
+        }
+    }
 
     /**
      * F-240 / SF-240-02 (D12) — la consigne système <b>réelle</b> du terminal pour un sujet du compte (mode ACT), telle
@@ -12345,12 +12396,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                     .append("résume clairement ce que tu as changé.\n\n");
         }
 
-        // Bloc « Environnement » (F-121 / SF-121-21) : sur les DEUX cibles, juste après l'amorce de
-        // rôle (qui reste la 1re phrase, SF-148-02 préservée) et avant les doctrines — à la manière du
-        // bloc <env> de Claude Code : date du jour, répertoire de travail, plateforme/OS, shell et
-        // instantané git. STABLE entre tours (date à la granularité du jour, propriétés de poste/
-        // workspace, instantané git figé) : le préfixe reste byte-stable, le cache (F-134) tient.
-        system.append(environmentBlock(userId, workspace));
+        // Bloc « Environnement » (F-121 / SF-121-21) : F-301 / SF-301-01 l'a DÉPLACÉ plus bas, après les parties
+        // communes aux terminaux d'un poste (voir `sharedPrefix`) — il porte le répertoire et l'état git du SUJET, et
+        // placé ici il rendait toute la consigne propre au terminal.
 
         // Discipline d'investigation (F-119 / SF-119-02) : ajoutée sur les DEUX cibles, juste après le
         // rôle — c'est ce qui pousse l'agent à se vérifier avant d'affirmer, plutôt que d'improviser
@@ -12586,6 +12634,17 @@ public class AtelierChatService implements RelayInterruptTarget {
             system.append(knowledge);
         }
 
+        // F-301 / SF-301-01 — FIN DE LA PARTIE COMMUNE aux terminaux d'un poste : rôle, doctrines, choix et guides des
+        // outils, sommaire de la carte du poste. Tout ce qui suit est propre au terminal. Le fournisseur reçoit la
+        // consigne en deux blocs de cache coupés ici : un autre sujet du poste RELIT la partie commune au lieu de la
+        // réécrire (~47 k tokens réécrits à chaque passage par sujet le 14/12). Même texte, au caractère près.
+        int sharedPrefix = system.length();
+        // Bloc « Environnement » (F-121 / SF-121-21) : date du jour, répertoire de travail, plateforme/OS, shell et
+        // instantané git, à la manière du bloc <env> de Claude Code — qui le place lui aussi en fin de consigne. STABLE
+        // entre tours d'un terminal (date au jour, instantané git figé) : le cache (F-134) tient. Placé AVANT les sources
+        // du client (CLAUDE.md, règles), comme avant F-301.
+        system.append(environmentBlock(userId, workspace));
+
         // F-148 / SF-148-06 : sur cible RUNNER, une fois le cache amorcé, les sources de la consigne
         // (CLAUDE.md, STATE/PLAN, arborescence, skills) sont servies depuis la base au lieu du runner —
         // jusqu'à ~19 allers-retours supprimés avant le 1er token. Tant que le cache n'est pas amorcé,
@@ -12783,7 +12842,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         String systemPrefix = result.length() > SYSTEM_MAX_CHARS
                 ? result.substring(0, SYSTEM_MAX_CHARS) : result;
-        return new PromptBuild(systemPrefix, subjectCtx.toString());
+        // Une coupe qui tombe dans la partie commune ne laisse rien de propre au terminal : un seul bloc.
+        return new PromptBuild(systemPrefix, subjectCtx.toString(),
+                sharedPrefix < systemPrefix.length() ? sharedPrefix : 0);
     }
 
     /**

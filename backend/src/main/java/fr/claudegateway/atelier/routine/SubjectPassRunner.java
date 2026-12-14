@@ -4,7 +4,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +18,7 @@ import fr.claudegateway.atelier.AtelierChatService;
 import fr.claudegateway.atelier.AtelierChatService.AtelierChatResult;
 import fr.claudegateway.atelier.AtelierMcpTurnLauncher;
 import fr.claudegateway.atelier.SubjectPasses;
+import fr.claudegateway.atelier.SubjectSelection;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.atelier.live.LiveTurn;
@@ -92,29 +92,8 @@ public class SubjectPassRunner implements SubjectPasses {
 
     /** Le terminal d'un sujet : par son nom, sinon par le dernier segment de son dossier (casse ignorée). */
     static Optional<Workspace> subjectWorkspace(List<Workspace> candidates, String subject) {
-        String wanted = subject.strip().toLowerCase(Locale.ROOT);
-        Optional<Workspace> byName = candidates.stream()
-                .filter(w -> w.getMergedIntoId() == null && w.getArchivedAt() == null)
-                .filter(w -> w.getName() != null && w.getName().strip().toLowerCase(Locale.ROOT).equals(wanted))
-                .findFirst();
-        if (byName.isPresent()) {
-            return byName;
-        }
-        return candidates.stream()
-                .filter(w -> w.getMergedIntoId() == null && w.getArchivedAt() == null)
-                .filter(w -> wanted.equals(lastSegment(w.getProjectPath())))
-                .findFirst();
-    }
-
-    private static String lastSegment(String path) {
-        if (path == null || path.isBlank()) {
-            return null;
-        }
-        String p = path.strip().replace('\\', '/');
-        while (p.endsWith("/")) {
-            p = p.substring(0, p.length() - 1);
-        }
-        return p.substring(p.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        // F-301 / SF-301-02 : la règle vit dans SubjectSelection, partagée avec le sélecteur de sujets.
+        return SubjectSelection.resolve(candidates, subject);
     }
 
     private Pass passOne(UUID userId, Workspace launch, String skill, String skillContent, String subject,

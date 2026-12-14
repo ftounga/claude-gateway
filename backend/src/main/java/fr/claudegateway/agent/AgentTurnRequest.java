@@ -22,10 +22,15 @@ import java.util.List;
  *                  outils stricts ; {@code null} ⇒ {@link AgentCallShape#standard()}, le comportement d'avant
  * @param previousResponseId identifiant de la réponse de l'appel précédent de la même conversation (F-276 /
  *                  SF-276-01), pour le diagnostic de cache du fournisseur ; {@code null} = aucun
+ * @param systemCacheSplit longueur, en caractères, de la partie de {@code system} commune aux terminaux d'un poste
+ *                  (F-301 / SF-301-01) : le fournisseur l'envoie en deux blocs mis en cache séparément, dont la
+ *                  concaténation est {@code system} à l'identique. {@code 0} (ou hors bornes) = un seul bloc, le
+ *                  comportement d'avant
  */
 public record AgentTurnRequest(String model, String system, List<AgentMessage> messages,
         List<AgentTool> tools, String apiKey, AgentReasoning reasoning,
-        AgentContextPolicy contextPolicy, AgentTurnMode mode, AgentCallShape shape, String previousResponseId) {
+        AgentContextPolicy contextPolicy, AgentTurnMode mode, AgentCallShape shape, String previousResponseId,
+        int systemCacheSplit) {
 
     public AgentTurnRequest {
         reasoning = reasoning == null ? AgentReasoning.none() : reasoning;
@@ -33,6 +38,15 @@ public record AgentTurnRequest(String model, String system, List<AgentMessage> m
         mode = mode == null ? AgentTurnMode.ACT : mode;
         shape = shape == null ? AgentCallShape.standard() : shape;
         previousResponseId = previousResponseId == null || previousResponseId.isBlank() ? null : previousResponseId;
+        systemCacheSplit = system == null || systemCacheSplit <= 0 || systemCacheSplit >= system.length()
+                ? 0 : systemCacheSplit;
+    }
+
+    /** Forme d'avant F-301 / SF-301-01 : consigne en un seul bloc. */
+    public AgentTurnRequest(String model, String system, List<AgentMessage> messages,
+            List<AgentTool> tools, String apiKey, AgentReasoning reasoning,
+            AgentContextPolicy contextPolicy, AgentTurnMode mode, AgentCallShape shape, String previousResponseId) {
+        this(model, system, messages, tools, apiKey, reasoning, contextPolicy, mode, shape, previousResponseId, 0);
     }
 
     /** Forme d'avant F-276 / SF-276-01 : aucun appel précédent connu. */
@@ -47,7 +61,17 @@ public record AgentTurnRequest(String model, String system, List<AgentMessage> m
      * SF-276-01) : le fournisseur peut alors dire où son cache a cassé. {@code null} = aucun.
      */
     public AgentTurnRequest withPreviousResponseId(String id) {
-        return new AgentTurnRequest(model, system, messages, tools, apiKey, reasoning, contextPolicy, mode, shape, id);
+        return new AgentTurnRequest(model, system, messages, tools, apiKey, reasoning, contextPolicy, mode, shape, id,
+                systemCacheSplit);
+    }
+
+    /**
+     * La même requête, sa consigne coupée en deux blocs de cache à {@code split} caractères (F-301 / SF-301-01) :
+     * partie commune aux terminaux d'un poste, puis partie propre au terminal. Le texte ne change pas.
+     */
+    public AgentTurnRequest withSystemCacheSplit(int split) {
+        return new AgentTurnRequest(model, system, messages, tools, apiKey, reasoning, contextPolicy, mode, shape,
+                previousResponseId, split);
     }
 
     /** Tour sans forme d'appel — forme conservée pour les appelants qui l'attendent (forme standard). */

@@ -85,9 +85,12 @@ public final class ComplementFollowUp {
 
     /**
      * Le texte sans aucune marque ({@code null} reste {@code null}) : ni la marque « suite », ni la marque de carte
-     * Teams (F-285 / SF-285-01, {@link TeamsCardRef}) — tous les chemins qui retirent l'une retirent l'autre.
+     * Teams (F-285 / SF-285-01, {@link TeamsCardRef}), ni la sélection de sujets (F-301 / SF-301-02,
+     * {@link SubjectSelection}) — tous les chemins qui retirent l'une retirent les autres.
      */
     public static String withoutMark(String text) {
-        return text == null ? null : TeamsCardRef.strip(text.replace(CONTINUATION_MARK, ""));
+        // F-301 / SF-301-02 : la sélection de sujets voyage aussi avec le texte ; retirée par le même chemin.
+        return text == null ? null
+                : SubjectSelection.strip(TeamsCardRef.strip(text.replace(CONTINUATION_MARK, "")));
     }
 }

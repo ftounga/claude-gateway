@@ -194,6 +194,13 @@ import { RADAR_DRAFT_STATE, radarDraftFrom } from '../shared/radar-draft';
 import { TerminalDraftBridge } from '../shared/videos/terminal-draft-bridge';
 import { draftWithMessage } from '../shared/videos/video-review';
 import { QuickAction, QuickActionsService } from '../core/services/quick-actions.service';
+import { SubjectChoiceDialogComponent } from './subject-choice/subject-choice-dialog.component';
+import {
+  SubjectChoiceView,
+  readLastChoice,
+  selectionToSend,
+  writeLastChoice,
+} from './subject-choice/subject-choice';
 import { guardHandlers } from './displayed-subject';
 import { currentClientRefOf } from './current-client-ref';
 import { CurrentClientService } from '../core/services/current-client.service';
@@ -1592,6 +1599,55 @@ export class AtelierComponent implements OnInit, OnDestroy {
     if (!id) {
       return;
     }
+    // F-301 / SF-301-03 : une routine qui déclare `sujets:` ouvre d'abord le sélecteur des sujets à suivre. Sans sujets,
+    // ou si la question échoue, la phrase part comme avant (F-275).
+    if (action.source === 'SKILL') {
+      const target = action.targetWorkspaceId && !action.targetMissing ? action.targetWorkspaceId : id;
+      this.quickActionsApi.subjects(target, action.phrase).subscribe({
+        next: (view) => view.subjects.length > 0
+          ? this.chooseSubjects(id, target, action, view)
+          : this.runQuickAction(id, action),
+        error: () => this.runQuickAction(id, action),
+      });
+      return;
+    }
+    this.runQuickAction(id, action);
+  }
+
+  /**
+   * Les sujets cochés au dernier lancement d'une routine, à joindre au PREMIER envoi de sa phrase vers son terminal
+   * (F-301 / SF-301-03). Expire au premier envoi suivant de ce terminal, utilisé ou non.
+   */
+  private pendingSubjects: { workspaceId: string; phrase: string; subjects: string[] } | null = null;
+
+  /** Le sélecteur des sujets à suivre (F-301 / SF-301-03) ; « Annuler » ne lance rien et n'enregistre rien. */
+  private chooseSubjects(id: string, target: string, action: QuickAction, view: SubjectChoiceView): void {
+    const storage = typeof localStorage === 'undefined' ? null : localStorage;
+    const last = readLastChoice(storage, target, view.trigger);
+    this.dialog.open(SubjectChoiceDialogComponent, { data: { view, last }, autoFocus: false })
+      .afterClosed().subscribe((chosen: string[] | null | undefined) => {
+        if (!chosen) {
+          return;
+        }
+        writeLastChoice(storage, target, view.trigger, { chosen, known: view.subjects.map((s) => s.name) });
+        const subjects = selectionToSend(view, new Set(chosen));
+        this.pendingSubjects = subjects ? { workspaceId: target, phrase: action.phrase, subjects } : null;
+        this.runQuickAction(id, action);
+      });
+  }
+
+  /** La sélection en attente pour cet envoi, si c'est bien la phrase de la routine ; consommée dans tous les cas. */
+  private takePendingSubjects(id: string, content: string): string[] | null {
+    const pending = this.pendingSubjects;
+    if (!pending || pending.workspaceId !== id) {
+      return null;
+    }
+    this.pendingSubjects = null;
+    return content.trim() === pending.phrase.trim() ? pending.subjects : null;
+  }
+
+  /** Le lancement d'une action rapide tel que F-275 le fait (enregistré, puis envoyé, passé ou déposé). */
+  private runQuickAction(id: string, action: QuickAction): void {
     this.quickActionsApi.recordLaunch(id, action.key).subscribe({ error: () => undefined });
     const send = action.clickMode === 'ENVOYER';
     if (action.targetWorkspaceId && action.targetWorkspaceId !== id && !action.targetMissing) {
@@ -3093,8 +3149,15 @@ export class AtelierComponent implements OnInit, OnDestroy {
     });
     // F-169 / SF-169-02 : les dépôts joints à CE message (première demande du tour) partent avec la
     // requête ; le backend les associe exactement à ce message. Une précision (steer) n'en porte pas.
-    void this.atelier.streamChat(id, content, handlers, this.mode(), force, attachments.ids,
-      this.chatLane(), this.splitPane() !== null, null, null, false, continuation, ...teamsArg(teams));
+    // F-301 / SF-301-03 : les sujets cochés au lancement de la routine, s'il y en a pour cette phrase.
+    const subjects = this.takePendingSubjects(id, content);
+    if (subjects) {
+      void this.atelier.streamChat(id, content, handlers, this.mode(), force, attachments.ids,
+        this.chatLane(), this.splitPane() !== null, null, null, false, continuation, teams?.id ?? null, subjects);
+    } else {
+      void this.atelier.streamChat(id, content, handlers, this.mode(), force, attachments.ids,
+        this.chatLane(), this.splitPane() !== null, null, null, false, continuation, ...teamsArg(teams));
+    }
     // Si la prise en main n'arrive pas, un proxy retient le flux : on suit le tour par fenêtres, EN
     // PLUS du flux d'origine — qui garde la fin du tour s'il est relâché le premier.
     this.armStreamProbe(id, handlers);

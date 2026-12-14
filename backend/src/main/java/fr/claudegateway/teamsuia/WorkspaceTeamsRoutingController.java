@@ -37,9 +37,11 @@ public class WorkspaceTeamsRoutingController {
     private final TeamsRoutingService service;
     private final CurrentUser currentUser;
     private final AtelierAccessService atelierAccess;
+    private final TeamsRoutingProcessor processor;
 
     public WorkspaceTeamsRoutingController(TeamsRoutingService service, CurrentUser currentUser,
-            AtelierAccessService atelierAccess) {
+            AtelierAccessService atelierAccess, TeamsRoutingProcessor processor) {
+        this.processor = processor;
         this.service = service;
         this.currentUser = currentUser;
         this.atelierAccess = atelierAccess;
@@ -72,8 +74,11 @@ public class WorkspaceTeamsRoutingController {
     public TeamsRoutingService.RoutingView decide(@PathVariable("workspaceId") UUID workspaceId,
             @PathVariable("collectionId") UUID collectionId, @RequestBody DecideRequest body) {
         atelierAccess.requireAccess();
-        return service.decide(currentUser.requireId(), workspaceId, collectionId,
+        UUID userId = currentUser.requireId();
+        TeamsRoutingService.RoutingView view = service.decide(userId, workspaceId, collectionId,
                 body == null ? null : body.choices());
+        processor.afterDeposit(userId, workspaceId, collectionId); // SF-300-04 : seulement si « enchaîné »
+        return view;
     }
 
     /** F-300 / SF-300-02 — ventilation directe (mode direct du poste). */
@@ -81,7 +86,27 @@ public class WorkspaceTeamsRoutingController {
     public TeamsRoutingService.RoutingView direct(@PathVariable("workspaceId") UUID workspaceId,
             @PathVariable("collectionId") UUID collectionId) {
         atelierAccess.requireAccess();
-        return service.direct(currentUser.requireId(), workspaceId, collectionId);
+        UUID userId = currentUser.requireId();
+        TeamsRoutingService.RoutingView view = service.direct(userId, workspaceId, collectionId);
+        processor.afterDeposit(userId, workspaceId, collectionId);
+        return view;
+    }
+
+    /** F-300 / SF-300-04 — traiter les cartes en attente, un sous-agent par sujet, en parallèle (asynchrone). */
+    @PostMapping("/{collectionId}/process")
+    public ResponseEntity<TeamsRoutingProcessor.ProcessView> process(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        return ResponseEntity.status(HttpStatus.ACCEPTED)
+                .body(processor.start(currentUser.requireId(), workspaceId, collectionId));
+    }
+
+    /** F-300 / SF-300-04 — l'état du traitement (pour l'écran). */
+    @GetMapping("/{collectionId}/process")
+    public TeamsRoutingProcessor.ProcessView processStatus(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        return processor.status(currentUser.requireId(), workspaceId, collectionId);
     }
 
     @ExceptionHandler(TeamsUiaCollectionNotFoundException.class)
