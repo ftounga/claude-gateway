@@ -414,6 +414,7 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     // d'en-tête et actions qui passent à la ligne sous 819 px, boutons de décision au pouce) vit à
     // part, pour la même raison de budget de build (12 ko) de la feuille principale.
     './atelier-terminal-mobile.component.scss',
+    './atelier-terminal-teams-deposit.component.scss',
   ],
 })
 export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
