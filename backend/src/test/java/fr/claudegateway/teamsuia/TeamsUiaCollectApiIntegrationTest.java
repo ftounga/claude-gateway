@@ -102,6 +102,22 @@ class TeamsUiaCollectApiIntegrationTest {
         mockMvc.perform(as(post(url(subject, "/collect?scope=today")), bobToken)).andExpect(status().isNotFound());
     }
 
+    /** F-299 / SF-299-01 — liste et relevé des non lues : refus lisibles, cloisonnés par compte. */
+    @Test
+    void nonLuesCloisonneesEtRefusLisibles() throws Exception {
+        mockMvc.perform(as(get(url(subject, "/unread")), adaToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
+        mockMvc.perform(as(get(url(sandbox, "/unread")), adaToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaCollectService.NO_HOST));
+        mockMvc.perform(as(post(url(subject, "/collect?scope=unread")), adaToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
+        mockMvc.perform(as(get(url(subject, "/unread")), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(post(url(subject, "/collect?scope=unread")), bobToken)).andExpect(status().isNotFound());
+    }
+
     @Test
     void unAutreCompteNAtteintNiLeSujetNiSaMemoire() throws Exception {
         mockMvc.perform(as(get(url(subject, "")), bobToken)).andExpect(status().isNotFound());

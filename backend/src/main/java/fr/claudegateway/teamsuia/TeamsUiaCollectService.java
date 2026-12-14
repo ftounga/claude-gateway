@@ -67,27 +67,37 @@ public class TeamsUiaCollectService {
     public static final String SCOPE_TODAY = "today";
     /** F-298 : les 50 derniers messages. */
     public static final String SCOPE_LAST50 = "last50";
-    public static final Set<String> SCOPES = Set.of(SCOPE_LAST_READ, SCOPE_SCREEN, SCOPE_TODAY, SCOPE_LAST50);
+    /** F-299 : toutes les conversations non lues, ouvertes une à une puis retour à l'origine. */
+    public static final String SCOPE_UNREAD = "unread";
+    public static final Set<String> SCOPES = Set.of(SCOPE_LAST_READ, SCOPE_SCREEN, SCOPE_TODAY, SCOPE_LAST50,
+            SCOPE_UNREAD);
     /** F-298 : portée de lecture inconnue (400). */
     public static final class InvalidScopeException extends IllegalArgumentException {
         private static final long serialVersionUID = 1L;
 
         InvalidScopeException() {
-            super("Portée inconnue : last_read, screen, today ou last50.");
+            super("Portée inconnue : last_read, screen, today, last50 ou unread.");
         }
     }
 
     /** F-298 : au plus ce nombre d'identifiants déjà envoyés passés au runner (arrêt de « dernière lecture »). */
     static final int MAX_KNOWN_IDS = 200;
+    /** F-299 : la clé de la collecte « non lues » (la mémoire, elle, est tenue par conversation). */
+    static final String UNREAD_KEY = "conversations teams non lues";
+    /** F-299 : 15 conversations × 20 messages au plus. */
+    static final int MAX_STORED_UNREAD = 300;
+    static final String UNREAD_IMAGE_NOTICE = "Images non jointes : le relevé de plusieurs conversations ne capture"
+            + " pas l'écran.";
 
     /**
      * Un message tel que l'aperçu et la carte le montrent.
      *
      * @param time  l'heure courte (« 02/12 10:39 »), celle du bloc
      * @param fresh pas encore envoyé à ce sujet
+     * @param conversation F-299 : la conversation du message dans un relevé des non lues, sinon {@code null}
      */
     public record PreviewMessage(String id, String author, boolean mine, String timestamp, String timestampIso,
-            String time, String text, List<String> links, boolean hasImage, boolean fresh) {
+            String time, String text, List<String> links, boolean hasImage, boolean fresh, String conversation) {
 
         public PreviewMessage {
             links = links == null ? List.of() : List.copyOf(links);
@@ -105,7 +115,7 @@ public class TeamsUiaCollectService {
     public record CollectResult(UUID id, String title, int newCount, int totalCount, String block,
             List<DepositResponse.DepositedFile> deposits, String imageNotice, List<PreviewMessage> messages,
             UsualSubject usualSubject, boolean includeAll, String status, String origin, OffsetDateTime createdAt,
-            HistoryView history) {
+            HistoryView history, UnreadView unread) {
 
         /** Sans trace de remontée (collectes relues, cartes du raccourci). */
         public CollectResult(UUID id, String title, int newCount, int totalCount, String block,
@@ -113,13 +123,47 @@ public class TeamsUiaCollectService {
                 UsualSubject usualSubject, boolean includeAll, String status, String origin,
                 OffsetDateTime createdAt) {
             this(id, title, newCount, totalCount, block, deposits, imageNotice, messages, usualSubject, includeAll,
-                    status, origin, createdAt, null);
+                    status, origin, createdAt, null, null);
         }
 
         CollectResult withHistory(HistoryView view) {
             return new CollectResult(id, title, newCount, totalCount, block, deposits, imageNotice, messages,
-                    usualSubject, includeAll, status, origin, createdAt, view);
+                    usualSubject, includeAll, status, origin, createdAt, view, unread);
         }
+
+        CollectResult withUnread(UnreadView view) {
+            return new CollectResult(id, title, newCount, totalCount, block, deposits, imageNotice, messages,
+                    usualSubject, includeAll, status, origin, createdAt, history, view);
+        }
+    }
+
+    /**
+     * F-299 / SF-299-01 — la liste des non lues, avant le relevé, et l'annonce de ce qui va se passer dans Teams.
+     *
+     * @param announce « Teams va passer au premier plan pendant ~N s puis reviendra sur « X »… », ou {@code null} si
+     *                 rien n'est à relever ou que l'origine est introuvable
+     * @param notice   ce qui ne sera pas relevé (plafond, masquées, canaux) ou pourquoi le relevé sera refusé
+     */
+    public record UnreadListView(String originTitle, boolean originFound, List<TeamsUiaUnread.Entry> conversations,
+            int estimateSeconds, String announce, String notice) {
+    }
+
+    /**
+     * F-299 / SF-299-01 — une conversation du relevé : titre, type, messages récupérés et leur période, ou l'échec.
+     */
+    public record UnreadGroupView(String title, String type, boolean mention, boolean ok, String error, int count,
+            int newCount, String fromIso, String toIso, String stopLabel) {
+    }
+
+    /**
+     * F-299 / SF-299-01 — ce que le relevé a fait : les conversations, le retour à l'origine, ce qui n'a pas été
+     * relevé.
+     *
+     * @param trace   l'effet visible dans Teams, en clair
+     * @param notice  ce qui n'a pas été relevé (plafond, masquées, canaux, budget), ou {@code null}
+     */
+    public record UnreadView(List<UnreadGroupView> groups, String originTitle, boolean restored, String trace,
+            String notice, long durationMs) {
     }
 
     /**
@@ -216,6 +260,9 @@ public class TeamsUiaCollectService {
         if (!SCOPES.contains(wanted)) {
             throw new InvalidScopeException();
         }
+        if (SCOPE_UNREAD.equals(wanted)) {
+            return collectUnread(userId, workspaceId, origin, status);
+        }
         Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
         if (!hasHost(workspace)) {
             throw new TeamsUiaException("no_host", NO_HOST);
@@ -253,6 +300,119 @@ public class TeamsUiaCollectService {
         CollectResult result = view(row, workspaceId);
         return SCOPE_SCREEN.equals(wanted) && conversation.history() == null ? result
                 : result.withHistory(historyView(wanted, conversation, visible));
+    }
+
+    // ------------------------------------------------------------------ non lues (F-299)
+
+    /**
+     * F-299 / SF-299-01 — les conversations non lues du poste du sujet, <b>sans rien ouvrir</b>, et l'annonce de ce
+     * que le relevé fera dans Teams.
+     */
+    public UnreadListView unreadList(UUID userId, UUID workspaceId) {
+        Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        if (!hasHost(workspace)) {
+            throw new TeamsUiaException("no_host", NO_HOST);
+        }
+        TeamsUiaUnread.Listing listing = teamsUia.listUnread(userId, workspace.getHostId(), "sujet");
+        List<String> notices = new ArrayList<>();
+        String announce = null;
+        if (!listing.originFound()) {
+            notices.add("Ouvrez une conversation dans Teams (pas un canal ni le calendrier) : c'est là que Teams"
+                    + " reviendra après le relevé.");
+        } else if (!listing.conversations().isEmpty()) {
+            announce = "Teams va passer au premier plan pendant ~" + listing.estimateSeconds() + " s, puis reviendra"
+                    + " sur « " + listing.originTitle() + " ». Les conversations relevées seront marquées lues dans"
+                    + " Teams.";
+        }
+        notSwept(notices, listing.overCap(), listing.hidden(), listing.channels(), List.of());
+        return new UnreadListView(listing.originTitle(), listing.originFound(), listing.conversations(),
+                listing.estimateSeconds(), announce, notices.isEmpty() ? null : String.join(" ", notices));
+    }
+
+    /**
+     * F-299 / SF-299-01 — relève les non lues et enregistre <b>une</b> collecte regroupée par conversation ; « nouveau »
+     * est calculé par conversation (mémoire F-283 sous la clé de chaque conversation).
+     */
+    CollectResult collectUnread(UUID userId, UUID workspaceId, String origin, String status) {
+        Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        if (!hasHost(workspace)) {
+            throw new TeamsUiaException("no_host", NO_HOST);
+        }
+        List<String> known = sentRepository.findTop200ByUserIdAndWorkspaceIdOrderBySentAtDesc(userId, workspaceId)
+                .stream().map(TeamsUiaSentMessage::getMessageId).limit(MAX_KNOWN_IDS).toList();
+        TeamsUiaUnread.Sweep sweep = teamsUia.sweepUnread(userId, workspace.getHostId(), origin, known);
+        List<PreviewMessage> visible = new ArrayList<>();
+        List<UnreadGroupView> groups = new ArrayList<>();
+        for (TeamsUiaUnread.Group group : sweep.groups()) {
+            if (!group.ok() || group.conversation() == null) {
+                groups.add(new UnreadGroupView(group.label(), group.type(), group.mention(), false,
+                        group.error() == null ? "relevé impossible" : group.error(), 0, 0, null, null, null));
+                continue;
+            }
+            TeamsUiaConversation conversation = group.conversation();
+            String title = clip(titleOf(conversation.title()), MAX_TITLE);
+            Set<String> sent = new HashSet<>(sentRepository.findMessageIds(userId, workspaceId,
+                    conversationKey(title)));
+            List<PreviewMessage> mine = new ArrayList<>();
+            for (TeamsUiaConversation.Message m : conversation.messages()) {
+                boolean fresh = !m.id().isBlank() && !sent.contains(clip(m.id(), MAX_MESSAGE_ID));
+                mine.add(toPreview(m, fresh, title));
+            }
+            visible.addAll(mine);
+            HistoryView h = historyView(SCOPE_LAST_READ, conversation, mine);
+            groups.add(new UnreadGroupView(title, group.type(), group.mention(), true, null, mine.size(),
+                    (int) mine.stream().filter(PreviewMessage::fresh).count(), h.fromIso(), h.toIso(), h.stopLabel()));
+        }
+        if (visible.size() > MAX_STORED_UNREAD) {
+            visible = new ArrayList<>(visible.subList(visible.size() - MAX_STORED_UNREAD, visible.size()));
+        }
+        long relevees = groups.stream().filter(UnreadGroupView::ok).count();
+        TeamsUiaCollection row = TeamsUiaCollection.builder().id(UUID.randomUUID()).userId(userId)
+                .workspaceId(workspaceId).conversationKey(UNREAD_KEY)
+                .title(clip("Conversations non lues (" + relevees + ")", MAX_TITLE))
+                .origin(TeamsUiaCollection.ORIGIN_SUBJECT).status(status).includeAll(false)
+                .totalCount(visible.size()).messagesJson(write(visible)).createdAt(OffsetDateTime.now()).build();
+        select(row, workspace, visible, origin);
+        collectionRepository.save(row);
+        return view(row, workspaceId).withUnread(unreadView(sweep, groups));
+    }
+
+    static UnreadView unreadView(TeamsUiaUnread.Sweep sweep, List<UnreadGroupView> groups) {
+        String seconds = Math.max(1, Math.round(sweep.durationMs() / 1000.0)) + " s";
+        String trace;
+        if (groups.isEmpty()) {
+            trace = "Aucune conversation n'a été ouverte : Teams n'a pas bougé.";
+        } else if (sweep.restored()) {
+            trace = "Teams est passé au premier plan pendant " + seconds + " puis est revenu sur « "
+                    + sweep.originTitle() + " ».";
+        } else {
+            trace = "Teams est passé au premier plan pendant " + seconds + " mais n'a pas pu revenir sur « "
+                    + sweep.originTitle() + " » : rouvrez-la dans Teams.";
+        }
+        List<String> notices = new ArrayList<>();
+        notSwept(notices, sweep.overCap(), sweep.hidden(), sweep.channels(), sweep.budgetSkipped());
+        return new UnreadView(List.copyOf(groups), sweep.originTitle(), sweep.restored(), trace,
+                notices.isEmpty() ? null : String.join(" ", notices), sweep.durationMs());
+    }
+
+    /** Ce qui n'est pas relevé, en clair. */
+    private static void notSwept(List<String> notices, int overCap, int hidden, int channels, List<String> budget) {
+        if (overCap > 0) {
+            notices.add(overCap + (overCap > 1 ? " autres conversations non lues ne sont pas relevées"
+                    : " autre conversation non lue n'est pas relevée") + " (plafond de 15).");
+        }
+        if (hidden > 0) {
+            notices.add(hidden + (hidden > 1 ? " conversations non lues masquées" : " conversation non lue masquée")
+                    + " derrière « Voir plus » dans Teams : non relevée" + (hidden > 1 ? "s." : "."));
+        }
+        if (channels > 0) {
+            notices.add(channels + (channels > 1 ? " canaux non lus" : " canal non lu")
+                    + " : les canaux ne sont pas relevés.");
+        }
+        if (!budget.isEmpty()) {
+            notices.add("Temps écoulé (3 min) : " + String.join(", ", budget) + (budget.size() > 1
+                    ? " non relevées." : " non relevée."));
+        }
     }
 
     /** F-298 — la vue de la remontée : étendue des messages récupérés, raison d'arrêt et effet visible, en clair. */
@@ -395,9 +555,13 @@ public class TeamsUiaCollectService {
         if (collectionRepository.markSent(collectionId, userId, workspaceId, OffsetDateTime.now()) != 1) {
             return true; // un envoi concurrent vient de l'envoyer
         }
-        List<String> ids = readMessages(row).stream().filter(m -> row.isIncludeAll() || m.fresh())
-                .map(PreviewMessage::id).filter(id -> id != null && !id.isBlank()).toList();
-        remember(userId, workspaceId, row.getConversationKey(), ids);
+        // F-299 : un relevé des non lues retient chaque message sous la clé de SA conversation.
+        Map<String, List<String>> byKey = new java.util.LinkedHashMap<>();
+        readMessages(row).stream().filter(m -> row.isIncludeAll() || m.fresh())
+                .filter(m -> m.id() != null && !m.id().isBlank())
+                .forEach(m -> byKey.computeIfAbsent(m.conversation() == null ? row.getConversationKey()
+                        : conversationKey(m.conversation()), k -> new ArrayList<>()).add(m.id()));
+        byKey.forEach((key, ids) -> remember(userId, workspaceId, key, ids));
         return true;
     }
 
@@ -426,7 +590,7 @@ public class TeamsUiaCollectService {
         return new CollectResult(row.getId(), row.getTitle(), row.getNewCount(), row.getTotalCount(), row.getBlock(),
                 readDeposits(row), row.getImageNotice(), selected(row),
                 usualSubject(row.getUserId(), row.getConversationKey(), currentWorkspaceId), row.isIncludeAll(),
-                row.getStatus(), row.getOrigin(), row.getCreatedAt(), null);
+                row.getStatus(), row.getOrigin(), row.getCreatedAt(), null, null);
     }
 
     /** Le sujet où la conversation est partie en dernier, s'il diffère du sujet courant (D3). */
@@ -458,7 +622,14 @@ public class TeamsUiaCollectService {
         }
         String imageNotice = row.getImageNotice();
         List<DepositResponse.DepositedFile> deposits = readDeposits(row);
-        if (deposits.isEmpty() && imageNotice == null && chosen.stream().anyMatch(PreviewMessage::hasImage)) {
+        boolean unread = UNREAD_KEY.equals(row.getConversationKey());
+        if (unread) {
+            // F-299 : la capture montrerait la conversation d'origine, pas celles du relevé.
+            if (imageNotice == null && chosen.stream().anyMatch(PreviewMessage::hasImage)) {
+                imageNotice = UNREAD_IMAGE_NOTICE;
+                row.setImageNotice(imageNotice);
+            }
+        } else if (deposits.isEmpty() && imageNotice == null && chosen.stream().anyMatch(PreviewMessage::hasImage)) {
             try {
                 TeamsUiaService.Capture capture = teamsUia.capture(row.getUserId(), workspace.getHostId(), origin);
                 deposits = depositService.deposit(row.getUserId(), row.getWorkspaceId(),
@@ -471,12 +642,30 @@ public class TeamsUiaCollectService {
                 row.setImageNotice(imageNotice);
             }
         }
-        String block = TeamsUiaBlockFormatter.format(row.getTitle(), chosen.stream().map(TeamsUiaCollectService::toMessage)
-                .toList(), !row.isIncludeAll());
+        String block = unread ? unreadBlock(chosen, !row.isIncludeAll())
+                : TeamsUiaBlockFormatter.format(row.getTitle(), chosen.stream().map(TeamsUiaCollectService::toMessage)
+                        .toList(), !row.isIncludeAll());
         if (imageNotice != null) {
             block = block + "\n(" + imageNotice + ")";
         }
         row.setBlock(block);
+    }
+
+    /** F-299 — un en-tête, puis le bloc F-283 de chaque conversation, dans l'ordre du relevé. */
+    static String unreadBlock(List<PreviewMessage> chosen, boolean fresh) {
+        Map<String, List<TeamsUiaConversation.Message>> byConversation = new java.util.LinkedHashMap<>();
+        for (PreviewMessage m : chosen) {
+            byConversation.computeIfAbsent(m.conversation() == null ? "Conversation Teams" : m.conversation(),
+                    k -> new ArrayList<>()).add(toMessage(m));
+        }
+        StringBuilder out = new StringBuilder("Conversations Teams non lues relevées (").append(byConversation.size())
+                .append(") :");
+        for (Map.Entry<String, List<TeamsUiaConversation.Message>> e : byConversation.entrySet()) {
+            out.append("\n\n").append(TeamsUiaBlockFormatter.format(e.getKey(), e.getValue(), fresh));
+        }
+        String text = out.toString();
+        return text.length() > TeamsUiaBlockFormatter.MAX_BLOCK_CHARS
+                ? text.substring(0, TeamsUiaBlockFormatter.MAX_BLOCK_CHARS) + "…" : text;
     }
 
     private List<PreviewMessage> selected(TeamsUiaCollection row) {
@@ -528,8 +717,12 @@ public class TeamsUiaCollectService {
     }
 
     static PreviewMessage toPreview(TeamsUiaConversation.Message m, boolean fresh) {
+        return toPreview(m, fresh, null);
+    }
+
+    static PreviewMessage toPreview(TeamsUiaConversation.Message m, boolean fresh, String conversation) {
         return new PreviewMessage(m.id(), m.author(), m.mine(), m.timestamp(), m.timestampIso(),
-                TeamsUiaBlockFormatter.when(m), m.text(), m.links(), m.hasImage(), fresh);
+                TeamsUiaBlockFormatter.when(m), m.text(), m.links(), m.hasImage(), fresh, conversation);
     }
 
     private static TeamsUiaConversation.Message toMessage(PreviewMessage m) {
