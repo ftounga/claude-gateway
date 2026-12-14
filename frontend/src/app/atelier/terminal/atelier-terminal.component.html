@@ -1960,7 +1960,16 @@
         ></app-teams-preview>
       }
     }
-    @if (teamsPreview && !readOnly) {
+    @if (teamsRoutingFor() && projectId) {
+      <!-- F-300 / SF-300-03 — ventiler le relevé des non lues vers les sujets (terminal du poste). -->
+      <app-teams-routing
+        class="terminal-teams-preview terminal-teams-routing"
+        [workspaceId]="projectId!"
+        [collectionId]="teamsRoutingFor()!"
+        (closed)="onTeamsRoutingClosed($event)"
+        (openSubject)="teamsOpenSubject.emit($event)"
+      ></app-teams-routing>
+    } @else if (teamsPreview && !readOnly) {
       <app-teams-preview
         class="terminal-teams-preview"
         [preview]="teamsPreview.result"
@@ -1978,6 +1987,8 @@
         [markedProposals]="markedProposals()"
         [markingProposal]="markingProposal()"
         (markProposed)="onMarkProposed($event)"
+        [routable]="canRouteTeams()"
+        (route)="openTeamsRouting()"
         (openSubject)="teamsOpenSubject.emit($event)"
         (openCapture)="teamsOpenCapture.emit($event)"
       ></app-teams-preview>

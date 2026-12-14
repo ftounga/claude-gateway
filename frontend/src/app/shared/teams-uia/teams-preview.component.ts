@@ -254,6 +254,12 @@ export interface TeamsCaptureRef {
           <p class="tp__notice">{{ p.imageNotice }}</p>
         }
         <footer class="tp__actions">
+          @if (routable()) {
+            <!-- F-300 / SF-300-03 — terminal du poste : ventiler le relevé vers les sujets. -->
+            <button mat-button type="button" class="tp__all tp__route" [disabled]="busy()" (click)="route.emit()">
+              <mat-icon>alt_route</mat-icon> Ventiler vers les sujets
+            </button>
+          }
           @if (!pending() && !p.includeAll && p.totalCount > p.newCount) {
             <button mat-button type="button" class="tp__all" [disabled]="busy()" (click)="includeAll.emit()">
               Tout inclure ({{ p.totalCount }})
@@ -313,6 +319,9 @@ export class TeamsPreviewComponent implements AfterViewChecked, OnDestroy {
   readonly confirmUnread = output<void>();
   /** F-302 / SF-302-02 — « Marquer envoyé » sur un message seulement proposé (rien n'est marqué sans ce geste). */
   readonly markProposed = output<TeamsDetectionItem>();
+  /** F-300 / SF-300-03 — « Ventiler vers les sujets » est proposé (relevé des non lues, terminal du poste). */
+  readonly routable = input(false);
+  readonly route = output<void>();
 
   private readonly root = viewChild<ElementRef<HTMLElement>>('root');
   private readonly addButton = viewChild('addButton', { read: ElementRef });
