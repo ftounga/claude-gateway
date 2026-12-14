@@ -54,6 +54,12 @@ public class TeamsUiaService {
     public static final String CAPABILITY_UNREAD = "teams-uia-unread";
     /** F-299 : le runner borne le relevé à ≈ 200 s (170 s d'ouvertures + retour) ; un peu plus ici. */
     public static final long UNREAD_CALL_TIMEOUT_MS = 240_000L;
+    /** F-303 : capacité du runner — il sait déposer un brouillon (jamais l'envoyer). */
+    public static final String CAPABILITY_DEPOSIT = "teams-uia-deposit";
+    public static final String DEPOSIT_TOOL = "uia_teams_deposit";
+    /** F-303 : le runner borne le dépôt à 45 s (+ liste et ouverture) ; un peu plus ici. */
+    public static final long DEPOSIT_CALL_TIMEOUT_MS = 90_000L;
+    static final String MSG_DEPOSIT_UPDATE = "Mettez à jour le runner de ce poste pour déposer un message dans Teams.";
     static final String MSG_UNREAD_UPDATE = "Mettez à jour le runner de ce poste pour relever les conversations non lues.";
     static final String MSG_UNREAD_BUSY = "Un relevé des conversations non lues est déjà en cours sur ce poste.";
     static final String MSG_HISTORY_UPDATE = "Mettez à jour le runner de ce poste pour remonter l'historique :"
@@ -167,6 +173,37 @@ public class TeamsUiaService {
         (knownIds == null ? List.<String>of() : knownIds).forEach(known::add);
         return parseOrFail(call(userId, host, READ_TOOL, (origin == null ? "lecture" : origin) + ", historique",
                 input, HISTORY_CALL_TIMEOUT_MS));
+    }
+
+    // ------------------------------------------------------------------ dépôt d'un brouillon (F-303)
+
+    /** F-303 — vrai si le poste est prêt ET son runner sait déposer un brouillon (le bouton s'affiche). */
+    public boolean canDeposit(UUID userId, UUID hostId) {
+        RunnerHost host = hostService.requireOwned(userId, hostId);
+        return availabilityOf(userId, host).ready()
+                && hostService.declaredCapabilities(host.getId()).contains(CAPABILITY_DEPOSIT);
+    }
+
+    /**
+     * F-303 / SF-303-01 — <b>dépose un brouillon</b> dans Teams : le runner ouvre la conversation (ou rend la liste à
+     * choisir), colle le texte, insère les mentions, restaure le presse-papiers. <b>Rien n'est envoyé.</b>
+     *
+     * @param input {@code {recipient, aid?, label?, text, mentions:[{name}]}}
+     * @throws TeamsUiaException poste, runner (sans {@value #CAPABILITY_DEPOSIT} : « mettre à jour »), Teams
+     */
+    public JsonNode deposit(UUID userId, UUID hostId, JsonNode input) {
+        RunnerHost host = hostService.requireOwned(userId, hostId);
+        requireReady(userId, host);
+        if (!hostService.declaredCapabilities(host.getId()).contains(CAPABILITY_DEPOSIT)) {
+            throw new TeamsUiaException("update_runner", MSG_DEPOSIT_UPDATE);
+        }
+        RunnerCallResult result = call(userId, host, DEPOSIT_TOOL, "sujet, dépôt d'un brouillon", input,
+                DEPOSIT_CALL_TIMEOUT_MS);
+        try {
+            return objectMapper.readTree(result.content());
+        } catch (Exception e) {
+            throw new TeamsUiaException("uia_failed", "Le dépôt dans Teams a rendu une réponse illisible.");
+        }
     }
 
     // ------------------------------------------------------------------ non lues (F-299)

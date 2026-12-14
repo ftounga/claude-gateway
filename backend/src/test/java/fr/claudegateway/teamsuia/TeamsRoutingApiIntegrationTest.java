@@ -1,6 +1,8 @@
 package fr.claudegateway.teamsuia;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -70,7 +72,7 @@ class TeamsRoutingApiIntegrationTest {
         vulnman = subject(ada, host, "vulnman");
         // Mémoire : « Projet WAF » a déjà été envoyée à waf.
         sentRepository.save(TeamsUiaSentMessage.builder().id(UUID.randomUUID()).userId(ada.getId())
-                .workspaceId(waf.getId()).conversationKey("projet waf").messageId("1")
+                .workspaceId(waf.getId()).conversationKey("projet waf").messageId("0")
                 .sentAt(OffsetDateTime.now().minusDays(2)).build());
         // Tickets : SECU-1597 n'est cité que dans vulnman.
         messageRepository.save(AtelierMessage.builder().workspaceId(vulnman.getId()).userId(ada.getId())
@@ -123,6 +125,66 @@ class TeamsRoutingApiIntegrationTest {
                 .andExpect(status().isNotFound());
         mockMvc.perform(as(get("/api/workspaces/" + central.getId() + "/teams-routing/" + UUID.randomUUID()),
                 adaToken)).andExpect(status().isNotFound());
+    }
+
+    /** SF-300-02 — décider dépose une carte en attente dans le sujet ; réglages ; cloisonnement. */
+    @Test
+    void deciderDeposeUneCarteEnAttenteDansLeSujet() throws Exception {
+        String base = "/api/workspaces/" + central.getId() + "/teams-routing/";
+        String body = mockMvc.perform(as(get(base + releve.getId()), adaToken)).andReturn().getResponse()
+                .getContentAsString();
+        String wafProposal = com.jayway.jsonpath.JsonPath.read(body, "$.proposals[0].id");
+        String other = com.jayway.jsonpath.JsonPath.read(body, "$.proposals[2].id");
+
+        mockMvc.perform(as(post(base + releve.getId() + "/decide"), adaToken).contentType("application/json")
+                .content("{\"choices\":[{\"proposalId\":\"" + wafProposal + "\",\"workspaceId\":\"" + waf.getId()
+                        + "\"},{\"proposalId\":\"" + other + "\",\"workspaceId\":null}]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.proposals[0].decision").value("VALIDE"))
+                .andExpect(jsonPath("$.proposals[0].deposited").value(true))
+                .andExpect(jsonPath("$.proposals[2].decision").value("A_RANGER"))
+                .andExpect(jsonPath("$.proposals[2].deposited").value(true));
+        mockMvc.perform(as(get("/api/workspaces/" + central.getId() + "/teams-uia/pending"), adaToken))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0].title").value("Divers"));
+        mockMvc.perform(as(get("/api/workspaces/" + waf.getId() + "/teams-uia/pending"), adaToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].title").value("Projet WAF"));
+
+        // Un sujet d'un autre compte n'est jamais une destination ; un autre compte n'atteint rien.
+        Workspace foreign = workspaceRepository.findAll().stream()
+                .filter(w -> "waf".equals(w.getName()) && !w.getUserId().equals(ada.getId())).findFirst().orElseThrow();
+        mockMvc.perform(as(post(base + releve.getId() + "/decide"), adaToken).contentType("application/json")
+                .content("{\"choices\":[{\"proposalId\":\"" + other + "\",\"workspaceId\":\"" + foreign.getId()
+                        + "\"}]}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_subject"));
+        mockMvc.perform(as(post(base + releve.getId() + "/decide"), bobToken).contentType("application/json")
+                .content("{\"choices\":[{\"proposalId\":\"" + other + "\",\"workspaceId\":null}]}"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(as(get(base + "settings"), adaToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.direct").value(false)).andExpect(jsonPath("$.autoProcess").value(false));
+        mockMvc.perform(as(post(base + releve.getId() + "/direct"), adaToken)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("not_direct"));
+        mockMvc.perform(as(put(base + "settings"), adaToken).contentType("application/json")
+                .content("{\"direct\":true,\"autoProcess\":false}")).andExpect(status().isOk());
+        mockMvc.perform(as(get(base + "settings"), adaToken)).andExpect(jsonPath("$.direct").value(true));
+        mockMvc.perform(as(get(base + "settings"), bobToken)).andExpect(status().isNotFound());
+    }
+
+    /** SF-300-04 — traiter : rien à traiter ⇒ 409 ; hors terminal du poste ⇒ 409 ; autre compte ⇒ 404 ; état lisible. */
+    @Test
+    void traiterRefusLisiblesEtEtat() throws Exception {
+        String base = "/api/workspaces/" + central.getId() + "/teams-routing/" + releve.getId() + "/process";
+        mockMvc.perform(as(post(base), adaToken)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error").value("nothing_to_process"));
+        mockMvc.perform(as(get(base), adaToken)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.running").value(false));
+        mockMvc.perform(as(post("/api/workspaces/" + waf.getId() + "/teams-routing/" + releve.getId() + "/process"),
+                adaToken)).andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("unread_central_only"));
+        mockMvc.perform(as(post(base), bobToken)).andExpect(status().isNotFound());
+        mockMvc.perform(as(get(base), bobToken)).andExpect(status().isNotFound());
     }
 
     private Workspace subject(User owner, RunnerHost host, String name) {

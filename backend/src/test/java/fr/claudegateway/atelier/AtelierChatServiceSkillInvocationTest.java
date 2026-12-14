@@ -199,6 +199,81 @@ class AtelierChatServiceSkillInvocationTest {
         assertThat(agentProvider.lastRequest.system()).doesNotContain("SECU-1597");
     }
 
+    // ------------------------------------------------------------------ F-301 / SF-301-02
+
+    private void suiviDeclaring(String header) {
+        history();
+        SkillEntry entry = new SkillEntry("suivi-hebdo", ".claude/skills/suivi-hebdo.md", "", "POSTE");
+        when(skills.load(eq(userId), eq(workspace), eq("suivi-hebdo"))).thenReturn(Optional.of(
+                new SkillCatalogService.LoadedSkill(entry, "---\n" + header + "\n---\nÉTAPES_DU_SUIVI")));
+    }
+
+    @Test
+    void onlyTheChosenSubjectsArePassedAndTheAggregationSaysWhichWereNot() {
+        suiviDeclaring("sujets: [appsec, mercury, waf]");
+        List<List<String>> asked = new java.util.ArrayList<>();
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> {
+            asked.add(subjects);
+            return List.of(new SubjectPasses.Pass("appsec", true, null, "fait: SECU-1597", java.math.BigDecimal.ONE));
+        });
+        agentProvider.enqueueFinal("agrégé");
+
+        service.chat(userId, workspaceId, SubjectSelection.attach("suivi du jour", List.of("appsec")));
+
+        assertThat(asked).containsExactly(List.of("appsec"));
+        String messages = String.valueOf(agentProvider.lastRequest.messages());
+        assertThat(messages).contains("### Sujet « appsec » — fait\nfait: SECU-1597")
+                .contains("suivi sur 1 sujets sur 3 (appsec)")
+                .contains("non suivis aujourd'hui : mercury, waf")
+                .doesNotContain(SubjectSelection.MARK);
+        assertThat(agentProvider.lastRequest.system()).doesNotContain("non suivis");
+        // La marque n'atteint pas la base : le message rangé est la parole de l'utilisateur.
+        org.mockito.ArgumentCaptor<AtelierMessage> saved = org.mockito.ArgumentCaptor.forClass(AtelierMessage.class);
+        org.mockito.Mockito.verify(messageRepository, org.mockito.Mockito.atLeastOnce()).save(saved.capture());
+        assertThat(saved.getAllValues()).allSatisfy(m -> assertThat(m.getContent()).doesNotContain(SubjectSelection.MARK));
+        assertThat(saved.getAllValues()).anySatisfy(m -> assertThat(m.getContent()).isEqualTo("suivi du jour"));
+    }
+
+    @Test
+    void withoutSelectionTheAggregationNoteIsUnchanged() {
+        suiviDeclaring("sujets: [appsec, mercury]");
+        List<List<String>> asked = new java.util.ArrayList<>();
+        List<SubjectPasses.Pass> passes = List.of(
+                new SubjectPasses.Pass("appsec", true, null, "fait: A", java.math.BigDecimal.ONE),
+                new SubjectPasses.Pass("mercury", true, null, "fait: M", java.math.BigDecimal.ONE));
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> {
+            asked.add(subjects);
+            return passes;
+        });
+        agentProvider.enqueueFinal("agrégé");
+
+        service.chat(userId, workspaceId, "suivi du jour");
+
+        assertThat(asked).containsExactly(List.of("appsec", "mercury"));
+        String messages = String.valueOf(agentProvider.lastRequest.messages());
+        assertThat(messages).contains(SubjectPasses.aggregationNote("suivi-hebdo", passes))
+                .doesNotContain("Choix de l'utilisateur au lancement");
+    }
+
+    @Test
+    void theControlCommandReceivesTheFollowedSubjects() {
+        workspace.setName("reporting-securite");
+        suiviDeclaring("sujets: [appsec, reporting-securite, waf]\nsortie:\n  controle: python3 c.py --sujets={sujets}");
+        service.setSubjectPasses((u, launch, skill, content, subjects, cap, progress) -> List.of());
+        fr.claudegateway.atelier.skills.OutputContractGate gate =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.skills.OutputContractGate.class);
+        org.mockito.ArgumentCaptor<fr.claudegateway.atelier.skills.SkillOutputContract> contract =
+                org.mockito.ArgumentCaptor.forClass(fr.claudegateway.atelier.skills.SkillOutputContract.class);
+        when(gate.check(any(), any(), contract.capture(), any(), any(), any())).thenReturn(List.of());
+        service.setOutputContractGate(gate);
+        agentProvider.enqueueFinal("agrégé");
+
+        service.chat(userId, workspaceId, SubjectSelection.attach("suivi du jour", List.of("appsec")));
+
+        // Le sujet de lancement, décoché ou non, est suivi par l'agrégation elle-même.
+        assertThat(contract.getValue().control()).isEqualTo("python3 c.py --sujets=appsec,reporting-securite");
+    }
+
     @Test
     void subjectsDeclaredForAnotherTriggerLaunchNoPass() {
         history();

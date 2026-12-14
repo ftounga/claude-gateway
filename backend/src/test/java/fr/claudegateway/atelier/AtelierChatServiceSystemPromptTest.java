@@ -1608,12 +1608,13 @@ class AtelierChatServiceSystemPromptTest {
 
         // L'amorce de rôle reste les tout premiers octets (SF-148-02) : aucune bannière ne la précède.
         assertThat(system).startsWith("Tu es un assistant de développement");
-        assertThat(system.indexOf("--- Environnement ---"))
-                .isLessThan(system.indexOf(AtelierChatService.SECTION_METHOD));
         assertThat(system.indexOf(AtelierChatService.SECTION_METHOD))
                 .isLessThan(system.indexOf(AtelierChatService.SECTION_STYLE));
         assertThat(system.indexOf(AtelierChatService.SECTION_STYLE))
                 .isLessThan(system.indexOf(AtelierChatService.SECTION_TOOLS));
+        // F-301 / SF-301-01 : l'environnement (propre au terminal) suit les parties communes, dont la section outils.
+        assertThat(system.indexOf(AtelierChatService.SECTION_TOOLS))
+                .isLessThan(system.indexOf("--- Environnement ---"));
         // Chaque bannière ouvre bien SA section : elle précède immédiatement son premier bloc.
         assertThat(system).contains(AtelierChatService.SECTION_METHOD + "Discipline de travail");
         assertThat(system).contains(AtelierChatService.SECTION_STYLE + "Style de réponse (terminal)");

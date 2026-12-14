@@ -314,6 +314,13 @@ export const routes: Routes = [
           import('./connect-ai/connect-ai.component').then((m) => m.ConnectAiComponent),
       },
       {
+        // F-300 / SF-300-06 — page d'explication « Ventiler Teams vers les sujets ». Segment `aide/…` disjoint de
+        // toutes les routes existantes.
+        path: 'aide/ventiler-teams',
+        loadComponent: () =>
+          import('./help-pages/teams-routing-guide.component').then((m) => m.TeamsRoutingGuideComponent),
+      },
+      {
         path: 'profile',
         loadComponent: () =>
           import('./auth/profile/profile.component').then((m) => m.ProfileComponent),

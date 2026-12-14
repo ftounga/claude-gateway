@@ -432,7 +432,8 @@ public class AnthropicAgentProvider implements AiAgentProvider {
                 ? request.reasoning()
                 : new AgentReasoning(true, effort);
         return new AgentTurnRequest(target, request.system(), messages, request.tools(), request.apiKey(),
-                reasoning, request.contextPolicy(), request.mode(), request.shape(), request.previousResponseId());
+                reasoning, request.contextPolicy(), request.mode(), request.shape(), request.previousResponseId(),
+                request.systemCacheSplit());
     }
 
     /**
@@ -484,10 +485,13 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             // Forme « liste de blocs » : seule forme qui accepte un `cache_control`. Le contenu est
             // inchangé. L'ordre de rendu du fournisseur étant tools -> system -> messages, ce
             // marqueur couvre AUSSI les définitions d'outils qui précèdent (SF-39-01, D1).
-            body.put("system", List.of(cached(Map.of("type", "text", "text", request.system()))));
+            body.put("system", systemBlocks(request.system(), request.systemCacheSplit()));
         }
         if (request.tools() != null && !request.tools().isEmpty()) {
-            body.put("tools", toApiTools(request.tools(), shape));
+            // F-301 / SF-301-01 : consigne en deux blocs => le repère de sa partie commune couvre déjà les outils qui
+            // la précèdent ; celui des outils est retiré pour rester à 4 repères au plus (limite du fournisseur).
+            body.put("tools", toApiTools(request.tools(), shape,
+                    !StringUtils.hasText(request.system()) || request.systemCacheSplit() <= 0));
         }
         applyReasoning(body, request.reasoning());
         // F-276 / SF-276-01 : le diagnostic de cache du fournisseur, relayé — chaque appel le demande
@@ -1436,7 +1440,21 @@ public class AnthropicAgentProvider implements AiAgentProvider {
      * sans marqueur — le fournisseur ne pouvait donc jamais reprendre la lecture à cet endroit,
      * le plus en amont de tous.</p>
      */
-    private List<Map<String, Object>> toApiTools(List<AgentTool> tools, AgentCallShape shape) {
+    /**
+     * La consigne système en blocs de texte (F-301 / SF-301-01). Sans coupe : un bloc, avec son repère de cache — la
+     * forme d'avant. Avec une coupe : la partie commune aux terminaux d'un poste puis la partie propre au terminal,
+     * chacune sous son repère ; leur concaténation est {@code system} au caractère près. Un autre terminal du même
+     * poste relit ainsi la partie commune au lieu de la réécrire.
+     */
+    static List<Map<String, Object>> systemBlocks(String system, int split) {
+        if (split <= 0 || split >= system.length()) {
+            return List.of(cached(Map.of("type", "text", "text", system)));
+        }
+        return List.of(cached(Map.of("type", "text", "text", system.substring(0, split))),
+                cached(Map.of("type", "text", "text", system.substring(split))));
+    }
+
+    private List<Map<String, Object>> toApiTools(List<AgentTool> tools, AgentCallShape shape, boolean markLast) {
         List<Map<String, Object>> apiTools = new ArrayList<>(tools.size() + 2);
         for (AgentTool tool : tools) {
             if (shape.strictTools()) {
@@ -1456,7 +1474,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
         if (shape.serverTools()) {
             apiTools.addAll(SERVER_TOOLS);
         }
-        if (!apiTools.isEmpty()) {
+        if (markLast && !apiTools.isEmpty()) {
             apiTools.set(apiTools.size() - 1, cached(apiTools.get(apiTools.size() - 1)));
         }
         return apiTools;

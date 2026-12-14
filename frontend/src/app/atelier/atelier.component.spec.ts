@@ -643,6 +643,79 @@ describe('AtelierComponent', () => {
       expect(component.activeWorkspaceId()).toBe('w1');
       expect(component.draft()).toBe('point hebdo');
     });
+
+    // F-301 / SF-301-03 — le sélecteur des sujets à suivre.
+    function subjectsReply(subjects: { name: string; launch?: boolean }[]): void {
+      const req = TestBed.inject(HttpTestingController).expectOne((r) => r.url.endsWith('/skills/subjects'));
+      expect(req.request.params.get('phrase')).toBe('suivi du jour');
+      req.flush({
+        skill: 'suivi-hebdo', trigger: 'suivi du jour', aggregationEur: null, defaultPassEur: null,
+        subjects: subjects.map((x) => ({ name: x.name, launch: x.launch ?? false, estimatedEur: null, measuredPasses: 0 })),
+      });
+    }
+
+    function skillAction(): QuickAction {
+      return action({ key: 's:poste:suivi-hebdo:suivi du jour', source: 'SKILL', phrase: 'suivi du jour',
+        skill: 'suivi-hebdo', clickMode: 'ENVOYER' });
+    }
+
+    it('F-301 : une routine à sujets ouvre le sélecteur, puis part avec les sujets cochés', () => {
+      localStorage.removeItem('cg.subjectChoice.w1.suivi du jour');
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      streamOk();
+      dialog.open.and.returnValue({ afterClosed: () => of(['alarm4tech', 'reporting-securite']) } as never);
+
+      component.launchQuickAction(skillAction());
+      subjectsReply([{ name: 'alarm4tech' }, { name: 'vulnman' }, { name: 'reporting-securite', launch: true }]);
+
+      expect(dialog.open).toHaveBeenCalledTimes(1);
+      expect(service.streamChat).toHaveBeenCalledTimes(1);
+      const args = service.streamChat.calls.mostRecent().args;
+      expect(args[1]).toBe('suivi du jour');
+      expect(args[13]).toEqual(['alarm4tech', 'reporting-securite']);
+      expect(launches()).toEqual(['s:poste:suivi-hebdo:suivi du jour']);
+      expect(JSON.parse(localStorage.getItem('cg.subjectChoice.w1.suivi du jour')!).chosen)
+        .toEqual(['alarm4tech', 'reporting-securite']);
+      localStorage.removeItem('cg.subjectChoice.w1.suivi du jour');
+    });
+
+    it('F-301 : tout coché, la phrase part sans sélection (tous suivis) ; « Annuler » ne lance rien', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      streamOk();
+      dialog.open.and.returnValue({ afterClosed: () => of(null) } as never);
+
+      component.launchQuickAction(skillAction());
+      subjectsReply([{ name: 'alarm4tech' }, { name: 'vulnman' }]);
+
+      expect(service.streamChat).not.toHaveBeenCalled();
+      expect(launches()).toEqual([]);
+
+      dialog.open.and.returnValue({ afterClosed: () => of(['alarm4tech', 'vulnman']) } as never);
+      component.launchQuickAction(skillAction());
+      subjectsReply([{ name: 'alarm4tech' }, { name: 'vulnman' }]);
+
+      expect(service.streamChat).toHaveBeenCalledTimes(1);
+      expect(service.streamChat.calls.mostRecent().args[13]).toBeUndefined();
+      localStorage.removeItem('cg.subjectChoice.w1.suivi du jour');
+    });
+
+    it('F-301 : sans sujets déclarés, la routine part comme avant, sans sélecteur', () => {
+      setup();
+      component.selectWorkspace(summary);
+      component.engine.set('LOCAL_MACHINE');
+      streamOk();
+
+      component.launchQuickAction(skillAction());
+      subjectsReply([]);
+
+      expect(dialog.open).not.toHaveBeenCalled();
+      expect(service.streamChat).toHaveBeenCalledTimes(1);
+      expect(service.streamChat.calls.mostRecent().args[13]).toBeUndefined();
+    });
   });
 
   // F-115 / SF-115-02 — dépôt de fichiers depuis le terminal (le conteneur fait l'appel).

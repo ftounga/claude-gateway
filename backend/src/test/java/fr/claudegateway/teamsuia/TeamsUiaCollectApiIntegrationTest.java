@@ -137,6 +137,31 @@ class TeamsUiaCollectApiIntegrationTest {
         mockMvc.perform(as(get(url(central, "/unread")), bobToken)).andExpect(status().isNotFound());
     }
 
+    /**
+     * F-303 / SF-303-01 — « Déposer dans Teams » : le bouton n'est pas offert sur un poste hors ligne ; le dépôt est
+     * refusé lisiblement (409) ; un autre compte n'atteint ni le sujet ni le message (404).
+     */
+    @Test
+    void depotCloisonneEtRefusLisibles() throws Exception {
+        AtelierMessage reply = messageRepository.save(AtelierMessage.builder().workspaceId(subject.getId())
+                .userId(ada.getId()).role("ASSISTANT")
+                .content("```message\nÀ : Monica Dupont\n\nBonjour Monica, peux-tu valider ?\n```\n").build());
+        String body = "{\"messageId\":\"" + reply.getId() + "\",\"blockIndex\":0}";
+        mockMvc.perform(as(get(url(subject, "")), adaToken))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deposit").value(false));
+        mockMvc.perform(as(post(url(subject, "/deposit")), adaToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
+        mockMvc.perform(as(post(url(subject, "/deposit")), bobToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+        // Le message d'Ada déposé depuis un autre sujet d'Ada : introuvable.
+        mockMvc.perform(as(post(url(central, "/deposit")), adaToken)
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isNotFound());
+    }
+
     @Test
     void unAutreCompteNAtteintNiLeSujetNiSaMemoire() throws Exception {
         mockMvc.perform(as(get(url(subject, "")), bobToken)).andExpect(status().isNotFound());

@@ -50,6 +50,13 @@ public final class TeamsUiaTools {
      * {@code unread}).
      */
     public static final String CAPABILITY_UNREAD = "teams-uia-unread";
+    /**
+     * F-303 / SF-303-01 : déposer un brouillon dans une conversation (collage simulé, mentions), <b>jamais
+     * l'envoyer</b>.
+     */
+    public static final String DEPOSIT = "uia_teams_deposit";
+    /** F-303 / SF-303-01 : ce runner sait déposer un brouillon ({@value #DEPOSIT}). */
+    public static final String CAPABILITY_DEPOSIT = "teams-uia-deposit";
 
     /** Délai laissé à PowerShell (démarrage ~1 s + lecture ~2 s mesurés) ; la gateway attend un peu plus. */
     static final long PROCESS_TIMEOUT_MS = 25_000L;
@@ -84,7 +91,7 @@ public final class TeamsUiaTools {
     }
 
     public static boolean handles(String tool) {
-        return READ.equals(tool) || CAPTURE.equals(tool) || HOTKEY.equals(tool);
+        return READ.equals(tool) || CAPTURE.equals(tool) || HOTKEY.equals(tool) || DEPOSIT.equals(tool);
     }
 
     /** Le raccourci clavier du poste (F-283 / SF-283-04), partagé par les deux transports ; {@code null} hors Windows. */
@@ -112,8 +119,10 @@ public final class TeamsUiaTools {
         if (!available()) {
             return java.util.List.of(capability());
         }
-        return hotkey != null ? java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD, CAPABILITY_HOTKEY)
-                : java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD);
+        return hotkey != null
+                ? java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD, CAPABILITY_DEPOSIT,
+                        CAPABILITY_HOTKEY)
+                : java.util.List.of(CAPABILITY, CAPABILITY_HISTORY, CAPABILITY_UNREAD, CAPABILITY_DEPOSIT);
     }
 
     public ToolOutcome execute(String tool, JsonNode input, ToolContext context) {
@@ -125,7 +134,8 @@ public final class TeamsUiaTools {
             return applyHotkey(input);
         }
         JsonNode unread = input == null ? null : input.get("unread");
-        boolean sweep = READ.equals(tool) && unread != null && unread.isObject()
+        // F-303 : le dépôt d'un brouillon ne fait pas la queue non plus (il prend le clavier) : une seule opération.
+        boolean sweep = DEPOSIT.equals(tool) || READ.equals(tool) && unread != null && unread.isObject()
                 && "sweep".equals(unread.path("mode").asText(""));
         boolean locked;
         try {
@@ -142,6 +152,9 @@ public final class TeamsUiaTools {
         try {
             if (CAPTURE.equals(tool)) {
                 return capture();
+            }
+            if (DEPOSIT.equals(tool)) {
+                return deposit(input);
             }
             if (unread != null && unread.isObject()) {
                 return readUnread(unread, sweep);
@@ -252,6 +265,26 @@ public final class TeamsUiaTools {
             return ToolOutcome.error(e.code(), e.getMessage());
         } catch (IOException e) {
             return ToolOutcome.error("uia_failed", "Le relevé de Teams a rendu une sortie illisible.");
+        }
+    }
+
+    // ------------------------------------------------------------------ dépôt d'un brouillon (F-303)
+
+    /** {@code {recipient, aid?, label?, text, mentions}} : ouvrir la conversation, déposer, ne jamais envoyer. */
+    private ToolOutcome deposit(JsonNode request) {
+        if (request == null || !request.isObject()) {
+            return ToolOutcome.error("invalid_input", "Dépôt Teams : entrée manquante.");
+        }
+        TeamsUiaDeposit deposit = new TeamsUiaDeposit(this::runScript, MAPPER);
+        try {
+            String json = MAPPER.writeValueAsString(deposit.deposit(request));
+            return ToolOutcome.ok(json, false, json.length());
+        } catch (TeamsUiaUnread.Refused e) {
+            return ToolOutcome.error(e.code(), e.getMessage());
+        } catch (TeamsUiaUnread.ScriptFailure e) {
+            return ToolOutcome.error(e.code(), e.getMessage());
+        } catch (IOException e) {
+            return ToolOutcome.error("uia_failed", "Le dépôt dans Teams a rendu une sortie illisible.");
         }
     }
 
@@ -398,6 +431,18 @@ public final class TeamsUiaTools {
             case "no_list" -> ToolOutcome.error("uia_failed", "La liste des conversations de Teams est introuvable.");
             case "not_found" -> ToolOutcome.error("not_found", "Conversation introuvable dans la liste de Teams.");
             case "not_selectable" -> ToolOutcome.error("uia_failed", "Teams ne laisse pas ouvrir cette conversation.");
+            // F-303 : le dépôt d'un brouillon.
+            case "title_mismatch" -> ToolOutcome.error("title_mismatch",
+                    "Teams ne montre pas la bonne conversation : rien n'a été déposé.");
+            case "no_editor" -> ToolOutcome.error("uia_failed", "La zone de saisie de Teams est introuvable.");
+            case "draft_present" -> ToolOutcome.error("draft_present",
+                    "Un brouillon est déjà en cours dans cette conversation : il n'a pas été touché.");
+            case "focus_lost" -> ToolOutcome.error("focus_lost", "Teams n'a pas le focus clavier : "
+                    + (detail.isEmpty() ? "rien n'a été déposé." : shorten(detail) + "."));
+            case "paste_failed" -> ToolOutcome.error("paste_failed",
+                    "Le texte n'est pas apparu dans la zone de saisie de Teams.");
+            case "mention_cleanup" -> ToolOutcome.error("mention_cleanup", shorten(detail));
+            case "invalid_input" -> ToolOutcome.error("invalid_input", "Dépôt Teams : " + shorten(detail));
             default -> ToolOutcome.error("uia_failed", "La lecture de Teams a échoué"
                     + (detail.isEmpty() ? "." : " : " + shorten(detail)));
         };

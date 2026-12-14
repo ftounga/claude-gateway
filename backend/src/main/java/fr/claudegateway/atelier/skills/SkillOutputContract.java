@@ -55,6 +55,19 @@ public record SkillOutputContract(String control, String actionsFile, List<Strin
         return control != null || actionsFile != null || !pages.isEmpty();
     }
 
+    /**
+     * Le même contrat, {@code {sujets}} remplacé dans la commande de contrôle par {@code subjects} (F-301 /
+     * SF-301-02) : les sujets suivis par ce lancement, séparés par des virgules, pour que le contrôle ne réclame
+     * qu'eux. Valeur déjà rendue sûre par l'appelant ({@code SubjectSelection.commandValue}).
+     */
+    public SkillOutputContract withSubjects(String subjects) {
+        if (control == null || !control.contains("{sujets}")) {
+            return this;
+        }
+        return new SkillOutputContract(control.replace("{sujets}", subjects == null ? "" : subjects), actionsFile,
+                pages);
+    }
+
     /** Le chemin du fichier d'actions pour {@code day}. */
     public String actionsFileFor(LocalDate day) {
         return actionsFile == null ? null : actionsFile.replace("{date}", day.toString());

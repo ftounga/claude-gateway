@@ -427,6 +427,13 @@ public class GlobalExceptionHandler {
                 .body(new ErrorResponse("invalid_file_path", ex.getMessage()));
     }
 
+    @ExceptionHandler(fr.claudegateway.atelier.skills.InvalidSubjectChoiceException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidSubjectChoice(
+            fr.claudegateway.atelier.skills.InvalidSubjectChoiceException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(new ErrorResponse("invalid_subject_choice", ex.getMessage()));
+    }
+
     @ExceptionHandler(DocumentNotReadyException.class)
     public ResponseEntity<ErrorResponse> handleDocumentNotReady(DocumentNotReadyException ex) {
         log.debug("Document de bibliothèque non prêt : texte non encore extrait");
