@@ -1,5 +1,6 @@
 package fr.claudegateway.teamsuia;
 
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -7,6 +8,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -22,6 +26,14 @@ import fr.claudegateway.shared.error.ErrorResponse;
 @RequestMapping("/workspaces/{workspaceId}/teams-routing")
 public class WorkspaceTeamsRoutingController {
 
+    /** SF-300-02 — corps de la décision. */
+    public record DecideRequest(List<TeamsRoutingService.Choice> choices) {
+    }
+
+    /** SF-300-02 — corps du réglage. */
+    public record SettingsRequest(boolean direct, boolean autoProcess) {
+    }
+
     private final TeamsRoutingService service;
     private final CurrentUser currentUser;
     private final AtelierAccessService atelierAccess;
@@ -33,6 +45,20 @@ public class WorkspaceTeamsRoutingController {
         this.atelierAccess = atelierAccess;
     }
 
+    /** F-300 / SF-300-02 — le mode de ventilation du poste. */
+    @GetMapping("/settings")
+    public TeamsRoutingService.SettingsView settings(@PathVariable("workspaceId") UUID workspaceId) {
+        atelierAccess.requireAccess();
+        return service.settings(currentUser.requireId(), workspaceId);
+    }
+
+    @PutMapping("/settings")
+    public TeamsRoutingService.SettingsView updateSettings(@PathVariable("workspaceId") UUID workspaceId,
+            @RequestBody SettingsRequest body) {
+        atelierAccess.requireAccess();
+        return service.updateSettings(currentUser.requireId(), workspaceId, body.direct(), body.autoProcess());
+    }
+
     /** F-300 / SF-300-01 — les propositions de ventilation d'un relevé des non lues. */
     @GetMapping("/{collectionId}")
     public TeamsRoutingService.RoutingView proposals(@PathVariable("workspaceId") UUID workspaceId,
@@ -41,9 +67,31 @@ public class WorkspaceTeamsRoutingController {
         return service.proposals(currentUser.requireId(), workspaceId, collectionId);
     }
 
+    /** F-300 / SF-300-02 — valider / corriger / laisser à ranger, et déposer dans les sujets. */
+    @PostMapping("/{collectionId}/decide")
+    public TeamsRoutingService.RoutingView decide(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId, @RequestBody DecideRequest body) {
+        atelierAccess.requireAccess();
+        return service.decide(currentUser.requireId(), workspaceId, collectionId,
+                body == null ? null : body.choices());
+    }
+
+    /** F-300 / SF-300-02 — ventilation directe (mode direct du poste). */
+    @PostMapping("/{collectionId}/direct")
+    public TeamsRoutingService.RoutingView direct(@PathVariable("workspaceId") UUID workspaceId,
+            @PathVariable("collectionId") UUID collectionId) {
+        atelierAccess.requireAccess();
+        return service.direct(currentUser.requireId(), workspaceId, collectionId);
+    }
+
     @ExceptionHandler(TeamsUiaCollectionNotFoundException.class)
     public ResponseEntity<ErrorResponse> notFound(TeamsUiaCollectionNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).body(new ErrorResponse("not_found", ex.getMessage()));
+    }
+
+    @ExceptionHandler(TeamsRoutingService.InvalidChoiceException.class)
+    public ResponseEntity<ErrorResponse> invalid(TeamsRoutingService.InvalidChoiceException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse(ex.code(), ex.getMessage()));
     }
 
     @ExceptionHandler(TeamsUiaException.class)
