@@ -316,7 +316,7 @@ export class AtelierService {
       mode: AtelierTurnMode = 'ACT', force = false, attachedDepositIds: string[] = [],
       chantier: number | null = null, split = false, via: 'JARVIS' | null = null,
       heardBeforeCut: string | null = null, presentation = false, continuation = false,
-      teamsCollectionId: string | null = null): Promise<void> {
+      teamsCollectionId: string | null = null, subjects: string[] | null = null): Promise<void> {
     // F-131 / SF-131-01 : on retient si le tour s'est réellement CONCLU dans ce flux — un `done`
     // non-suite ou une erreur. Sinon, la fermeture du flux est un DÉTACHEMENT (le serveur a peut-être
     // fini, mais l'écran n'a rien reçu) : c'est ce cas qui laissait le spinner tourner sans fin.
@@ -369,6 +369,8 @@ export class AtelierService {
           ...(continuation ? { continuation: true } : {}),
           // F-285 / SF-285-02 : la collecte Teams validée qui part avec ce message — absente sinon.
           ...(teamsCollectionId ? { teamsCollectionId } : {}),
+          // F-301 / SF-301-03 : les sujets cochés au lancement d'une routine — absents = tous les sujets.
+          ...(subjects && subjects.length > 0 ? { subjects } : {}),
         }),
       });
       if (!response.ok || !response.body) {

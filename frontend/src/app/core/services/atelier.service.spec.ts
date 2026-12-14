@@ -379,6 +379,18 @@ describe('AtelierService', () => {
     steer.flush({ steerId: 's1', turnId: 't1' });
   });
 
+  it('F-301 / SF-301-03 : `subjects` ne voyage que si des sujets ont été choisis', async () => {
+    const fetchSpy = spyOn(window, 'fetch').and.returnValue(Promise.resolve(new Response(null, { status: 500 })));
+    const handlers = { onAction: () => undefined, onText: () => undefined, onDone: () => undefined,
+      onError: () => undefined };
+    const body = () => JSON.parse((fetchSpy.calls.mostRecent().args[1] as RequestInit).body as string);
+    await service.streamChat('w1', 'suivi du jour', handlers);
+    expect(body().subjects).toBeUndefined();
+    await service.streamChat('w1', 'suivi du jour', handlers, 'ACT', false, [], null, false, null, null, false, false,
+      null, ['waf', 'reporting-securite']);
+    expect(body().subjects).toEqual(['waf', 'reporting-securite']);
+  });
+
   it('POSTs a manual compaction to /api/workspaces/{id}/chat/compact (F-162 / SF-162-04)', () => {
     let received: { compacted: boolean; summarizedTurns: number } | undefined;
     service.compactThread('w1').subscribe((r) => (received = r));
