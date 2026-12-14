@@ -164,4 +164,60 @@ class TeamsUiaServiceTest {
         assertThatThrownBy(() -> service.availability(userId, other)).isInstanceOf(RunnerHostNotFoundException.class);
         assertThatThrownBy(() -> service.test(userId, other)).isInstanceOf(RunnerHostNotFoundException.class);
     }
+
+    // ------------------------------------------------------------------ F-298 / SF-298-01
+
+    private static final String WITH_HISTORY = CONVERSATION.substring(0, CONVERSATION.length() - 1)
+            + ",\"history\":{\"scope\":\"last50\",\"steps\":4,\"stop\":\"max\",\"scrolled\":true,"
+            + "\"restored\":true}}";
+
+    @Test
+    void historiquePasseLaPorteeEtLesIdentifiantsConnusAvecUnDelaiLong() {
+        declare(true, "teams-uia", "teams-uia-history");
+        org.mockito.ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> input =
+                org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        when(router.call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), input.capture(),
+                eq(TeamsUiaService.HISTORY_CALL_TIMEOUT_MS))).thenReturn(ok(WITH_HISTORY));
+
+        TeamsUiaConversation conversation = service.read(userId, hostId, "sujet", "last50",
+                java.util.List.of("1797201489024"));
+
+        assertThat(input.getValue().path("history").path("scope").asText()).isEqualTo("last50");
+        assertThat(input.getValue().path("history").path("knownIds").get(0).asText()).isEqualTo("1797201489024");
+        assertThat(conversation.history().steps()).isEqualTo(4);
+        assertThat(conversation.history().scrolled()).isTrue();
+        assertThat(conversation.history().notice()).isNull();
+        verify(audit).recordCall(eq(userId), any(), anyString(), eq(TeamsUiaService.READ_TOOL),
+                eq("Teams (sujet, historique)"), any());
+    }
+
+    @Test
+    void runnerSansHistoriqueLitLEcranEtLeDit() {
+        declare(true, "teams-uia");
+        org.mockito.ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> input =
+                org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        when(router.call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), input.capture(),
+                eq(TeamsUiaService.CALL_TIMEOUT_MS))).thenReturn(ok(CONVERSATION));
+
+        TeamsUiaConversation conversation = service.read(userId, hostId, "sujet", "last_read", java.util.List.of());
+
+        assertThat(input.getValue().has("history")).isFalse();
+        assertThat(conversation.messages()).hasSize(1);
+        assertThat(conversation.history().notice()).contains("Mettez à jour le runner");
+        assertThat(conversation.history().scrolled()).isFalse();
+    }
+
+    @Test
+    void porteeEcranNeDemandeJamaisLHistorique() {
+        declare(true, "teams-uia", "teams-uia-history");
+        org.mockito.ArgumentCaptor<com.fasterxml.jackson.databind.JsonNode> input =
+                org.mockito.ArgumentCaptor.forClass(com.fasterxml.jackson.databind.JsonNode.class);
+        when(router.call(any(RunnerTarget.class), anyString(), eq(TeamsUiaService.READ_TOOL), input.capture(),
+                eq(TeamsUiaService.CALL_TIMEOUT_MS))).thenReturn(ok(CONVERSATION));
+
+        TeamsUiaConversation conversation = service.read(userId, hostId, "agent");
+
+        assertThat(input.getValue().has("history")).isFalse();
+        assertThat(conversation.history()).isNull();
+    }
 }

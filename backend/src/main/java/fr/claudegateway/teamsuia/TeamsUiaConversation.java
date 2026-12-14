@@ -10,13 +10,20 @@ import java.util.List;
  * @param windowTitle titre brut de la fenêtre Teams
  * @param nodes       nœuds lus
  * @param durationMs  durée de la lecture sur le poste
- * @param messages    messages visibles
+ * @param messages    messages visibles (ou remontés, F-298)
+ * @param history     F-298 : ce que le runner a fait pour remonter l'historique ; {@code null} pour une lecture de
+ *                    l'écran
  */
 public record TeamsUiaConversation(String title, String windowTitle, int nodes, long durationMs,
-        List<Message> messages) {
+        List<Message> messages, History history) {
 
     public TeamsUiaConversation {
         messages = messages == null ? List.of() : List.copyOf(messages);
+    }
+
+    /** Lecture de l'écran (F-283), sans historique. */
+    public TeamsUiaConversation(String title, String windowTitle, int nodes, long durationMs, List<Message> messages) {
+        this(title, windowTitle, nodes, durationMs, messages, null);
     }
 
     /**
@@ -33,5 +40,20 @@ public record TeamsUiaConversation(String title, String windowTitle, int nodes, 
         public Message {
             links = links == null ? List.of() : List.copyOf(links);
         }
+    }
+
+    /**
+     * F-298 / SF-298-01 — la remontée de l'historique.
+     *
+     * @param scope    portée demandée ({@code last_read}, {@code today}, {@code last50}, {@code screen})
+     * @param steps    pas de défilement faits
+     * @param stop     raison d'arrêt ({@code known}, {@code floor}, {@code max}, {@code steps}, {@code time},
+     *                 {@code top}, {@code gap}, {@code no_scroll}, {@code error})
+     * @param scrolled Teams a défilé
+     * @param restored la vue a été remise en bas
+     * @param notice   phrase à montrer quand l'historique n'a pas pu être remonté (runner ancien), sinon {@code null}
+     */
+    public record History(String scope, int steps, String stop, boolean scrolled, boolean restored,
+            String notice) {
     }
 }

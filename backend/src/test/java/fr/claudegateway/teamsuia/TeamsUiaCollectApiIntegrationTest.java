@@ -92,6 +92,16 @@ class TeamsUiaCollectApiIntegrationTest {
                 .andExpect(jsonPath("$.message").value(TeamsUiaCollectService.NO_HOST));
     }
 
+    /** F-298 / SF-298-01 — portée inconnue : 400 ; portée connue sur poste hors ligne : refus lisible (409). */
+    @Test
+    void porteeDeLaCollecte() throws Exception {
+        mockMvc.perform(as(post(url(subject, "/collect?scope=tout")), adaToken)).andExpect(status().isBadRequest());
+        mockMvc.perform(as(post(url(subject, "/collect?scope=last50")), adaToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value(TeamsUiaService.MSG_OFFLINE));
+        mockMvc.perform(as(post(url(subject, "/collect?scope=today")), bobToken)).andExpect(status().isNotFound());
+    }
+
     @Test
     void unAutreCompteNAtteintNiLeSujetNiSaMemoire() throws Exception {
         mockMvc.perform(as(get(url(subject, "")), bobToken)).andExpect(status().isNotFound());

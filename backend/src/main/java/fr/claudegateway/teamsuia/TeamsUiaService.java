@@ -44,6 +44,14 @@ public class TeamsUiaService {
     public static final String CAPTURE_TOOL = "uia_teams_capture";
     /** Le runner borne PowerShell à 25 s ; un peu plus ici pour recevoir son verdict plutôt qu'un délai nu. */
     public static final long CALL_TIMEOUT_MS = 35_000L;
+    /** F-298 : capacité du runner — il sait remonter l'historique de la conversation. */
+    public static final String CAPABILITY_HISTORY = "teams-uia-history";
+    /** F-298 : le runner borne la remontée à 100 s (60 s de défilement) ; un peu plus ici. */
+    public static final long HISTORY_CALL_TIMEOUT_MS = 120_000L;
+    /** F-298 : la lecture de l'écran, sans défilement (comportement F-283). */
+    public static final String SCOPE_SCREEN = "screen";
+    static final String MSG_HISTORY_UPDATE = "Mettez à jour le runner de ce poste pour remonter l'historique :"
+            + " seuls les messages chargés à l'écran ont été lus.";
 
     static final String MSG_OFFLINE = "Poste hors ligne : allumez-le et lancez le runner.";
     static final String MSG_UPDATE = "Mettez à jour le runner de ce poste : il ne sait pas encore lire Teams.";
@@ -117,9 +125,43 @@ public class TeamsUiaService {
      * @throws TeamsUiaException lecture impossible (poste, runner, Teams), message lisible
      */
     public TeamsUiaConversation read(UUID userId, UUID hostId, String origin) {
+        return read(userId, hostId, origin, SCOPE_SCREEN, List.of());
+    }
+
+    /**
+     * F-298 / SF-298-01 — lit la conversation en <b>remontant l'historique</b> : le runner fait défiler la liste des
+     * messages vers le haut par l'accessibilité, relève à chaque pas, puis remet la vue en bas. Portée
+     * {@value #SCOPE_SCREEN} (ou runner sans la capacité {@value #CAPABILITY_HISTORY}) : lecture de l'écran, comme
+     * F-283 — le second cas le dit dans {@link TeamsUiaConversation.History#notice()}.
+     *
+     * @param scope    {@code last_read}, {@code today}, {@code last50} ou {@value #SCOPE_SCREEN}
+     * @param knownIds identifiants déjà envoyés au sujet (arrêt de {@code last_read}), lus sous {@code user_id}
+     */
+    public TeamsUiaConversation read(UUID userId, UUID hostId, String origin, String scope, List<String> knownIds) {
         RunnerHost host = hostService.requireOwned(userId, hostId);
         requireReady(userId, host);
-        RunnerCallResult result = call(userId, host, READ_TOOL, origin);
+        boolean history = scope != null && !SCOPE_SCREEN.equals(scope);
+        if (history && !hostService.declaredCapabilities(host.getId()).contains(CAPABILITY_HISTORY)) {
+            TeamsUiaConversation screen = parseOrFail(call(userId, host, READ_TOOL, origin,
+                    objectMapper.createObjectNode(), CALL_TIMEOUT_MS));
+            return new TeamsUiaConversation(screen.title(), screen.windowTitle(), screen.nodes(),
+                    screen.durationMs(), screen.messages(),
+                    new TeamsUiaConversation.History(scope, 0, "update_runner", false, true, MSG_HISTORY_UPDATE));
+        }
+        if (!history) {
+            return parseOrFail(call(userId, host, READ_TOOL, origin, objectMapper.createObjectNode(),
+                    CALL_TIMEOUT_MS));
+        }
+        com.fasterxml.jackson.databind.node.ObjectNode input = objectMapper.createObjectNode();
+        com.fasterxml.jackson.databind.node.ObjectNode request = input.putObject("history");
+        request.put("scope", scope);
+        com.fasterxml.jackson.databind.node.ArrayNode known = request.putArray("knownIds");
+        (knownIds == null ? List.<String>of() : knownIds).forEach(known::add);
+        return parseOrFail(call(userId, host, READ_TOOL, (origin == null ? "lecture" : origin) + ", historique",
+                input, HISTORY_CALL_TIMEOUT_MS));
+    }
+
+    private TeamsUiaConversation parseOrFail(RunnerCallResult result) {
         try {
             return parse(objectMapper.readTree(result.content()));
         } catch (Exception e) {
@@ -135,7 +177,8 @@ public class TeamsUiaService {
     public Capture capture(UUID userId, UUID hostId, String origin) {
         RunnerHost host = hostService.requireOwned(userId, hostId);
         requireReady(userId, host);
-        RunnerCallResult result = call(userId, host, CAPTURE_TOOL, origin);
+        RunnerCallResult result = call(userId, host, CAPTURE_TOOL, origin, objectMapper.createObjectNode(),
+                CALL_TIMEOUT_MS);
         try {
             JsonNode node = objectMapper.readTree(result.content());
             byte[] bytes = Base64.getDecoder().decode(node.path("base64").asText(""));
@@ -172,11 +215,11 @@ public class TeamsUiaService {
         }
     }
 
-    private RunnerCallResult call(UUID userId, RunnerHost host, String tool, String origin) {
+    private RunnerCallResult call(UUID userId, RunnerHost host, String tool, String origin, JsonNode input,
+            long timeoutMs) {
         RunnerTarget target = new RunnerTarget(host.getId(), null, "");
         String callId = UUID.randomUUID().toString();
-        RunnerCallResult result = router.call(target, callId, tool, objectMapper.createObjectNode(),
-                CALL_TIMEOUT_MS);
+        RunnerCallResult result = router.call(target, callId, tool, input, timeoutMs);
         try {
             auditService.recordCall(userId, target, callId, tool,
                     "Teams (" + (origin == null || origin.isBlank() ? "lecture" : origin) + ")", result);
@@ -212,9 +255,15 @@ public class TeamsUiaService {
                     textOrNull(m.path("timestampIso")), m.path("text").asText(""), links,
                     m.path("hasImage").asBoolean(false)));
         }
+        JsonNode h = node.path("history");
+        TeamsUiaConversation.History history = h.isObject()
+                ? new TeamsUiaConversation.History(h.path("scope").asText(""), h.path("steps").asInt(0),
+                        h.path("stop").asText(""), h.path("scrolled").asBoolean(false),
+                        h.path("restored").asBoolean(true), null)
+                : null;
         return new TeamsUiaConversation(node.path("title").asText("Conversation Teams"),
                 node.path("windowTitle").asText(""), node.path("nodes").asInt(0), node.path("durationMs").asLong(0),
-                messages);
+                messages, history);
     }
 
     private static String textOrNull(JsonNode node) {
