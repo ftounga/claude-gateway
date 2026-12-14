@@ -44,8 +44,9 @@ n'importe quoi ». Sa **cible** est la ventilation directe, quand le taux de bon
 
   Un ticket **exclusif** à un sujet est un bon indice ; un ticket partagé ne prouve rien (reporting-securite et le
   terminal du poste citent presque tout, par construction). D'où la règle : on ne retient que les tickets cités dans
-  **un seul** sujet (hors terminal du poste et hors sujets « transverses » — reporting-securite), et la proposition
-  n'est retenue que si les indices concordent.
+  **un seul** sujet (le terminal du poste n'est jamais candidat), et la proposition n'est retenue que si les indices
+  concordent. Un ticket cité à la fois dans reporting-securite et dans waf n'est pas exclusif : il est ignoré, sans
+  liste de sujets « transverses » à tenir.
 
 ### 2.3 Le chemin d'arrivée dans un sujet existe : la carte Teams
 - Une capture 💬 dans un sujet = une `TeamsUiaCollection` du sujet ; « Ajouter » envoie le message
@@ -111,8 +112,7 @@ n'importe quoi ». Sa **cible** est la ventilation directe, quand le taux de bon
 ## 5. Questions qui restent au PO (non bloquantes, défauts posés)
 - Q1 — Seuil de bascule en directe : recommandation **≥ 90 % de propositions validées sans correction sur 2 semaines
   et ≥ 30 conversations**. La requête le calcule ; la décision reste au PO.
-- Q2 — Sujets « transverses » exclus des indices de tickets (reporting-securite) : recommandation **réglage par
-  sujet**, défaut reporting-securite seul.
+- Q2 — (retirée : la règle d'exclusivité suffit, aucun sujet « transverse » à déclarer.)
 - Q3 — Plafond par traitement : 6 € proposé (≈ 6 sujets × ~0,9 €, mesure F-296 : 4 à 8 € pour 9 passages).
 
 ## 6. Découpage
