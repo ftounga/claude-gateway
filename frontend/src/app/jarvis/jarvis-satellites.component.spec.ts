@@ -27,6 +27,12 @@ describe('F-270 / SF-270-05 — les satellites des travaux en fond', () => {
     expect(labelName('Le backlog : les tickets du sprint 9')).toBe('backlog tickets');
   });
 
+  it('F-271 / SF-271-05 — un titre de chantier « LDIC-325 — topic SNS » donne « LDIC-325 topic », jamais un tiret seul', () => {
+    expect(labelName('LDIC-325 — topic SNS')).toBe('LDIC-325 topic');
+    expect(labelName('LDIC-325 – topic SNS')).toBe('LDIC-325 topic');
+    expect(labelName('LDIC-325 - topic SNS')).toBe('LDIC-325 topic');
+  });
+
   it('la teinte suit la phase : réfléchit violet, exécute or, attend votre oui cyan, fini vert, échec rouge', () => {
     expect(PHASE_COLORS.THINKING).toBe('#9B7BFF');
     expect(PHASE_COLORS.EXECUTING).toBe('#E8B44A');

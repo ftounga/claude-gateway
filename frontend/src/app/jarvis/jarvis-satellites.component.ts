@@ -67,7 +67,9 @@ const SMALL_WORDS = new Set(['le', 'la', 'les', 'l', 'de', 'du', 'des', 'd', 'un
 
 /** Deux mots qui distinguent un travail (« pipeline dev », « tickets backlog »), jamais une phrase. */
 export function labelName(label: string | null | undefined): string {
-  const words = (label ?? '').replace(/[.!?…:,;]+/g, ' ').split(/\s+/).filter((w) => w && !SMALL_WORDS.has(w.toLowerCase()));
+  // F-271 / SF-271-05 — un tiret isolé (« LDIC-325 — topic SNS », titre de chantier à clé) n'est pas un mot.
+  const words = (label ?? '').replace(/[.!?…:,;]+/g, ' ').split(/\s+/)
+    .filter((w) => w && !/^[-–—]+$/.test(w) && !SMALL_WORDS.has(w.toLowerCase()));
   const name = words.slice(0, 2).join(' ');
   return name.length <= 24 ? name : `${name.slice(0, 23)}…`;
 }
