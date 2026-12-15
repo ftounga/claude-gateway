@@ -111,6 +111,25 @@ class TeamsUiaDepositServiceTest {
         assertThat(input.getValue().path("label").asText()).isEqualTo("DUPONT Monica");
     }
 
+    /** SF-303-03 : le choix vient de l'annuaire, ou rien ne correspond (groupe à ouvrir une fois dans Teams). */
+    @Test
+    void choixAnnuaire_ouRienPourUnGroupe_messagesUtiles() {
+        ObjectNode directory = MAPPER.createObjectNode().put("status", "choose").put("source", "directory");
+        directory.putArray("candidates").addObject().put("label", "SAULNIER Fabien, Director").put("type", "annuaire")
+                .put("aid", "annuaire:SAULNIER Fabien, Director");
+        when(teamsUia.deposit(eq(userId), eq(hostId), any())).thenReturn(directory);
+        TeamsUiaDepositService.DepositResult result = service.deposit(userId, workspaceId, messageId, 0, null, null);
+        assertThat(result.status()).isEqualTo("CHOOSE");
+        assertThat(result.message()).startsWith("Plusieurs personnes de l'annuaire Teams correspondent à");
+        assertThat(result.candidates().get(0).aid()).isEqualTo("annuaire:SAULNIER Fabien, Director");
+
+        ObjectNode none = MAPPER.createObjectNode().put("status", "choose");
+        none.putArray("candidates");
+        when(teamsUia.deposit(eq(userId), eq(hostId), any())).thenReturn(none);
+        assertThat(service.deposit(userId, workspaceId, messageId, 0, null, null).message())
+                .endsWith(". Ouvrez la conversation dans Teams une fois, puis réessayez.");
+    }
+
     @Test
     void sansDestinataire_unMail_ouUnMessageDAutrui_rienNePartAuPoste() {
         assertThatThrownBy(() -> service.deposit(userId, workspaceId, messageId, 2, null, null))
