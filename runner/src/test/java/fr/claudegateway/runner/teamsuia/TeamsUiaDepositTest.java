@@ -48,7 +48,7 @@ class TeamsUiaDepositTest {
     }
 
     /** Les scripts simulés, et l'ordre de leurs appels. */
-    private static final class Fake implements TeamsUiaUnread.Scripts {
+    private static class Fake implements TeamsUiaUnread.Scripts {
         final List<String> calls = new ArrayList<>();
         final List<ObjectNode> params = new ArrayList<>();
         String window = "Conversation | DUPONT Monica (Consulting) | Microsoft Teams";
@@ -101,11 +101,155 @@ class TeamsUiaDepositTest {
         assertEquals(2, two.path("candidates").size());
         assertEquals(List.of(TeamsUiaUnread.LIST_SCRIPT), fake.calls); // aucune sélection, aucun dépôt
 
+        // Un groupe introuvable : jamais d'annuaire, la liste (vide) est rendue.
         Fake other = new Fake();
-        ObjectNode none = new TeamsUiaDeposit(other, MAPPER).deposit(request("Zahi Benali"));
+        ObjectNode none = new TeamsUiaDeposit(other, MAPPER).deposit(request("Équipe Sécurité"));
         assertEquals("choose", none.path("status").asText());
         assertEquals(0, none.path("candidates").size());
         assertEquals(List.of(TeamsUiaUnread.LIST_SCRIPT), other.calls);
+    }
+
+    // ------------------------------------------------------------------ SF-303-03 : l'annuaire
+
+    /** Une personne de l'annuaire (formes mesurées le 15/12, noms fictifs). */
+    private static ObjectNode opened(String mode, String title, String tag) {
+        ObjectNode o = MAPPER.createObjectNode().put("status", "opened").put("mode", mode)
+                .put("display", "SAULNIER Fabien").put("option", "SAULNIER Fabien, (FABIEN.SAULNIER) Director")
+                .put("title", title).put("ms", 9000);
+        o.put("tag", tag);
+        return o;
+    }
+
+    private static Fake withDirectory(JsonNode directory) {
+        Fake fake = new Fake() {
+            @Override
+            public JsonNode run(String script, ObjectNode p, long timeoutMs) {
+                if (TeamsUiaDeposit.DIRECTORY_SCRIPT.equals(script)) {
+                    calls.add(script);
+                    params.add(p);
+                    return directory;
+                }
+                return super.run(script, p, timeoutMs);
+            }
+        };
+        fake.window = directory.path("title").asText("");
+        return fake;
+    }
+
+    @Test
+    void absenteDeLaListe_personneUniqueDeLAnnuaire_tetEATeteOuvertPuisDepot() throws Exception {
+        Fake fake = withDirectory(opened("chat", "Conversation | SAULNIER Fabien | Microsoft Teams", ""));
+        ObjectNode out = new TeamsUiaDeposit(fake, MAPPER).deposit(request("Fabien Saulnier"));
+
+        assertEquals(List.of(TeamsUiaUnread.LIST_SCRIPT, TeamsUiaDeposit.DIRECTORY_SCRIPT,
+                TeamsUiaDeposit.DEPOSIT_SCRIPT), fake.calls);
+        ObjectNode dir = fake.params.get(1);
+        assertEquals("Fabien Saulnier", dir.path("query").asText());
+        assertEquals("[\"fabien\",\"saulnier\"]", dir.path("words").toString());
+        assertTrue(dir.path("option").isMissingNode());
+        ObjectNode deposit = fake.params.get(2);
+        assertEquals("SAULNIER Fabien", deposit.path("label").asText());
+        assertFalse(deposit.path("newChat").asBoolean(false));
+        assertEquals("deposited", out.path("status").asText());
+        assertEquals("SAULNIER Fabien", out.path("conversation").asText());
+    }
+
+    @Test
+    void personneSansConversation_verifieeParLaPastille() throws Exception {
+        Fake fake = withDirectory(opened("new", "Conversation | Nouveau message | Microsoft Teams",
+                "SAULNIER Fabien (Edenred)"));
+        new TeamsUiaDeposit(fake, MAPPER).deposit(request("Fabien Saulnier"));
+        assertTrue(fake.params.get(2).path("newChat").asBoolean());
+        assertEquals("SAULNIER Fabien", fake.params.get(2).path("label").asText());
+    }
+
+    @Test
+    void pastilleOuTitreFaux_rienNEstDepose() {
+        Fake fake = withDirectory(opened("new", "Conversation | Nouveau message | Microsoft Teams", "DURAND Paul"));
+        TeamsUiaUnread.ScriptFailure failure = assertThrows(TeamsUiaUnread.ScriptFailure.class,
+                () -> new TeamsUiaDeposit(fake, MAPPER).deposit(request("Fabien Saulnier")));
+        assertEquals("title_mismatch", failure.code());
+        assertFalse(fake.calls.contains(TeamsUiaDeposit.DEPOSIT_SCRIPT));
+
+        ObjectNode other = opened("chat", "Conversation | SAULNIER Fabienne | Microsoft Teams", "");
+        other.put("display", "SAULNIER Fabienne");
+        Fake wrong = withDirectory(other);
+        assertThrows(TeamsUiaUnread.ScriptFailure.class,
+                () -> new TeamsUiaDeposit(wrong, MAPPER).deposit(request("Fabien Saulnier")));
+        assertFalse(wrong.calls.contains(TeamsUiaDeposit.DEPOSIT_SCRIPT));
+    }
+
+    @Test
+    void plusieursPersonnes_choixAnnuaireSansRienDeposer() throws Exception {
+        ObjectNode many = MAPPER.createObjectNode().put("status", "choose").put("total", 2);
+        many.putArray("options")
+                .add(MAPPER.createObjectNode().put("name", "TOUNGA Franck (Consulting) (Vous), IT Security Analyst")
+                        .put("display", "TOUNGA Franck"))
+                .add(MAPPER.createObjectNode().put("name", "TOUNGA Franck (Consulting) (Az), IT Security Analyst")
+                        .put("display", "TOUNGA Franck"));
+        Fake fake = withDirectory(many);
+        ObjectNode out = new TeamsUiaDeposit(fake, MAPPER).deposit(request("Franck Tounga"));
+
+        assertEquals("choose", out.path("status").asText());
+        assertEquals("directory", out.path("source").asText());
+        assertEquals(2, out.path("candidates").size());
+        JsonNode first = out.path("candidates").get(0);
+        assertEquals("annuaire", first.path("type").asText());
+        assertEquals("annuaire:TOUNGA Franck (Consulting) (Vous), IT Security Analyst", first.path("aid").asText());
+        assertFalse(fake.calls.contains(TeamsUiaDeposit.DEPOSIT_SCRIPT));
+    }
+
+    @Test
+    void choixAnnuaireDeLUtilisateur_optionExacteTransmiseSansRelireLaListe() throws Exception {
+        Fake fake = withDirectory(opened("chat", "Conversation | SAULNIER Fabien | Microsoft Teams", ""));
+        ObjectNode r = request("Fabien Saulnier");
+        r.put("aid", "annuaire:SAULNIER Fabien, (FABIEN.SAULNIER) Director");
+        r.put("label", "SAULNIER Fabien, (FABIEN.SAULNIER) Director");
+        new TeamsUiaDeposit(fake, MAPPER).deposit(r);
+
+        assertEquals(List.of(TeamsUiaDeposit.DIRECTORY_SCRIPT, TeamsUiaDeposit.DEPOSIT_SCRIPT), fake.calls);
+        assertEquals("SAULNIER Fabien, (FABIEN.SAULNIER) Director", fake.params.get(0).path("option").asText());
+    }
+
+    @Test
+    void personneIntrouvableDansLAnnuaire_refusClair() {
+        Fake fake = withDirectory(MAPPER.createObjectNode().put("status", "none").put("seen", 4));
+        TeamsUiaUnread.Refused refused = assertThrows(TeamsUiaUnread.Refused.class,
+                () -> new TeamsUiaDeposit(fake, MAPPER).deposit(request("Zahi Benali")));
+        assertEquals("not_in_directory", refused.code());
+        assertTrue(refused.getMessage().contains("introuvable dans l'annuaire Teams"));
+        assertFalse(fake.calls.contains(TeamsUiaDeposit.DEPOSIT_SCRIPT));
+    }
+
+    @Test
+    void ressembleAUnePersonne() {
+        assertTrue(TeamsUiaDeposit.looksLikePerson("Fabien Saulnier"));
+        assertTrue(TeamsUiaDeposit.looksLikePerson("SAULNIER Fabien"));
+        assertTrue(TeamsUiaDeposit.looksLikePerson("Jean-Marc D'Almeida"));
+        assertTrue(TeamsUiaDeposit.looksLikePerson("Mohammed Reda Benjilali"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson("Fabien"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson("Équipe Sécurité"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson("Projet Forge"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson("SECOPS-63184 NemesIIS"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson("Stream Vuln Mangt Alarm 4 tech"));
+        assertFalse(TeamsUiaDeposit.looksLikePerson(""));
+    }
+
+    /** Le parcours annuaire n'envoie jamais : pas d'Entrée, pas d'« Envoyer », deux Invoke seulement. */
+    @Test
+    void leScriptAnnuaireNEnvoieJamais() throws Exception {
+        String script = TeamsUiaTools.script(TeamsUiaDeposit.DIRECTORY_SCRIPT);
+        assertTrue(script.contains("if (vk == 0x0D) throw"), "la frappe doit refuser la touche Entrée");
+        String code = script.replaceAll("(?m)^\\s*#.*$", "").replaceAll("//[^\\n]*", "");
+        assertFalse(code.contains("Envoyer"));
+        assertFalse(code.matches("(?s).*\\{ENTER\\}.*|.*\\{~\\}.*|.*SendKeys.*"));
+        assertFalse(code.contains("VK_RETURN"));
+        assertFalse(code.replace("if (vk == 0x0D) throw", "").contains("0x0D"));
+        assertFalse(code.contains("new-message-"), "la zone de message n'est jamais touchée");
+        // « Nouveau message », puis UNE option de suggestion : rien d'autre n'est actionné.
+        assertEquals(2, code.split("\\.Invoke\\(\\)", -1).length - 1);
+        assertTrue(code.contains("people-picker-input"));
+        assertTrue(code.contains("recipient-line-entry-"));
     }
 
     @Test

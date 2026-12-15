@@ -5,8 +5,10 @@
 # GARANTIES : aucune touche Entrée (la frappe la refuse), aucun bouton actionné hormis une option de la liste des
 # suggestions ; le focus et le premier plan sont vérifiés avant chaque touche ; un brouillon déjà présent n'est jamais
 # touché ; le presse-papiers est restauré (tous ses formats lisibles) dans un finally.
-# Entrée : $CgParams (base64 du JSON {label, text, mentions:[{name, query}]}) posé en tête par le runner ; la
-# conversation a déjà été ouverte (teams-uia-select.ps1) et la fenêtre doit montrer « label ».
+# Entrée : $CgParams (base64 du JSON {label, text, mentions:[{name, query}], newChat?}) posé en tête par le runner ; la
+# conversation a déjà été ouverte (teams-uia-select.ps1) et la fenêtre doit montrer « label ». SF-303-03 : avec
+# newChat (personne jointe par l'annuaire, sans conversation existante — teams-uia-directory.ps1), le titre reste
+# « Nouveau message » : c'est alors l'unique pastille du champ « À : » qui doit porter « label ».
 # Sortie : « CGUIA:<base64 UTF-8 du JSON {title, deposited, mentions:[{name, resolved, reason}], ms}> »,
 # ou « CGERR:<code>:<message> ».
 $ErrorActionPreference = 'Stop'
@@ -64,6 +66,7 @@ if ($CgParams) {
   try { $params = $serializer.DeserializeObject([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($CgParams))) } catch { $params = @{} }
 }
 $label = [string]$params['label']
+$newChat = [bool]$params['newChat']
 $text = [string]$params['text']
 $mentions = @()
 if ($params['mentions']) { $mentions = @($params['mentions']) }
@@ -125,7 +128,19 @@ function Erase($ed, [int]$count) {
 
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $title = Title
-if (-not (Plain $title).Contains((Plain $label))) { Fail 'title_mismatch' ("la fenêtre montre « " + $title + " »") }
+if ($newChat) {
+  $tags = New-Object System.Collections.Generic.List[string]
+  $q = New-Object System.Collections.Queue; $q.Enqueue(@($root, 0))
+  while ($q.Count -gt 0 -and $tags.Count -lt 3) {
+    $p = $q.Dequeue()
+    try { $c = $p[0].Current } catch { continue }
+    if ($c.ControlType.ProgrammaticName -eq 'ControlType.ListItem' -and ([string]$c.AutomationId).StartsWith('recipient-line-entry-')) { $tags.Add([string]$c.Name) }
+    if ($p[1] -ge 90) { continue }
+    try { $ch = $walker.GetFirstChild($p[0]) } catch { $ch = $null }
+    while ($null -ne $ch) { $q.Enqueue(@($ch, ($p[1] + 1))); try { $ch = $walker.GetNextSibling($ch) } catch { $ch = $null } }
+  }
+  if ($tags.Count -ne 1 -or -not (Plain $tags[0]).Contains((Plain $label))) { Fail 'title_mismatch' ("le champ « À : » ne montre pas « " + $label + " » seul") }
+} elseif (-not (Plain $title).Contains((Plain $label))) { Fail 'title_mismatch' ("la fenêtre montre « " + $title + " »") }
 $ed = Editor
 if ($null -eq $ed) { Start-Sleep -Seconds 1; $ed = Editor }
 if ($null -eq $ed) { Fail 'no_editor' 'zone de saisie introuvable' }

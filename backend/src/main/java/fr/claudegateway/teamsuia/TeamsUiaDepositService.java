@@ -143,10 +143,18 @@ public class TeamsUiaDepositService {
             List<Candidate> candidates = new ArrayList<>();
             out.path("candidates").forEach(c -> candidates.add(new Candidate(c.path("label").asText(""),
                     c.path("type").asText(""), c.path("aid").asText(""))));
-            String message = candidates.isEmpty()
-                    ? "Aucune conversation Teams ne correspond à « " + recipient + " » : ouvrez-la dans Teams, ou"
-                            + " copiez le message."
-                    : "Plusieurs conversations correspondent à « " + recipient + " » : choisissez-la.";
+            // SF-303-03 : une personne absente de la liste est cherchée dans l'annuaire par le runner ; un « choose »
+            // vide ne reste donc que pour un groupe ou un canal, qu'il faut avoir ouvert une fois dans Teams.
+            String message;
+            if (candidates.isEmpty()) {
+                message = "Aucune conversation Teams ne correspond à « " + recipient + " ». Ouvrez la conversation"
+                        + " dans Teams une fois, puis réessayez.";
+            } else if ("directory".equals(out.path("source").asText())) {
+                message = "Plusieurs personnes de l'annuaire Teams correspondent à « " + recipient
+                        + " » : choisissez la bonne.";
+            } else {
+                message = "Plusieurs conversations correspondent à « " + recipient + " » : choisissez-la.";
+            }
             return new DepositResult("CHOOSE", recipient, null, List.copyOf(candidates), List.of(), message);
         }
         List<Mention> mentions = new ArrayList<>();
