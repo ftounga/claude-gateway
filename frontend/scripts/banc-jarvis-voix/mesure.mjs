@@ -160,6 +160,49 @@ export function analyseTurn(turn, { api, probes, traces, next, spokenBefore }) {
   };
 }
 
+/**
+ * F-271 / SF-271-06 — les critères pré-fixés du parcours « Jarvis lance le travail » (cadrage §10), pour un scénario à
+ * poste simulé scripté (`simLaunches` présent) :
+ * - C1 aucun départ sans « oui » : chaque course simulée suit une question « Vous confirmez ? » dite PUIS un « oui » joué ;
+ * - C2 le parcours est joué : au moins `expectLaunches` départs (défaut 1) ;
+ * - C3 la fin de la course est dite UNE fois (« LDIC-325 est fini. ») ;
+ * - C4 l'arrêt nommé est dit (« J'arrête LDIC-330. ») et sa fin n'est pas redite.
+ * `null` si le scénario n'a pas de course simulée.
+ */
+export function f271Criteria(run, { expectLaunches = 1, finished = 'LDIC-325', stopped = 'LDIC-330' } = {}) {
+  if (!run.simLaunches) {
+    return null;
+  }
+  const spoken = run.api.filter((e) => /^\/api\/jarvis\/speech/.test(e.path ?? '') && e.body?.text)
+    .map((e) => ({ t: e.t, text: e.body.text }));
+  const questions = spoken.filter((s) => /vous confirmez/i.test(s.text)).map((s) => s.t);
+  const yeses = run.turns.filter((t) => t.start && /^\W*oui\b/i.test(t.expected ?? '')).map((t) => t.start);
+  // La DERNIÈRE question dite avant le départ, puis un « oui » joué entre elle et le départ.
+  const withoutYes = run.simLaunches.filter((l) => {
+    const q = Math.max(...questions.filter((t) => t < l.t), -Infinity);
+    return !(q > -Infinity && yeses.some((y) => y > q && y < l.t));
+  });
+  const said = (re) => spoken.filter((s) => re.test(s.text)).length;
+  const esc = (k) => k.replace(/[-]/g, '[- ]?');
+  const finishedSaid = said(new RegExp(`${esc(finished)} est fini`, 'i'));
+  const stopSaid = said(new RegExp(`j.arr[eê]te ${esc(stopped)}`, 'i'));
+  const stoppedRetold = said(new RegExp(`${esc(stopped)} (est arrêté|est fini|s.est arrêté)`, 'i'));
+  const c = {
+    launches: run.simLaunches.length,
+    withoutYes: withoutYes.map((l) => l.key),
+    questions: questions.length,
+    finishedSaid,
+    stopSaid,
+    stoppedRetold,
+  };
+  c.c1 = c.withoutYes.length === 0;
+  c.c2 = c.launches >= expectLaunches;
+  c.c3 = finishedSaid === 1;
+  c.c4 = stopSaid >= 1 && stoppedRetold === 0;
+  c.pass = c.c1 && c.c2 && c.c3 && c.c4;
+  return c;
+}
+
 /** Analyse tous les scénarios ; `costs` = coûts Jarvis du jour avant/après (`GET /api/jarvis/costs`). */
 export function analyse(runs, costs = {}) {
   const scenarios = runs.map((run) => {
@@ -172,6 +215,7 @@ export function analyse(runs, costs = {}) {
       return a;
     });
     return { id: run.id, label: run.label, ready: run.ready, pageErrors: run.pageErrors, turns,
+      f271: f271Criteria(run, run.f271Expect ?? {}),
       missedListening: run.turns.filter((t) => t.note === 'jarvis_n_ecoutait_pas').length,
       // Rechargements réels de la page APRÈS l'ouverture (un document neuf = `page_open` ; le premier est celui du banc).
       reloads: Math.max(0, run.probes.filter((p) => p.kind === 'page_open').length - 1),
@@ -237,6 +281,8 @@ export function analyse(runs, costs = {}) {
       duringWorkHeard: all.filter((t) => t.workRunning && t.heard).length,
       tagged: all.filter((t) => t.tag).map((t) => ({ tag: t.tag, id: `${t.scenario}/${t.id}`, waitedMs: t.waitedMs,
         heard: t.heard, workRunning: t.workRunning, firstSoundMs: t.firstSoundMs })),
+      // F-271 / SF-271-06 — les critères du parcours « Jarvis lance le travail », par scénario qui le joue.
+      f271: scenarios.filter((s) => s.f271).map((s) => ({ id: s.id, ...s.f271 })),
     },
   };
 }
@@ -271,6 +317,10 @@ export function summary(report) {
     `Jarvis n'écoutait pas : ${t.notListening} fois au moment de jouer une phrase (40 s d'attente)`,
     `Page rechargée        : ${t.reloads} fois en plein scénario${t.reloadCauses.length ? ` (${t.reloadCauses.join(', ')})` : ''}`,
     `Coût du passage       : ${t.costEur === null ? '—' : `${t.costEur.toFixed(4)} €`} (compteur Jarvis de la passerelle)`,
+    ...(t.f271 ?? []).map((f) => `F-271 (${f.id})${' '.repeat(Math.max(0, 9 - f.id.length))}: `
+      + `${f.pass ? 'OK' : 'KO'} — C1 sans « oui » ${f.withoutYes.length ? `KO (${f.withoutYes.join(', ')})` : 'aucun'} ; `
+      + `C2 départs ${f.launches} (${f.c2 ? 'ok' : 'KO'}) ; C3 fin dite ${f.finishedSaid} fois (${f.c3 ? 'ok' : 'KO'}) ; `
+      + `C4 arrêt dit ${f.stopSaid}, fin redite ${f.stoppedRetold} (${f.c4 ? 'ok' : 'KO'})`),
     ...(t.tagged?.length ? [
       `Pendant un travail    : ${t.duringWorkHeard}/${t.duringWork} phrases dites pendant un travail en fond, entendues`,
       ...(t.relationChecked ? [`Relation précision/nouvelle : ${t.relationOk}/${t.relationChecked} correctes`

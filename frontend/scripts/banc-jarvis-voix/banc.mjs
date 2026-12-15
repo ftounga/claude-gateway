@@ -69,7 +69,10 @@ const simulated = new Map();
 /** Les tours simulés : début, fin, message, réponse (pour savoir si une phrase a été dite pendant un travail). */
 let simTurns = [];
 
-function simReply(message) {
+function simReply(message, config = {}) {
+  if (config.script === 'f271') {
+    return f271Reply(message, config);
+  }
   const m = (message ?? '').toLowerCase();
   if (/^\W*(oui|ok|vas-y|vas y|je confirme)\b/.test(m)) {
     return { line: 'C’est fait : le pipeline de dev de facturation est relancé, il est vert.', confirm: false };
@@ -80,6 +83,121 @@ function simReply(message) {
   return { line: 'Quatre tickets du sprint 9 vous sont assignés sur facturation, dont LDIC-325.', confirm: false };
 }
 
+// F-271 / SF-271-06 — LE PARCOURS « JARVIS LANCE LE TRAVAIL », joué par le poste simulé (`poste.script: "f271"`) :
+// tickets (S1), plan posé (S3), « valide et lance » ⇒ « … Vous confirmez ? » (S4), « oui » ⇒ « C'est parti. » et une
+// COURSE SIMULÉE (S4-S5), « où en est » (S5). Aucun poste, aucune vraie course, aucune MR ni Jira (cadrage §8).
+/** Les courses simulées du passage, par clé de ticket. */
+const simCourses = new Map();
+/** Les départs de course simulée (critère C1 : jamais sans « oui »). */
+let simLaunches = [];
+const F271_STEPS = ['SNS', 'IAM', 'Terraform', 'Lambda', 'Test dev', 'MR'];
+
+function ticketOf(message) {
+  const k = /\bldic[\s-]*(\d{2,4})\b/i.exec(message ?? '');
+  return k ? `LDIC-${k[1]}` : null;
+}
+
+function f271Reply(message, config) {
+  const m = (message ?? '').toLowerCase();
+  const key = ticketOf(message) ?? config.lastKey ?? 'LDIC-325';
+  if (/^\W*(oui|ok|vas-y|vas y|je confirme)\b/.test(m)) {
+    const pending = config.pendingLaunch;
+    config.pendingLaunch = null;
+    if (pending) {
+      return { line: `C’est parti pour ${pending}.`, confirm: false, launch: pending };
+    }
+    return { line: 'Il n’y a rien à confirmer en ce moment.', confirm: false };
+  }
+  config.lastKey = key;
+  if (/\b(lance|lancer|lances)\b/.test(m)) {
+    config.pendingLaunch = key;
+    return { line: `Je valide le plan v1 de ${key} et le lance en autonome jusqu’à la MR, six étapes. Vous confirmez ?`,
+      confirm: true };
+  }
+  if (/\b(plan|prends|prend)\b/.test(m)) {
+    return { line: `Plan prêt pour ${key} : six étapes, de la création du topic SNS au test en dev ; une étape externe, `
+      + 'la MR.', confirm: false };
+  }
+  if (/(où en est|ou en est|\bavance)/.test(m)) {
+    const c = simCourses.get(key);
+    return { line: c ? `${key} : ${c.done()} étapes sur six.` : `${key} n’est pas lancé.`, confirm: false };
+  }
+  return { line: 'Quatre tickets du sprint 9 sont à vous sur facturation : LDIC-325 et LDIC-330 sont prêts, LDIC-331 '
+    + 'attend une réponse d’Adam.', confirm: false };
+}
+
+/** Programme une course simulée de six étapes sur `courseMs` ; elle finit DONE, sauf arrêt. */
+function startSimCourse(key, subjectId, config) {
+  const start = Date.now();
+  const total = config.courseMs ?? 60_000;
+  const course = {
+    key, subjectId, chantier: simCourses.size + 1, start, stoppedAt: null,
+    done() {
+      const end = this.stoppedAt ?? Date.now();
+      return Math.min(6, Math.floor(((end - start) / total) * 6));
+    },
+  };
+  simCourses.set(key, course);
+  return course;
+}
+
+/** La course simulée telle que `GET /api/jarvis/works` la rend (forme de la passerelle, SF-271-04/05). */
+function simCourseWork(c, subjectName) {
+  const done = c.done();
+  const status = c.stoppedAt ? 'STOPPED' : done >= 6 ? 'DONE' : 'RUNNING';
+  const live = status === 'RUNNING';
+  return {
+    id: `course:sim-${c.key}`, origin: 'COURSE', subjectId: c.subjectId, subjectName, chantier: c.chantier,
+    name: c.key, label: `${c.key} — topic SNS`, phase: live ? 'EXECUTING' : status === 'DONE' ? 'DONE' : 'CANCELLED',
+    since: new Date(c.start).toISOString(), endedAt: live ? null : new Date().toISOString(),
+    course: { stepsDone: done, stepsTotal: 6, status, reason: null, byUser: false },
+    steps: F271_STEPS.map((name, i) => ({ name, state: i < done ? 'DONE' : i === done && live ? 'CURRENT' : 'TODO' })),
+  };
+}
+
+/**
+ * F-271 / SF-271-06 — `GET /api/jarvis/works` : la réponse de la passerelle, plus les courses simulées du passage ;
+ * `POST …/journey/autonomy/stop` sur le sujet simulé : la course nommée par son chantier passe STOPPED.
+ */
+async function worksWithSimCourses(req, res, path) {
+  const entry = { t: Date.now(), method: req.method, path, status: null, ms: null, sse: [] };
+  api.push(entry);
+  const url = new URL(path, GATEWAY);
+  const headers = { ...req.headers, host: url.host };
+  delete headers['accept-encoding'];
+  delete headers.origin;
+  delete headers.referer;
+  try {
+    const r = await fetch(url, { headers });
+    const body = r.ok ? await r.json() : { works: [] };
+    for (const c of simCourses.values()) {
+      body.works = [simCourseWork(c, 'facturation'), ...(body.works ?? [])];
+    }
+    entry.status = 200;
+    entry.response = body;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(body));
+  } catch (e) {
+    entry.status = 0;
+    res.writeHead(502);
+    res.end();
+  }
+  entry.ms = Date.now() - entry.t;
+}
+
+function stopSimCourse(req, res, path, chantier) {
+  const entry = { t: Date.now(), method: req.method, path, status: 200, ms: 0, sse: [], sim: true };
+  api.push(entry);
+  for (const c of simCourses.values()) {
+    if (!c.stoppedAt && (chantier === null || c.chantier === chantier)) {
+      c.stoppedAt = Date.now();
+      entry.stopped = c.key;
+    }
+  }
+  res.writeHead(200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify({ status: 'STOPPED' }));
+}
+
 function simulate(req, res, path, config) {
   const chunks = [];
   req.on('data', (c) => chunks.push(c));
@@ -88,8 +206,13 @@ function simulate(req, res, path, config) {
     try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { /* corps illisible */ }
     const entry = { t: Date.now(), method: req.method, path, status: 200, ms: null, sse: [], body, sim: true };
     api.push(entry);
-    const reply = simReply(body?.message);
+    const reply = simReply(body?.message, config);
     const turn = { start: Date.now(), end: null, message: body?.message ?? '', reply: reply.line };
+    if (reply.launch) {
+      // F-271 / SF-271-06 — le « oui » à une question de lancement programme la course simulée.
+      simLaunches.push({ t: Date.now(), key: reply.launch, message: body?.message ?? '' });
+      startSimCourse(reply.launch, config.subjectId, config);
+    }
     simTurns.push(turn);
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
     const send = (event, data) => {
@@ -182,6 +305,15 @@ const server = createServer(async (req, res) => {
   const sim = /^\/api\/workspaces\/([^/]+)\/chat\/stream$/.exec(path);
   if (sim && simulated.has(sim[1]) && req.method === 'POST') {
     return simulate(req, res, req.url, simulated.get(sim[1]));
+  }
+  // F-271 / SF-271-06 — les courses simulées : vues dans les travaux, arrêtées par « arrête LDIC-330 ».
+  const stop = /^\/api\/workspaces\/([^/]+)\/journey\/autonomy\/stop$/.exec(path);
+  if (stop && simulated.has(stop[1]) && req.method === 'POST') {
+    const chantier = url.searchParams.get('chantier');
+    return stopSimCourse(req, res, req.url, chantier ? Number(chantier) : null);
+  }
+  if (path === '/api/jarvis/works' && req.method === 'GET' && simCourses.size) {
+    return worksWithSimCourses(req, res, req.url);
   }
   if (path.startsWith('/api/')) {
     return relay(req, res, req.url);
@@ -353,6 +485,11 @@ async function temoinFile(scenario) {
   return { file, entry: e };
 }
 
+/** La configuration du poste simulé d'un scénario : durée du tour, script (F-271), durée d'une course simulée. */
+function simConfig(poste, subjectId) {
+  return { tourMs: poste.tourMs ?? 15_000, script: poste.script ?? null, courseMs: poste.courseMs ?? 60_000, subjectId };
+}
+
 /** F-270 — le sujet sans poste du scénario (`poste`), créé pour lui et supprimé après ; son tour est simulé. */
 async function openSimulatedSubject(poste) {
   const headers = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };
@@ -360,7 +497,7 @@ async function openSimulatedSubject(poste) {
     body: JSON.stringify({ name: poste.nom }) });
   if (!r.ok) throw new Error(`sujet simulé non créé : ${r.status}`);
   const id = (await r.json()).id;
-  simulated.set(id, { tourMs: poste.tourMs ?? 15_000 });
+  simulated.set(id, simConfig(poste, id));
   return id;
 }
 
@@ -372,8 +509,10 @@ async function closeSimulatedSubject(id) {
 
 async function runScenario(scenario) {
   const simSubject = scenario.poste ? simSubjects.get(scenario.id) ?? null : null;
-  if (simSubject) simulated.set(simSubject, { tourMs: scenario.poste.tourMs ?? 15_000 });
+  if (simSubject) simulated.set(simSubject, simConfig(scenario.poste, simSubject));
   simTurns = [];
+  simCourses.clear();
+  simLaunches = [];
   const temoin = scenario.chromeMic ? await temoinFile(scenario) : null;
   const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: true,
     args: [...(temoin ? [`--use-file-for-fake-audio-capture=${temoin.file}%noloop`] : []), '--no-sandbox', '--window-size=1366,768', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
@@ -397,6 +536,11 @@ async function runScenario(scenario) {
     if (view === '2d') localStorage.setItem('cg.jarvis.view', '2d');
     localStorage.setItem('cg.jarvis.loop', loop);
   }, TOKEN, VIEW, LOOP);
+  if (scenario.voile === false) {
+    // F-271 / SF-271-06 — un scénario long (> 2 min sans souris) passerait sous le voile discret (F-259, actif par
+    // défaut) : ses captures montreraient la page neutre au lieu de la scène.
+    await page.evaluateOnNewDocument(() => localStorage.setItem('cg.veil.v2', JSON.stringify({ enabled: false })));
+  }
   if (temoin) {
     await page.evaluateOnNewDocument(() => { window.__bancChromeMic = true; });
   }
@@ -447,6 +591,10 @@ async function runScenario(scenario) {
     }
     // F-270 — combien de temps la phrase a attendu que Jarvis écoute, et si un travail tournait en fond à ce moment.
     const waitedMs = Date.now() - stepFrom;
+    if (rec.step.shot) {
+      // F-271 / SF-271-06 — une capture de l'écran AVANT la phrase (ex. pendant une course : constellation, halo).
+      await page.screenshot({ path: join(OUT, `${rec.step.shot}.png`) }).catch(() => undefined);
+    }
     const url = `/__banc/audio?f=${encodeURIComponent(rec.file)}`;
     const played = await say(page, url, rec.id, rec.step.gain ?? 1);
     if (!played) {
@@ -485,7 +633,10 @@ async function runScenario(scenario) {
   await browser.close();
   return { id: scenario.id, label: scenario.label ?? scenario.id, ready, started, ended: Date.now(), turns,
     probes, api: api.slice(apiFrom), pageErrors, screen, traceOrigins: { ...traceOrigins },
-    simTurns: simSubject ? simTurns.map((w) => ({ ...w })) : undefined };
+    simTurns: simSubject ? simTurns.map((w) => ({ ...w })) : undefined,
+    // F-271 / SF-271-06 — les départs de course simulée et les questions de lancement du poste simulé.
+    simLaunches: scenario.poste?.script ? simLaunches.map((l) => ({ ...l })) : undefined,
+    f271Expect: scenario.f271 ?? undefined };
 }
 
 const only = args.scenarios?.split(',');

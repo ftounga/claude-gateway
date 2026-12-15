@@ -35,6 +35,12 @@ APP_ELEVENLABS_API_KEY="$(secret APP_ELEVENLABS_API_KEY)"
 APP_STT_API_KEY="$(secret APP_STT_API_KEY)"
 export ANTHROPIC_API_KEY APP_ELEVENLABS_API_KEY APP_STT_API_KEY
 export APP_STT_BASE_URL="${APP_STT_BASE_URL:-https://api.openai.com/v1}"
+# F-271 / SF-271-06 — quand la prod sert par Bedrock (crédit Anthropic à zéro, F-277), le banc fait de même :
+# BANC_AWS_PROFILE = un profil AWS du poste autorisé à bedrock:InvokeModel* sur le compte de la prod (identifiants lus
+# par la chaîne AWS par défaut, jamais copiés). Sans lui, le cerveau rapide échoue (403) et le banc ne mesure rien.
+if [[ -n "${BANC_AWS_PROFILE:-}" ]]; then
+    export AWS_PROFILE="$BANC_AWS_PROFILE" AWS_REGION="${AWS_REGION:-eu-west-3}" APP_AI_BEDROCK_MODE=bedrock
+fi
 # Secret JWT LOCAL, tiré à chaque lancement (jamais celui de la prod).
 APP_JWT_SECRET="$(head -c 48 /dev/urandom | base64 -w0)"
 export APP_JWT_SECRET
