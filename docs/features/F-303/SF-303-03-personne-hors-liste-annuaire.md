@@ -7,7 +7,7 @@
 `F-303` : bouton « Déposer dans Teams » (brouillon, jamais envoyé)
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-15
