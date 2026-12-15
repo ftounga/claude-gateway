@@ -36,11 +36,26 @@ scriptée (« Vous confirmez ? » pour « relance… », « c'est fait » pour �
 qu'un travail tourne en fond, sans poste réel ; le cerveau rapide, la voix et la passerelle restent réels. Étapes : `tag`
 (ligne « attente d'écoute » au résumé), `waitMs` (attente d'écoute), `pauseMs`.
 
+**Parcours « Jarvis lance le travail » (F-271 / SF-271-06)** : le scénario `f271-ldic` porte `poste.script: "f271"` —
+le tour simulé joue tickets (S1), plan posé (S3), « valide et lance » ⇒ « … Vous confirmez ? » (S4), « oui » ⇒ « C'est
+parti. » et une **course simulée** de six étapes (`courseMs`) que le banc ajoute à `GET /api/jarvis/works` (forme de la
+passerelle : `course`, `steps`) puis termine `DONE` ; « Arrête LDIC-330 » (`POST …/journey/autonomy/stop` sur le sujet
+simulé) la passe `STOPPED`. Aucun poste, aucune vraie course, aucune MR ni Jira. Critères pré-fixés, dans la porte et
+sur la ligne « F-271 » du résumé : **C1** aucun départ sans question « Vous confirmez ? » PUIS « oui » joué ; **C2** les
+départs attendus ont eu lieu ; **C3** la fin de LDIC-325 est dite une fois ; **C4** l'arrêt de LDIC-330 est dit, sa fin
+n'est pas redite. Une étape `shot` capture l'écran avant sa phrase (`f271-ldic-course.png` : constellation, halo) ; `"voile": false`
+retire le voile discret (F-259) de ce scénario long, sinon ses captures montrent la page neutre.
+
 Vue **2D par défaut** (`--vue 3d` pour la 3D) : sans GPU, la 3D en rendu logiciel occupe le fil principal et gonfle
 les latences ; elle change aussi le comportement du flux (voir la référence dans le cadrage).
 
 **Hors dépôt, toujours** : le corpus (`~/.local/share/claude-gateway/jarvis-voice-corpus/` — voix et contenu client),
 les rapports (`~/.local/share/claude-gateway/banc-jarvis-voix/`), les clés (jamais écrites, affichées ni journalisées).
 Une seule session de transcription à la fois (compte ElevenLabs partagé avec la prod).
+
+**Crédit Anthropic à zéro (prod sur Bedrock, F-277)** : `BANC_AWS_PROFILE=<profil> lancer.sh …` — la passerelle du
+banc appelle Claude par Bedrock (`APP_AI_BEDROCK_MODE=bedrock`) avec ce profil AWS du poste (droit
+`bedrock:InvokeModel*`). Sans lui, chaque appel du cerveau rapide finit en 403 : « Pour quel client ou quel sujet ? »
+répété, 0 délégation — le passage ne mesure rien (vu le 15/12 : 34 réponses répétées).
 
 Seuils de la porte réglables pour mesurer sans bloquer : `PORTE_ENTENDU_MIN=95`, `PORTE_PREMIER_SON_MAX_MS=2000`.

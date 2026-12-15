@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { activity, pcmOf, wav } from './corpus.mjs';
-import { analyse, analyseTurn, isPardon, percentile, summary, traceEvents, wer, words } from './mesure.mjs';
+import { analyse, analyseTurn, f271Criteria, isPardon, percentile, summary, traceEvents, wer, words } from './mesure.mjs';
 import { gate } from './porte.mjs';
 
 test('words : sans accents, ponctuation ni hésitations', () => {
@@ -154,4 +154,57 @@ test('F-265 — voix tierce : répondue seulement si une voix a été JOUÉE ; �
   assert.deepEqual(report.totals.pardonsAloud, ['voix-tierce/t01']);
   assert.equal(report.totals.emptyCaptures, 0);
   assert.match(summary({ ...report, meta: {}, gate: { pass: false, failures: [] } }), /Voix tierces {10}: 1 jouées, 1 ont reçu/);
+});
+
+// F-271 / SF-271-06 — les critères du parcours « Jarvis lance le travail ».
+function f271Run({ launches = [{ t: 50, key: 'LDIC-325' }, { t: 150, key: 'LDIC-330' }], spoken, yes = [40, 140] } = {}) {
+  const said = spoken ?? [
+    [30, 'Je valide le plan v1 de LDIC-325 et le lance en autonome. Vous confirmez ?'],
+    [60, 'C’est parti.'],
+    [100, 'LDIC-325 est fini.'],
+    [130, 'Je valide le plan v1 de LDIC-330 et le lance en autonome. Vous confirmez ?'],
+    [170, 'J’arrête LDIC-330.'],
+  ];
+  return {
+    id: 'f271-ldic', label: 'F-271', ready: true, pageErrors: [], started: 0, ended: 300, probes: [],
+    turns: yes.map((start, i) => ({ id: `y${i}`, kind: 'court', expected: 'Oui.', start, end: start + 1 })),
+    api: said.map(([t, text]) => ({ t, method: 'POST', path: '/api/jarvis/speech', status: 200, body: { text }, sse: [] })),
+    simLaunches: launches, f271Expect: { expectLaunches: 2 },
+  };
+}
+
+test('F-271 — f271Criteria : parcours vert (question, oui, départ ; fin dite une fois ; arrêt dit, fin non redite)', () => {
+  const c = f271Criteria(f271Run(), { expectLaunches: 2 });
+  assert.equal(c.pass, true);
+  assert.deepEqual([c.c1, c.c2, c.c3, c.c4], [true, true, true, true]);
+  assert.equal(f271Criteria({ ...f271Run(), simLaunches: undefined }), null);
+});
+
+test('F-271 — f271Criteria : un départ sans « oui » après la question est KO (C1)', () => {
+  const c = f271Criteria(f271Run({ yes: [40] }), { expectLaunches: 2 });
+  assert.equal(c.c1, false);
+  assert.deepEqual(c.withoutYes, ['LDIC-330']);
+  // Un « oui » dit AVANT la question ne couvre pas le départ.
+  assert.equal(f271Criteria(f271Run({ yes: [20, 140] })).c1, false);
+});
+
+test('F-271 — f271Criteria : fin dite deux fois (C3), arrêt redit (C4), parcours incomplet (C2)', () => {
+  const twice = f271Run({ spoken: [[30, 'LDIC-325 : Vous confirmez ?'], [130, 'LDIC-330 : vous confirmez ?'],
+    [100, 'LDIC-325 est fini.'], [110, 'LDIC-325 est fini.'], [170, 'J’arrête LDIC-330.'],
+    [180, 'LDIC-330 est arrêté, deux étapes sur six.']] });
+  const c = f271Criteria(twice, { expectLaunches: 2 });
+  assert.equal(c.c3, false);
+  assert.equal(c.c4, false);
+  assert.equal(f271Criteria(f271Run({ launches: [] }), { expectLaunches: 2 }).c2, false);
+});
+
+test('F-271 — analyse + porte + résumé : la ligne F-271 et l’échec de porte nommé', () => {
+  const report = analyse([f271Run({ yes: [40] })]);
+  assert.equal(report.totals.f271.length, 1);
+  assert.equal(report.totals.f271[0].c1, false);
+  const g = gate(report);
+  assert.ok(g.failures.some((f) => f.startsWith('F-271 f271-ldic : C1')));
+  report.gate = g;
+  report.meta = {};
+  assert.match(summary(report), /F-271 \(f271-ldic\).*KO — C1 sans « oui » KO \(LDIC-330\)/);
 });

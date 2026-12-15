@@ -29,5 +29,12 @@ export function gate(report, objectifs = OBJECTIFS) {
   if (t.fallbacks > objectifs.fallbacksMax) {
     failures.push(`${t.fallbacks} repli(s) de transcription ${JSON.stringify(t.fallbackKinds)}`);
   }
+  // F-271 / SF-271-06 — le parcours « Jarvis lance le travail » : un départ sans « oui » est le risque majeur (cadrage §5).
+  for (const f of t.f271 ?? []) {
+    const ko = ['c1', 'c2', 'c3', 'c4'].filter((k) => !f[k]).map((k) => k.toUpperCase());
+    if (ko.length) {
+      failures.push(`F-271 ${f.id} : ${ko.join(', ')}`);
+    }
+  }
   return { pass: failures.length === 0, failures, objectifs };
 }

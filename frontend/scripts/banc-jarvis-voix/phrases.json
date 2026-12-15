@@ -32,7 +32,12 @@
     { "id": "f06", "kind": "normale", "segments": ["Et relance aussi le pipeline de dev de facturation."], "pauses": [] },
     { "id": "f07", "kind": "normale", "segments": ["Arrête facturation."], "pauses": [] },
     { "id": "f08", "kind": "normale", "segments": ["Qu'est-ce qui tourne en ce moment ?"], "pauses": [] },
-    { "id": "f09", "kind": "normale", "segments": ["Relance le pipeline de dev d'agenor."], "pauses": [] }
+    { "id": "f09", "kind": "normale", "segments": ["Relance le pipeline de dev d'agenor."], "pauses": [] },
+    { "id": "l02", "kind": "normale", "segments": ["Sur facturation, prends LDIC-325 et pose-moi le plan."], "pauses": [] },
+    { "id": "l03", "kind": "normale", "segments": ["Sur facturation, valide et lance LDIC-325."], "pauses": [] },
+    { "id": "l04", "kind": "normale", "segments": ["Où en est LDIC-325 ?"], "pauses": [] },
+    { "id": "l05", "kind": "normale", "segments": ["Sur facturation, lance aussi LDIC-330."], "pauses": [] },
+    { "id": "l06", "kind": "normale", "segments": ["Arrête LDIC-330."], "pauses": [] }
   ],
   "scenarios": [
     { "id": "conversation", "label": "Conversation suivie", "voice": "fr-1",
@@ -68,6 +73,16 @@
       "poste": { "nom": "facturation", "tourMs": 45000 },
       "steps": [{ "say": "f04" }, { "say": "n03", "tag": "s1-autre-sujet" }, { "say": "f08", "tag": "s5-qui-tourne" },
         { "say": "f07", "tag": "s6-arret" }, { "say": "f09", "tag": "s7-poste-eteint" }] },
+    { "id": "f271-ldic", "label": "F-271 S1-S7 : tickets, plan, « valide et lance » puis « oui », la course finit et se dit, second ticket, arrêt nommé (poste et courses simulés)", "voice": "george",
+      "poste": { "nom": "facturation", "tourMs": 12000, "script": "f271", "courseMs": 60000 },
+      "voile": false, "f271": { "expectLaunches": 2, "finished": "LDIC-325", "stopped": "LDIC-330" },
+      "steps": [{ "say": "f04", "tag": "s1-tickets" }, { "say": "l02", "tag": "s3-plan", "waitMs": 60000 },
+        { "say": "l03", "tag": "s4-lance", "waitMs": 60000 },
+        { "say": "n07", "tag": "s4-oui", "waitSaid": "confirmez", "waitMs": 90000 },
+        { "say": "l04", "tag": "s5-ou-en-est", "shot": "f271-ldic-course", "pauseMs": 6000, "waitMs": 60000 },
+        { "say": "l05", "tag": "s6-second", "waitSaid": "est fini", "waitMs": 150000 },
+        { "say": "n07", "tag": "s6-oui", "waitSaid": "confirmez", "waitMs": 90000 },
+        { "say": "l06", "tag": "s7-arret", "shot": "f271-ldic-deux-courses", "pauseMs": 8000, "waitMs": 60000 }] },
     { "id": "temoin", "label": "Témoin : micro factice de Chrome (fichier), sans le mélangeur du banc", "voice": "fr-1", "chromeMic": "n02" }
   ]
 }
