@@ -33,7 +33,9 @@ export interface BackgroundProcessesResponse {
 
 /** Un process en cours muet depuis ce délai est dit « silencieux ». */
 export const SILENT_AFTER_MS = 5 * 60_000;
-/** Un process fini reste montré dans le terminal pendant ce délai. */
+/** Un travail réussi s'efface vite du terminal : il n'y a plus rien à y faire (SF-293-05). */
+export const DONE_SHOWN_MS = 2 * 60_000;
+/** Un échec, un arrêt ou une perte de vue reste montré plus longtemps : il ne doit pas passer inaperçu. */
 export const RECENT_END_MS = 30 * 60_000;
 
 /** Ton visuel d'un état : la couleur n'est jamais seule, le mot l'accompagne toujours. */
@@ -131,13 +133,13 @@ export function elapsedLabel(p: BackgroundProcess, now: number): string {
   return duration(end - Date.parse(p.startedAt));
 }
 
-/** Montré dans le terminal : en cours, ou fini depuis moins de 30 min. */
+/** Montré dans le terminal : en cours, réussi depuis moins de 2 min, ou mal fini depuis moins de 30 min. */
 export function isShownInTerminal(p: BackgroundProcess, now: number): boolean {
   if (p.state === 'RUNNING') {
     return true;
   }
   const end = Date.parse(p.endedAt ?? p.lastSignalAt ?? p.startedAt);
-  return Number.isFinite(end) && now - end < RECENT_END_MS;
+  return Number.isFinite(end) && now - end < (p.state === 'DONE' ? DONE_SHOWN_MS : RECENT_END_MS);
 }
 
 /** « 45 s », « 12 min », « 2 h 05 », « 3 j ». */

@@ -1107,9 +1107,11 @@ Un audit, une collecte, un build qui tournent sur un poste sans bloquer le termi
 sans rien ouvrir. Composant unique `app-background-processes`, deux usages :
 
 - **Terminal** (`variant="terminal"`) : bande au-dessus du fil, **hors défilement**, bornée à 38 vh. Travaux du
-  poste en cours ou finis depuis 30 min ; 3 lignes puis « + N autres ». **Absente** quand il n'y a rien.
+  poste en cours, réussis depuis 2 min, ou mal finis (échec, arrêt, perdu de vue) depuis 30 min ; 3 lignes puis
+  « + N autres ». Une ligne finie porte une **croix** (44 px, encre secondaire, à droite, hors du bouton de
+  dépliage) qui la retire tout de suite, sur cet appareil (SF-293-05) ; jamais sur un travail en cours. **Absente** quand il n'y a rien.
 - **Voir travailler** (`variant="panel"`, `skin="light"`) : entre la barre et l'écran, tous les postes et tous les
-  sujets des dernières 24 h, poste et sujet affichés ; message d'attente quand c'est vide.
+  sujets des dernières 24 h (même retirés du terminal, sans croix), poste et sujet affichés ; message d'attente quand c'est vide.
 
 **Une ligne** : icône d'état · **nom** · **état en mot** · pourcentage (chiffres tabulaires) ; barre fine (6 px) ;
 méta en encre secondaire — compte (`12/48 comptes`), débit (`1,0 comptes/min`), fin estimée (`fin dans ~36 min`),
