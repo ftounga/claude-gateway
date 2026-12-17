@@ -34,9 +34,12 @@ public record BedrockProperties(
 
     public static final String DEFAULT_REGION = "eu-west-3";
     public static final String DEFAULT_PREFIX = "global.anthropic.";
-    /** Vérifiées par un vrai appel le 2026-11-26 (cadrage F-277 §2). */
+    /** Contrôle de liaison du raisonnement : accepté par Bedrock depuis (au plus tard) le 2026-12-17 (SF-277-04). */
+    public static final String BINDING_CONTROLS_BETA = "thinking-binding-controls-2026-08-01";
+    /** Vérifiées par un vrai appel le 2026-11-26 (cadrage F-277 §2), la dernière le 2026-12-17. */
     public static final List<String> DEFAULT_BETAS = List.of("context-management-2025-06-27",
-            "mid-conversation-output-config-2026-07-01", "thinking-display-updates-2026-08-18");
+            "mid-conversation-output-config-2026-07-01", "thinking-display-updates-2026-08-18",
+            BINDING_CONTROLS_BETA);
     /** Profils dont le nom n'est pas {@code prefixe + id} (liste {@code list-inference-profiles} du 2026-11-26). */
     public static final Map<String, String> DEFAULT_OVERRIDES = Map.of(
             "claude-haiku-4-5", "global.anthropic.claude-haiku-4-5-20251001-v1:0",

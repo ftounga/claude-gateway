@@ -91,6 +91,32 @@ class BedrockLiveTest {
         assertThat(turn.outputTokens()).isPositive();
     }
 
+    /** SF-277-04 — un tour passé modifié n'échoue plus : son raisonnement seul est écarté, et compté. */
+    @Test
+    void aChangedPastTurnOnlyLosesItsOwnReasoning() {
+        AnthropicProperties roomy = new AnthropicProperties("unused", null, null, null, null, 4000, 4000,
+                Duration.ofSeconds(120), Duration.ofSeconds(120), 2);
+        AnthropicAgentProvider agent = new AnthropicAgentProvider(channel.anthropicProperties(roomy),
+                AgentApiFeaturesProperties.defaults(), channel.restClientBuilder(RestClient.builder()));
+        String question = "Trouve le plus petit entier n > 200 tel que n, n+2, n+6 et n+8 soient premiers.";
+        AgentTurn first = agent.nextTurn(new AgentTurnRequest("claude-opus-5-5", "Sois précis.",
+                List.of(AgentMessage.userText(question)), List.of(), null));
+        List<AgentContentBlock> answer = new java.util.ArrayList<>(first.reasoning());
+        answer.add(new AgentContentBlock.Text(first.text()));
+        org.junit.jupiter.api.Assumptions.assumeFalse(first.reasoning().isEmpty());
+
+        AgentTurn same = agent.nextTurn(new AgentTurnRequest("claude-opus-5-5", "Sois précis.",
+                List.of(AgentMessage.userText(question), AgentMessage.assistant(answer),
+                        AgentMessage.userText("Et le suivant ?")), List.of(), null));
+        AgentTurn changed = agent.nextTurn(new AgentTurnRequest("claude-opus-5-5", "Sois précis.",
+                List.of(AgentMessage.userText(question + " Merci."), AgentMessage.assistant(answer),
+                        AgentMessage.userText("Et le suivant ?")), List.of(), null));
+
+        assertThat(same.droppedThinkingBlocks()).isZero();
+        assertThat(changed.droppedThinkingBlocks()).isPositive();
+        assertThat(changed.text()).isNotBlank();
+    }
+
     @Test
     void chatCompletionNonStreamedAndStreamed() {
         AnthropicProvider chat = new AnthropicProvider(channel.anthropicProperties(anthropic),

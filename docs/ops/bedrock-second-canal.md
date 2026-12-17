@@ -12,7 +12,7 @@ Bedrock sert les mêmes modèles Claude que l'API Anthropic, avec le profil d'in
 | `APP_AI_BEDROCK_REGION` | `eu-west-3` | Région de l'appel. |
 | `APP_AI_BEDROCK_MODEL_PREFIX` | `global.anthropic.` | Profil d'inférence. `eu.anthropic.` assure la résidence UE, au prix de +10 %. |
 | `APP_AI_BEDROCK_OPEN_MINUTES` | `15` | Disjoncteur : temps passé sur Bedrock après une panne de crédit ou de clé. Ensuite, la passerelle retente Anthropic. |
-| `APP_AI_BEDROCK_ALLOWED_BETAS` | 3 bêtas vérifiées | Bêtas Anthropic transmises à Bedrock. Les autres sont retirées. |
+| `APP_AI_BEDROCK_ALLOWED_BETAS` | 4 bêtas vérifiées | Bêtas Anthropic transmises à Bedrock. Les autres sont retirées. |
 
 Les trois modes :
 
@@ -123,8 +123,7 @@ propre taux), compte AWS partagé avec legalCase.
   une note INFO est journalisée au plus toutes les 10 min.
 - **Files API** : une pièce jointe envoyée par `file_id` est remplacée par une note « pièce jointe indisponible ».
   L'envoi d'un fichier (`uploadFile`) reste sur Anthropic.
-- **Fonctions absentes** : repli serveur (`fallbacks`), diagnostic de cache et contrôle de liaison du raisonnement.
-  Elles sont retirées du corps envoyé à Bedrock.
+- **Fonctions absentes** : repli serveur (`fallbacks`) et diagnostic de cache. Elles sont retirées du corps envoyé à Bedrock.
 - **Managed Agents** : ils restent sur Anthropic.
 - **BYOK** : un client qui a sa propre clé Anthropic n'est **jamais** servi sur le compte AWS de la plateforme.
 
