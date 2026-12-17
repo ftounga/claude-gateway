@@ -46,6 +46,19 @@ class BedrockRequestAdapterTest {
         assertThat(out.path("messages").get(0).path("content").asText()).isEqualTo("bonjour");
     }
 
+    /** SF-277-04 : avec sa bêta, la liaison du raisonnement voyage — un bloc invalide est écarté seul. */
+    @Test
+    void keepsTheThinkingBindingWhenItsBetaIsAllowed() throws Exception {
+        assertThat(BedrockProperties.defaults().allowedBetas()).contains(BedrockProperties.BINDING_CONTROLS_BETA);
+        ObjectNode out = clean("""
+                {"thinking":{"type":"adaptive","block_binding":{"prefix_mismatch_behavior":"drop_block"}},
+                 "messages":[{"role":"user","content":"x"}]}
+                """, List.of(BedrockProperties.BINDING_CONTROLS_BETA));
+
+        assertThat(out.path("thinking").path("block_binding").path("prefix_mismatch_behavior").asText())
+                .isEqualTo("drop_block");
+    }
+
     @Test
     void dropsServerToolsAndKeepsTheCacheMarkerOnTheLastClientTool() throws Exception {
         ObjectNode out = clean("""

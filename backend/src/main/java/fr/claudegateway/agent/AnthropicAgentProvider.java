@@ -1385,7 +1385,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
         try {
             String message = MAPPER.readTree(ex.getResponseBodyAsString()).path("error").path("message")
                     .asText("");
-            return message.length() <= 300 ? message : message.substring(0, 300) + "…";
+            return message.length() <= 600 ? message : message.substring(0, 600) + "…";
         } catch (com.fasterxml.jackson.core.JsonProcessingException | IllegalArgumentException e) {
             return "";
         }

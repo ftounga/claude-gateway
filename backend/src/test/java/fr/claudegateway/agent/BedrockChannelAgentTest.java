@@ -92,6 +92,27 @@ class BedrockChannelAgentTest {
         server.verify();
     }
 
+    /** SF-277-04 : la liaison et sa bêta partent ; ce que Bedrock écarte est compté (mesure SF-276-01). */
+    @Test
+    void asksBedrockToDropOnlyTheInvalidReasoningAndCountsIt() {
+        build();
+        server.expect(requestTo(INVOKE))
+                .andExpect(jsonPath("$.thinking.block_binding.prefix_mismatch_behavior").value("drop_block"))
+                .andExpect(jsonPath("$.anthropic_beta[?(@ == 'thinking-binding-controls-2026-08-01')]").exists())
+                .andRespond(withSuccess("""
+                        {"model":"claude-opus-5-5","id":"msg_bdrk_3","content":[{"type":"text","text":"ok"}],
+                         "stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1},
+                         "input_transformations":[{"type":"thinking_dropped","path":"messages.1.content.0",
+                                                   "reason":"prefix_binding_mismatch"}]}
+                        """, MediaType.APPLICATION_JSON));
+
+        AgentTurn turn = provider.nextTurn(request());
+
+        assertThat(turn.text()).isEqualTo("ok");
+        assertThat(turn.droppedThinkingBlocks()).isEqualTo(1);
+        server.verify();
+    }
+
     @Test
     void readsTheEventStreamLikeTheAnthropicSse() {
         build();

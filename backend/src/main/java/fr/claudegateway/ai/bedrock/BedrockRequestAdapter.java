@@ -138,7 +138,10 @@ public final class BedrockRequestAdapter implements ClientHttpRequestInterceptor
     ObjectNode clean(ObjectNode body, List<String> betas) {
         ObjectNode out = body.deepCopy();
         DROPPED_FIELDS.forEach(out::remove);
-        if (out.get("thinking") instanceof ObjectNode thinking) {
+        // SF-277-04 : la liaison voyage avec sa bêta. Sans elle, un seul bloc de raisonnement devenu invalide fait
+        // refuser tout l'appel, et la boucle relance sans AUCUN raisonnement.
+        if (!betas.contains(BedrockProperties.BINDING_CONTROLS_BETA)
+                && out.get("thinking") instanceof ObjectNode thinking) {
             thinking.remove("block_binding");
         }
         int removedTools = cleanTools(out);
