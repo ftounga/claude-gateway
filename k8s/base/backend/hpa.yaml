@@ -17,7 +17,12 @@ spec:
   # Cette regle (pool x maxReplicas <= 30) est VERIFIEE par
   # backend/src/test/java/fr/claudegateway/health/KubernetesCapacityManifestTest (F-118 / SF-118-02) :
   # remonter ce plafond sans baisser le pool fait echouer la suite backend, avant tout deploiement.
-  maxReplicas: 3
+  #
+  # SF-118-04 (2026-12-17, decision PO) : plafond = plancher = 2, nombre de pods FIXE. Le CPU des
+  # redemarrages faisait creer un 3e pod, detruit ~6 min plus tard : le canal du poste qui s'y etait
+  # connecte tombait avec lui, et le tour en cours s'arretait (« le poste ne repond plus »). Ne pas
+  # remonter sans avoir regle le sort des postes connectes au pod retire.
+  maxReplicas: 2
   metrics:
     - type: Resource
       resource:

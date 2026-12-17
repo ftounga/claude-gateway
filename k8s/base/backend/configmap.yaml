@@ -29,7 +29,7 @@ data:
   # atelier/) pour la persistance entre redémarrages. Défaut `in-memory` réservé aux tests.
   APP_ATELIER_STORAGE: "s3"
   # F-38 — Registre des connexions runner. `pg-notify` est OBLIGATOIRE dès qu'il peut y avoir plus
-  # d'un pod : l'HPA de ce déploiement va jusqu'à 4 replicas. Avec le défaut `in-memory`,
+  # d'un pod : ce déploiement tourne sur 2 replicas fixes. Avec le défaut `in-memory`,
   # `findRemote()` rend toujours vide et le relais inter-pods de SF-38-12/13 reste INERTE — le mode
   # RUNNER retomberait sur `runner_not_on_this_node` dès le second pod, comme avant le relais.
   APP_RUNNER_REGISTRY: "pg-notify"
@@ -119,7 +119,7 @@ data:
   # avec legalcase ; a 30 x jusqu'a 4 pods (~120 connexions) la base epuisait ses slots
   # (« remaining connection slots are reserved »), empechait les pods de demarrer (crash-loop Liquibase)
   # ET faisait tomber legalcase (alarmes error-rate + downtime Sentry). Budget cible cote claude-gateway :
-  # <= 30 connexions (10 x plafond HPA 3). NE PAS remonter sans coordonner avec la capacite RDS partagee.
+  # 20 connexions (10 x plafond HPA 2, SF-118-04 ; budget 30). NE PAS remonter sans coordonner avec la capacite RDS partagee.
   # Garde-fou : KubernetesCapacityManifestTest (F-118 / SF-118-02) relit ce fichier ET hpa.yaml et
   # echoue si le PRODUIT pool x maxReplicas depasse 30 — la multiplication que personne ne lisait
   # le 2026-09-16.
