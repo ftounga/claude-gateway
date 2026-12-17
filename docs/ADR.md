@@ -603,8 +603,10 @@ via des profils d'inférence `global.anthropic.<modèle>` (prix identiques à l'
 3. **Modes** `off` / `auto` (défaut) / `bedrock`, disjoncteur de 15 min après une panne de crédit ou de clé ; un
    client BYOK n'est **jamais** servi sur le compte AWS de la plateforme.
 4. **Capacités absentes de Bedrock** (recherche et lecture web côté serveur, Files API, repli serveur
-   `fallbacks`, diagnostic de cache, contrôle de liaison du raisonnement) : non proposées sur ce canal, jamais
-   réimplémentées (Provider-First).
+   `fallbacks`, diagnostic de cache) : non proposées sur ce canal, jamais réimplémentées (Provider-First). Le contrôle
+   de liaison du raisonnement y est accepté depuis le 2026-12-17 (SF-277-04).
+5. **Modèle surchargé (2026-12-17, SF-277-05, décision PO)** : l'appel est rejoué sur le même modèle par un autre accès
+   (`us.`), puis sur Opus 5 ; un changement de modèle est toujours dit dans la réponse. Même fournisseur, même famille.
 
 **Conséquences.** Deux factures fournisseur (Anthropic, AWS) ; `usage_turns.provider` dit quel canal a servi chaque
 tour. Le rapprochement de la facture AWS reste hors périmètre. Les Managed Agents (cloud Anthropic) n'ont pas

@@ -29,17 +29,23 @@ public class BedrockChannel {
     /** Constructeur d'injection — désigné explicitement, la classe en ayant deux. */
     @Autowired
     public BedrockChannel(BedrockProperties properties) {
-        this(properties, BedrockSigner.aws(properties.region()));
+        this(properties, signersByRegion());
     }
 
     /** Variante de test : signataire fourni. */
     public static BedrockChannel withSigner(BedrockProperties properties, BedrockSigner signer) {
-        return new BedrockChannel(properties, signer);
+        return new BedrockChannel(properties, region -> signer);
     }
 
-    private BedrockChannel(BedrockProperties properties, BedrockSigner signer) {
+    /** Un signataire par région (SF-277-05) : une route de secours se signe pour SA région. */
+    private static java.util.function.Function<String, BedrockSigner> signersByRegion() {
+        java.util.Map<String, BedrockSigner> signers = new java.util.concurrent.ConcurrentHashMap<>();
+        return region -> signers.computeIfAbsent(region, BedrockSigner::aws);
+    }
+
+    private BedrockChannel(BedrockProperties properties, java.util.function.Function<String, BedrockSigner> signers) {
         this.properties = properties;
-        this.adapter = new BedrockRequestAdapter(properties, signer);
+        this.adapter = new BedrockRequestAdapter(properties, signers, java.time.Clock.systemUTC());
     }
 
     public BedrockProperties properties() {
@@ -50,7 +56,8 @@ public class BedrockChannel {
     public AnthropicProperties anthropicProperties(AnthropicProperties source) {
         return new AnthropicProperties(IAM_PLACEHOLDER_KEY, properties.baseUrl(), source.version(),
                 source.defaultModel(), source.fastModel(), source.models(), source.maxTokens(),
-                source.agentMaxTokens(), source.timeout(), source.agentTimeout(), source.agentMaxAttempts());
+                source.agentMaxTokens(), source.timeout(), source.agentTimeout(),
+                properties.agentMaxAttempts());
     }
 
     /** Un client HTTP doté de l'adaptateur, cloné : le constructeur partagé n'est jamais modifié. */

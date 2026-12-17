@@ -63,13 +63,26 @@ public final class BedrockRequestAdapter implements ClientHttpRequestInterceptor
     private static final long SERVER_TOOLS_LOG_PERIOD_MS = 10 * 60_000L;
 
     private final BedrockProperties properties;
-    private final BedrockSigner signer;
+    private final java.util.function.Function<String, BedrockSigner> signers;
+    private final java.time.Clock clock;
+    /** Route de secours en service, par modèle demandé (SF-277-05) : partagée par tous les appels du pod. */
+    private final Map<String, Hold> holds = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.concurrent.atomic.AtomicLong lastServerToolsLog =
             new java.util.concurrent.atomic.AtomicLong(Long.MIN_VALUE / 2);
 
     public BedrockRequestAdapter(BedrockProperties properties, BedrockSigner signer) {
+        this(properties, region -> signer, java.time.Clock.systemUTC());
+    }
+
+    BedrockRequestAdapter(BedrockProperties properties, java.util.function.Function<String, BedrockSigner> signers,
+            java.time.Clock clock) {
         this.properties = properties;
-        this.signer = signer;
+        this.signers = signers;
+        this.clock = clock;
+    }
+
+    /** Une route de secours tenue jusqu'à {@code until}. */
+    private record Hold(BedrockProperties.Route route, java.time.Instant until) {
     }
 
     @Override
@@ -86,15 +99,128 @@ public final class BedrockRequestAdapter implements ClientHttpRequestInterceptor
         }
         String model = json.path("model").asText("");
         boolean stream = json.path("stream").asBoolean(false);
-        byte[] bedrockBody = MAPPER.writeValueAsBytes(clean(json, betas(request.getHeaders())));
+        ObjectNode cleaned = clean(json, betas(request.getHeaders()));
+        byte[] bedrockBody = MAPPER.writeValueAsBytes(cleaned);
 
-        URI uri = URI.create(properties.baseUrl() + "/model/"
-                + URLEncoder.encode(properties.profileFor(model), StandardCharsets.UTF_8)
+        List<BedrockProperties.Route> routes = properties.routesFor(model);
+        BedrockProperties.Route primary = routes.get(0);
+        ClientHttpResponse failure = null;
+        IOException unreachable = null;
+        for (BedrockProperties.Route route : inOrder(model, routes)) {
+            boolean sameModel = route == primary || route.serves(model);
+            ClientHttpResponse response;
+            try {
+                response = send(route, sameModel ? bedrockBody
+                        : MAPPER.writeValueAsBytes(withoutEffortDirectives(cleaned)), stream, execution);
+                if (!response.getStatusCode().isError()) {
+                    served(model, primary, route);
+                    closeQuietly(failure);
+                    return response;
+                }
+            } catch (IOException ex) {
+                if (route == primary) {
+                    closeQuietly(failure);
+                    throw ex; // Délai ou réseau de la route normale : chemin habituel, rien n'est rejoué en double.
+                }
+                log.warn("Route Bedrock de secours injoignable (profil={}, région={}) : {}", route.profile(),
+                        route.region(), ex.getClass().getSimpleName());
+                unreachable = ex;
+                continue;
+            }
+            int status = response.getStatusCode().value();
+            boolean overloaded = status == 429 || status == 529;
+            boolean routeRefused = status == 401 || status == 403 || status == 404;
+            if (!overloaded && sameModel && (route == primary || !routeRefused)) {
+                // La requête elle-même est en cause : un autre accès au même modèle dirait la même chose.
+                closeQuietly(failure);
+                return response;
+            }
+            log.warn("Route Bedrock en échec (modèle={}, profil={}, région={}, statut={}).", model, route.profile(),
+                    route.region(), status);
+            if (failure == null || route == primary) {
+                closeQuietly(failure);
+                failure = response; // L'erreur rendue est celle de la route normale.
+            } else {
+                closeQuietly(response);
+            }
+        }
+        if (failure == null) {
+            throw unreachable;
+        }
+        return failure;
+    }
+
+    /** La route tenue d'abord s'il y en a une, puis les autres dans l'ordre configuré. */
+    private List<BedrockProperties.Route> inOrder(String model, List<BedrockProperties.Route> routes) {
+        Hold hold = holds.get(model);
+        if (hold == null || !clock.instant().isBefore(hold.until()) || !routes.contains(hold.route())) {
+            return routes;
+        }
+        List<BedrockProperties.Route> ordered = new ArrayList<>(routes.size());
+        ordered.add(hold.route());
+        routes.stream().filter(route -> !route.equals(hold.route())).forEach(ordered::add);
+        return ordered;
+    }
+
+    /** Retient la route qui a servi ; la tenue n'est pas prolongée, pour revenir à la route normale à l'heure dite. */
+    private void served(String model, BedrockProperties.Route primary, BedrockProperties.Route route) {
+        if (route.equals(primary)) {
+            if (holds.remove(model) != null) {
+                log.warn("Route Bedrock normale de retour (modèle={}).", model);
+            }
+            return;
+        }
+        Hold current = holds.get(model);
+        if (current != null && current.route().equals(route) && clock.instant().isBefore(current.until())) {
+            return;
+        }
+        holds.put(model, new Hold(route, clock.instant().plus(properties.routeHold())));
+        log.warn("Route Bedrock de secours en service (modèle demandé={}, profil={}, région={}) pendant {} min.", model,
+                route.profile(), route.region(), properties.routeHoldMinutes());
+    }
+
+    private static void closeQuietly(ClientHttpResponse response) {
+        if (response != null) {
+            response.close();
+        }
+    }
+
+    /**
+     * Le corps pour un modèle de repli (SF-277-05). Les consignes d'effort glissées dans la conversation ne sont
+     * comprises que des modèles récents (Opus 5 : « Extra inputs are not permitted ») : la dernière, qui est celle en
+     * vigueur, passe à la racine.
+     */
+    static ObjectNode withoutEffortDirectives(ObjectNode body) {
+        ObjectNode out = body.deepCopy();
+        if (out.get("messages") instanceof ArrayNode messages) {
+            JsonNode inEffect = null;
+            for (Iterator<JsonNode> it = messages.elements(); it.hasNext();) {
+                JsonNode message = it.next();
+                if ("system".equals(message.path("role").asText("")) && message.has("output_config")) {
+                    inEffect = message.get("output_config");
+                    it.remove();
+                }
+            }
+            if (inEffect instanceof ObjectNode effort) {
+                if (out.get("output_config") instanceof ObjectNode root) {
+                    root.setAll(effort);
+                } else {
+                    out.set("output_config", effort);
+                }
+            }
+        }
+        return out;
+    }
+
+    private ClientHttpResponse send(BedrockProperties.Route route, byte[] bedrockBody, boolean stream,
+            ClientHttpRequestExecution execution) throws IOException {
+        URI uri = URI.create(properties.baseUrlFor(route.region()) + "/model/"
+                + URLEncoder.encode(route.profile(), StandardCharsets.UTF_8)
                 + (stream ? "/invoke-with-response-stream" : "/invoke"));
         Map<String, List<String>> toSign = new LinkedHashMap<>();
         toSign.put("Content-Type", List.of(MediaType.APPLICATION_JSON_VALUE));
         toSign.put("Accept", List.of(stream ? "application/vnd.amazon.eventstream" : MediaType.APPLICATION_JSON_VALUE));
-        Map<String, List<String>> signed = signer.sign(uri, toSign, bedrockBody);
+        Map<String, List<String>> signed = signers.apply(route.region()).sign(uri, toSign, bedrockBody);
 
         HttpHeaders headers = new HttpHeaders();
         signed.forEach((name, values) -> {

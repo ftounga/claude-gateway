@@ -71,7 +71,7 @@ class AnthropicPropertiesTest {
         assertThat(withAgentTenacity(null, null).agentMaxAttempts()).isEqualTo(3);
         assertThat(withAgentTenacity(null, 0).agentMaxAttempts()).isEqualTo(3);
         assertThat(withAgentTenacity(null, -4).agentMaxAttempts()).isEqualTo(3);
-        assertThat(withAgentTenacity(null, 99).agentMaxAttempts()).isEqualTo(5);
+        assertThat(withAgentTenacity(null, 99).agentMaxAttempts()).isEqualTo(8);
         assertThat(withAgentTenacity(null, 2).agentMaxAttempts()).isEqualTo(2);
     }
 }

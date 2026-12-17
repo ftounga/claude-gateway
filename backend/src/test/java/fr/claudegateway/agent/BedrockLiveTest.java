@@ -117,6 +117,37 @@ class BedrockLiveTest {
         assertThat(changed.text()).isNotBlank();
     }
 
+    /** SF-277-05 — chaque route de secours d'Opus 5.5 répond vraiment, consignes d'effort au milieu comprises. */
+    @Test
+    void everyRescueRouteOfOpus55Answers() {
+        for (BedrockProperties.Route route : BedrockProperties.defaults().routesFor("claude-opus-5-5")) {
+            java.util.concurrent.atomic.AtomicBoolean normalDown = new java.util.concurrent.atomic.AtomicBoolean();
+            BedrockProperties only = new BedrockProperties(null, null, null, null,
+                    java.util.Map.of("claude-opus-5-5", "global.anthropic.inexistant"), null, null,
+                    java.util.Map.of("claude-opus-5-5", List.of(route.profile() + "@" + route.region())), null, 1);
+            // La route normale est rendue surchargée localement : seule la route de secours part chez AWS.
+            RestClient.Builder builder = new BedrockChannel(only).restClientBuilder(RestClient.builder())
+                    .requestInterceptor((request, body, execution) -> {
+                        if (request.getURI().getPath().contains("inexistant")) {
+                            normalDown.set(true);
+                            return new org.springframework.mock.http.client.MockClientHttpResponse(new byte[0],
+                                    org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
+                        }
+                        return execution.execute(request, body);
+                    });
+            AnthropicAgentProvider agent = new AnthropicAgentProvider(channel.anthropicProperties(anthropic),
+                    AgentApiFeaturesProperties.defaults(), builder);
+            AgentTurn turn = agent.nextTurn(new AgentTurnRequest("claude-opus-5-5", "Réponds en un mot.",
+                    List.of(AgentMessage.userText("Dis oui."),
+                            AgentMessage.assistant(List.of(new AgentContentBlock.Text("Oui."))),
+                            AgentMessage.effort("low"), AgentMessage.userText("Redis-le.")), List.of(), null));
+            System.out.println("ROUTE " + route + " -> " + turn.servedModel());
+            assertThat(normalDown).isTrue();
+            assertThat(route.profile()).endsWith(turn.servedModel());
+            assertThat(turn.outputTokens()).isPositive();
+        }
+    }
+
     @Test
     void chatCompletionNonStreamedAndStreamed() {
         AnthropicProvider chat = new AnthropicProvider(channel.anthropicProperties(anthropic),
