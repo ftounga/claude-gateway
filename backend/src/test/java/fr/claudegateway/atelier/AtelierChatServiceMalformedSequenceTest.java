@@ -144,6 +144,10 @@ class AtelierChatServiceMalformedSequenceTest {
         assertThat(agentProvider.messageSnapshots.get(0)).contains("SIG-signe-par-le-fournisseur");
         assertThat(agentProvider.messageSnapshots.get(1)).doesNotContain("SIG-signe-par-le-fournisseur")
                 .contains("read_file");
+        // F-277 / SF-277-06 : la conversation rebâtie finit par l'utilisateur, jamais par une réponse.
+        java.util.List<fr.claudegateway.agent.AgentMessage> sent = agentProvider.lastRequest.messages();
+        assertThat(sent.get(sent.size() - 1).role()).isEqualTo("user");
+        assertThat(sent.get(sent.size() - 1).content().toString()).contains("continue");
     }
 
     @Test

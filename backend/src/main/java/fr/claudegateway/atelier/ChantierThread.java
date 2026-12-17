@@ -66,6 +66,10 @@ public final class ChantierThread {
      * Regroupe par tour : un message utilisateur qui suit une réponse de son fil ouvre un tour neuf ; tout
      * le reste (précisions, réponse) prolonge le tour en cours de son fil. Les tours sont rendus dans l'ordre
      * de leur premier message.
+     *
+     * <p>Exception (F-277 / SF-277-06) : un tour resté <b>sans réponse</b> (panne) n'absorbe pas un message envoyé
+     * après qu'un autre fil a commencé <i>et</i> fini un tour — ce message passerait avant une réponse déjà lue, et la
+     * conversation ne finirait plus par lui.</p>
      */
     public static List<AtelierMessage> byTurn(List<AtelierMessage> messages) {
         if (messages == null || messages.size() < 2) {
@@ -79,9 +83,9 @@ public final class ChantierThread {
             List<AtelierMessage> turn = current.get(lane);
             boolean user = !ASSISTANT.equalsIgnoreCase(message.getRole());
             if (turn == null || (user && ASSISTANT.equalsIgnoreCase(turn.get(turn.size() - 1).getRole()))) {
-                turn = new ArrayList<>();
-                turns.add(turn);
-                current.put(lane, turn);
+                turn = open(turns, current, lane);
+            } else if (user && answeredSince(turns, turn)) {
+                turn = open(turns, current, lane);
             } else if (turn != turns.get(turns.size() - 1)) {
                 reordered = true;
             }
@@ -93,6 +97,25 @@ public final class ChantierThread {
         List<AtelierMessage> ordered = new ArrayList<>(messages.size());
         turns.forEach(ordered::addAll);
         return ordered;
+    }
+
+    private static List<AtelierMessage> open(List<List<AtelierMessage>> turns,
+            Map<Integer, List<AtelierMessage>> current, Integer lane) {
+        List<AtelierMessage> turn = new ArrayList<>();
+        turns.add(turn);
+        current.put(lane, turn);
+        return turn;
+    }
+
+    /** Vrai si un tour ouvert après {@code turn} a déjà sa réponse. */
+    private static boolean answeredSince(List<List<AtelierMessage>> turns, List<AtelierMessage> turn) {
+        for (int i = turns.size() - 1; i >= 0 && turns.get(i) != turn; i--) {
+            List<AtelierMessage> later = turns.get(i);
+            if (ASSISTANT.equalsIgnoreCase(later.get(later.size() - 1).getRole())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Le fil commun a sa propre clef ({@code 0}) : un numéro de chantier est toujours ≥ 1. */
