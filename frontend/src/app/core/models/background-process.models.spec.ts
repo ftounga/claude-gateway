@@ -52,10 +52,14 @@ describe('background-process.models (F-293)', () => {
     expect(elapsedLabel(proc({ state: 'DONE', endedAt: ago(2 * 60_000) }), NOW)).toBe('10 min');
   });
 
-  it('le terminal montre les travaux en cours et ceux finis depuis moins de 30 min', () => {
-    expect(isShownInTerminal(proc(), NOW)).toBeTrue();
-    expect(isShownInTerminal(proc({ state: 'DONE', endedAt: ago(10 * 60_000) }), NOW)).toBeTrue();
-    expect(isShownInTerminal(proc({ state: 'DONE', endedAt: ago(45 * 60_000) }), NOW)).toBeFalse();
+  it('le terminal montre ce qui tourne, une réussite 2 min, un problème 30 min (SF-293-05)', () => {
+    expect(isShownInTerminal(proc({ lastSignalAt: ago(3 * 3_600_000) }), NOW)).toBeTrue();
+    expect(isShownInTerminal(proc({ state: 'DONE', endedAt: ago(60_000) }), NOW)).toBeTrue();
+    expect(isShownInTerminal(proc({ state: 'DONE', endedAt: ago(3 * 60_000) }), NOW)).toBeFalse();
+    for (const state of ['FAILED', 'KILLED', 'LOST'] as const) {
+      expect(isShownInTerminal(proc({ state, endedAt: ago(10 * 60_000) }), NOW)).withContext(state).toBeTrue();
+      expect(isShownInTerminal(proc({ state, endedAt: ago(45 * 60_000) }), NOW)).withContext(state).toBeFalse();
+    }
   });
 
   it('durées lisibles', () => {

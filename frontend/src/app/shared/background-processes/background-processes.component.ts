@@ -20,6 +20,8 @@ interface ProcessRow {
   eta: string | null;
   elapsed: string;
   where: string | null;
+  /** Fini, dans le terminal : une croix le retire. */
+  dismissible: boolean;
 }
 
 /** Lignes montrées d'emblée dans le terminal ; le reste derrière « +N ». */
@@ -36,8 +38,9 @@ const ICONS: Record<ProcessTone, string> = {
 /**
  * **Les travaux de fond, d'un coup d'œil** (F-293 / SF-293-04) — DESIGN_SYSTEM.md §26.
  *
- * <p>`variant="terminal"` : la bande au-dessus du fil du terminal — travaux du poste en cours ou finis depuis
- * 30 min, 3 lignes puis « +N », absente quand il n'y a rien. `variant="panel"` : « Voir travailler », tous les
+ * <p>`variant="terminal"` : la bande au-dessus du fil du terminal — travaux du poste en cours, réussis
+ * depuis 2 min ou mal finis depuis 30 min, chacun retirable d'une croix une fois fini (SF-293-05) ; 3 lignes puis
+ * « +N », absente quand il n'y a rien. `variant="panel"` : « Voir travailler », tous les
  * postes, tous les sujets, 24 h.</p>
  *
  * <p>Chaque ligne : état en mot ET en couleur, barre et pourcentage (ou une barre indéterminée sans total),
@@ -108,6 +111,12 @@ const ICONS: Record<ProcessTone, string> = {
                   {{ isOpen(row.process.id) ? 'expand_less' : 'expand_more' }}
                 </mat-icon>
               </button>
+              @if (row.dismissible) {
+                <button type="button" class="bgp__dismiss" [attr.aria-label]="'Retirer ' + row.process.name + ' du bandeau'"
+                        title="Retirer du bandeau" (click)="dismiss(row.process.id)">
+                  <mat-icon aria-hidden="true">close</mat-icon>
+                </button>
+              }
               @if (isOpen(row.process.id)) {
                 <div class="bgp__tail" [id]="'bgp-tail-' + row.process.id">
                   @if (row.process.tail.length) {
@@ -154,8 +163,10 @@ export class BackgroundProcessesComponent {
     const now = this.now();
     const terminal = this.variant() === 'terminal';
     const current = this.workspaceId();
+    const dismissed = new Set(this.service.dismissed());
     return (this.watch()?.processes() ?? [])
-      .filter((p) => !terminal || isShownInTerminal(p, now))
+      .filter((p) => !terminal
+        || (isShownInTerminal(p, now) && (p.state === 'RUNNING' || !dismissed.has(p.id))))
       .map((p) => {
         const tone = processTone(p, now);
         return {
@@ -169,6 +180,7 @@ export class BackgroundProcessesComponent {
           eta: etaLabel(p, now),
           elapsed: elapsedLabel(p, now),
           where: this.where(p, terminal, current),
+          dismissible: terminal && p.state !== 'RUNNING',
         };
       });
   });
@@ -217,6 +229,11 @@ export class BackgroundProcessesComponent {
       next.add(id);
     }
     this.open.set(next);
+  }
+
+  /** Retire une ligne finie du bandeau ; « Voir travailler » la garde. */
+  dismiss(id: string): void {
+    this.service.dismiss(id);
   }
 
   /** Relit tout de suite (fin de tour : un travail vient peut-être d'être lancé). */

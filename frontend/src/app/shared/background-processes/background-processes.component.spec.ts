@@ -4,6 +4,7 @@ import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
 import { BackgroundProcess } from '../../core/models/background-process.models';
+import { DISMISSED_KEY } from '../../core/services/background-process.service';
 import { HostPresenceService } from '../../core/services/host-presence.service';
 import { BackgroundProcessesComponent } from './background-processes.component';
 
@@ -48,9 +49,15 @@ describe('BackgroundProcessesComponent (F-293)', () => {
     fixture.detectChanges();
   }
 
+  beforeEach(() => {
+    localStorage.removeItem(DISMISSED_KEY);
+    clock.set(Date.now());
+  });
+
   afterEach(() => {
     fixture.destroy();
     http.verify();
+    localStorage.removeItem(DISMISSED_KEY);
   });
 
   it('terminal : absent quand rien ne tourne', () => {
@@ -131,6 +138,52 @@ describe('BackgroundProcessesComponent (F-293)', () => {
     expect(row.textContent).toContain('EDENRED');
     expect(row.textContent).toContain('sujet Audit');
     expect(row.textContent).toContain('Terminé');
+  });
+
+  it('une réussite s\'efface seule après 2 min, sans nouvel appel ; un échec reste', () => {
+    const root = build({ hostId: 'h1' });
+    answer('/api/processes?hostId=h1', [
+      proc('ok', { state: 'DONE', endedAt: ago(60_000) }), proc('ko', { state: 'FAILED', endedAt: ago(60_000) }),
+    ]);
+    expect(root.querySelectorAll('.bgp__row').length).toBe(2);
+    clock.set(Date.now() + 2 * 60_000);
+    fixture.detectChanges();
+    const rows = root.querySelectorAll('.bgp__row');
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('Travail ko');
+  });
+
+  it('la croix : sur les lignes finies seulement ; retire sans déplier, et c\'est retenu', () => {
+    const list = [proc('run'), proc('ko', { state: 'FAILED', endedAt: ago(60_000) })];
+    let root = build({ hostId: 'h1' });
+    answer('/api/processes?hostId=h1', list);
+    const buttons = root.querySelectorAll<HTMLButtonElement>('.bgp__dismiss');
+    expect(buttons.length).toBe(1);
+    expect(buttons[0].getAttribute('aria-label')).toBe('Retirer Travail ko du bandeau');
+    buttons[0].click();
+    fixture.detectChanges();
+    expect(root.querySelectorAll('.bgp__row').length).toBe(1);
+    expect(root.querySelector('.bgp__tail')).toBeNull();
+
+    // Page rechargée : service neuf, même appareil.
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    root = build({ hostId: 'h1' });
+    answer('/api/processes?hostId=h1', [list[1]]);
+    expect(root.querySelector('.bgp')).toBeNull();
+
+    // Relancé sous le même identifiant : un travail en cours n'est jamais masqué.
+    fixture.componentInstance.refresh();
+    answer('/api/processes?hostId=h1', [proc('ko')]);
+    expect(root.querySelectorAll('.bgp__row').length).toBe(1);
+  });
+
+  it('panneau : un travail retiré du terminal y reste, sans croix', () => {
+    localStorage.setItem(DISMISSED_KEY, '["ko"]');
+    const root = build({ variant: 'panel' });
+    answer('/api/processes', [proc('ko', { state: 'FAILED', endedAt: ago(5 * 3_600_000) })]);
+    expect(root.querySelectorAll('.bgp__row').length).toBe(1);
+    expect(root.querySelector('.bgp__dismiss')).toBeNull();
   });
 
   it('une gateway sans la route : rien ne casse', () => {
