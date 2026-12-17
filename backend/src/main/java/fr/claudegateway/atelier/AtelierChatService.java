@@ -4193,6 +4193,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Parts du tour servies par un AUTRE modèle que celui demandé (F-172 / SF-172-03) — un refus
         // rattrapé par un repli — et dernier modèle servi : le relevé chiffre chaque part à son tarif.
         java.util.Map<String, long[]> otherModelShares = new java.util.LinkedHashMap<>();
+        // SF-277-05 : modèles qui ont servi la boucle principale à la place du modèle demandé.
+        java.util.Set<String> standInModels = new java.util.LinkedHashSet<>();
         String[] lastServedModel = {null};
         /**
          * Niveau d'effort <b>en vigueur</b> dans la conversation (F-134 / SF-134-05). Une consigne
@@ -4554,6 +4556,9 @@ public class AtelierChatService implements RelayInterruptTarget {
             webSearchRequests += turn.webSearchRequests();
             contextEditedInTurn |= turn.contextEdited();
             collectOtherModelShares(turn, model, otherModelShares, lastServedModel);
+            if (turn.servedModel() != null) {
+                standInModels.add(turn.servedModel());
+            }
             runawayRelaunches += turn.runawayRelaunches();
             largestIterationTokens =
                     Math.max(largestIterationTokens, (long) turn.inputTokens() + turn.outputTokens());
@@ -5442,6 +5447,11 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .readable(nextStepsExtraction.text(), questionsSnapshot)));
         // F-296 / SF-296-03 : une lecture déléguée en échec est dite par la gateway, même si l'agent l'omet.
         reply = reply + ReadDelegationFailures.turnNote(readDelegationTally);
+        // SF-277-05 : un autre modèle a répondu (panne du modèle demandé, refus replié) — jamais en silence. Rien à
+        // la voix : Jarvis lirait la note.
+        if (!viaJarvis && !jarvisOrigin) {
+            reply = reply + ServedModelNote.of(model, standInModels);
+        }
         // F-296 / SF-296-06 : l'écart au contrat de sortie qui persiste après la relance se voit, et ouvre le
         // prochain passage du même skill dans ce terminal.
         if (outputContractSkill[0] != null && outputContract[0] != null && outputContractChecks > 0) {

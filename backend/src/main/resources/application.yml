@@ -560,6 +560,16 @@ app:
       allowed-betas: ${APP_AI_BEDROCK_ALLOWED_BETAS:context-management-2025-06-27,mid-conversation-output-config-2026-07-01,thinking-display-updates-2026-08-18,thinking-binding-controls-2026-08-01}
       # Disjoncteur : apres une panne de credit ou de cle, rester sur Bedrock N minutes puis retenter Anthropic.
       open-minutes: ${APP_AI_BEDROCK_OPEN_MINUTES:15}
+      # Routes de secours d'un modele surcharge (SF-277-05), `profil@region`, essayees dans l'ordre : le meme modele
+      # par un autre acces d'abord, un modele de repli ensuite. Vide => aucune (coupe-circuit).
+      fallback-routes:
+        claude-opus-5-5: ${APP_AI_BEDROCK_ROUTES_OPUS_5_5:us.anthropic.claude-opus-5-5@us-east-1,global.anthropic.claude-opus-5@eu-west-3}
+        claude-sonnet-5-5: ${APP_AI_BEDROCK_ROUTES_SONNET_5_5:us.anthropic.claude-sonnet-5-5@us-east-1}
+        claude-haiku-5-5: ${APP_AI_BEDROCK_ROUTES_HAIKU_5_5:us.anthropic.claude-haiku-5-5@us-east-1}
+      # Temps passe sur une route de secours avant de reessayer la route normale.
+      route-hold-minutes: ${APP_AI_BEDROCK_ROUTE_HOLD_MINUTES:5}
+      # Essais d'un appel de la boucle d'agent sur Bedrock (429/529 sur TOUTES les routes) : 15 a 30 s en tout.
+      agent-max-attempts: ${APP_AI_BEDROCK_AGENT_MAX_ATTEMPTS:6}
   # Capacites de l'API du fournisseur RELAYEES par la boucle d'agent (F-172). Chacune est attachee a
   # une liste de modeles : un modele absent de la liste recoit une requete strictement inchangee
   # (exploration sur Sonnet 5, appels utilitaires sur Haiku).

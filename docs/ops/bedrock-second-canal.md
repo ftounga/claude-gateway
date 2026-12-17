@@ -13,6 +13,12 @@ Bedrock sert les mêmes modèles Claude que l'API Anthropic, avec le profil d'in
 | `APP_AI_BEDROCK_MODEL_PREFIX` | `global.anthropic.` | Profil d'inférence. `eu.anthropic.` assure la résidence UE, au prix de +10 %. |
 | `APP_AI_BEDROCK_OPEN_MINUTES` | `15` | Disjoncteur : temps passé sur Bedrock après une panne de crédit ou de clé. Ensuite, la passerelle retente Anthropic. |
 | `APP_AI_BEDROCK_ALLOWED_BETAS` | 4 bêtas vérifiées | Bêtas Anthropic transmises à Bedrock. Les autres sont retirées. |
+| `APP_AI_BEDROCK_ROUTES_OPUS_5_5` (et `_SONNET_5_5`, `_HAIKU_5_5`) | voir `application.yml` | Routes de secours d'un modèle surchargé, `profil@région`, dans l'ordre. Vide : aucune. |
+| `APP_AI_BEDROCK_ROUTE_HOLD_MINUTES` | `5` | Temps passé sur une route de secours avant de réessayer la route normale. |
+| `APP_AI_BEDROCK_AGENT_MAX_ATTEMPTS` | `6` | Essais quand toutes les routes sont surchargées (15 à 30 s). |
+
+**Modèle surchargé (SF-277-05)** : sur un 429 ou un 503, l'appel passe tout de suite à la route suivante (même modèle par
+`us.`, puis Opus 5). Journal : `Route Bedrock de secours en service`, puis `Route Bedrock normale de retour`.
 
 Les trois modes :
 
@@ -36,7 +42,8 @@ mergée dans `legalCase/k8s/**`, car un tel merge redéploie le staging (inciden
     {"Sid": "BedrockInvokeAnthropicViaInferenceProfiles", "Effect": "Allow",
      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
      "Resource": ["arn:aws:bedrock:eu-west-3:504895205419:inference-profile/global.anthropic.*",
-                  "arn:aws:bedrock:eu-west-3:504895205419:inference-profile/eu.anthropic.*"]},
+                  "arn:aws:bedrock:eu-west-3:504895205419:inference-profile/eu.anthropic.*",
+                  "arn:aws:bedrock:us-east-1:504895205419:inference-profile/us.anthropic.*"]},
     {"Sid": "BedrockInvokeAnthropicFoundationModelsAllRegions", "Effect": "Allow",
      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
      "Resource": ["arn:aws:bedrock:*::foundation-model/anthropic.*",

@@ -58,7 +58,7 @@ public record AnthropicProperties(
      * {@code AgentRetryPolicy}) aurait tranché de toute façon : mieux vaut une borne lisible qu'un
      * réglage qui n'a jamais l'occasion de s'appliquer.
      */
-    private static final int MAX_AGENT_ATTEMPTS = 5;
+    private static final int MAX_AGENT_ATTEMPTS = 8;
 
     /** Modèle rapide à défaut de configuration (F-54). */
     public static final String DEFAULT_FAST_MODEL = "claude-haiku-4-5";

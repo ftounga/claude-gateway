@@ -43,9 +43,13 @@ class BedrockChannelAgentTest {
     private final List<Long> waits = new ArrayList<>();
 
     private void build() {
+        build(BedrockProperties.defaults());
+    }
+
+    private void build(BedrockProperties bedrock) {
         AnthropicProperties anthropic = new AnthropicProperties("sk-ant-platform", "https://api.anthropic.com",
                 "2023-06-01", null, null, 4096, null, Duration.ofSeconds(5), Duration.ofSeconds(5), 3);
-        BedrockChannel channel = BedrockChannel.withSigner(BedrockProperties.defaults(),
+        BedrockChannel channel = BedrockChannel.withSigner(bedrock,
                 (uri, headers, body) -> Map.of("Authorization", List.of("AWS4-HMAC-SHA256 Credential=TEST"),
                         "X-Amz-Date", List.of("20261126T000000Z")));
         RestClient.Builder builder = RestClient.builder();
@@ -146,7 +150,7 @@ class BedrockChannelAgentTest {
 
     @Test
     void anAwsThrottlingIsRetriedLikeAnAnthropic429() {
-        build();
+        build(new BedrockProperties(null, null, null, null, null, null, null, Map.of(), null, null));
         HttpHeaders headers = new HttpHeaders();
         headers.add("x-amzn-ErrorType", "ThrottlingException:http://internal.amazon.com/coral/com.amazon.bedrock/");
         server.expect(requestTo(INVOKE)).andRespond(withStatus(HttpStatus.TOO_MANY_REQUESTS).headers(headers)
@@ -161,6 +165,30 @@ class BedrockChannelAgentTest {
         assertThat(turn.text()).isEqualTo("ok");
         assertThat(waits).hasSize(1);
         server.verify();
+    }
+
+    /** SF-277-05 : le canal insiste davantage (6 essais) ; les autres routes passent avant toute attente. */
+    @Test
+    void theChannelIsMorePatientAndTriesOtherRoutesFirst() {
+        build();
+        server.expect(requestTo(INVOKE)).andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        server.expect(requestTo("https://bedrock-runtime.us-east-1.amazonaws.com/model/us.anthropic.claude-opus-5-5/invoke"))
+                .andRespond(withSuccess("""
+                        {"model":"claude-opus-5-5","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",
+                         "usage":{"input_tokens":1,"output_tokens":1}}
+                        """, MediaType.APPLICATION_JSON));
+
+        assertThat(provider.nextTurn(request()).text()).isEqualTo("ok");
+        assertThat(waits).isEmpty();
+        server.verify();
+
+        waits.clear();
+        build(new BedrockProperties(null, null, null, null, null, null, null, Map.of(), null, null));
+        server.expect(org.springframework.test.web.client.ExpectedCount.times(6), requestTo(INVOKE))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+        assertThatThrownBy(() -> provider.nextTurn(request())).isInstanceOf(AIProviderException.class);
+        assertThat(waits).hasSize(5);
+        assertThat(waits.stream().mapToLong(Long::longValue).sum()).isBetween(15_000L, 31_000L);
     }
 
     @Test
