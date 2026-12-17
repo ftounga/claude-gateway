@@ -209,11 +209,16 @@ class KubernetesCapacityManifestTest {
                 .isGreaterThanOrEqualTo(2);
     }
 
+    /**
+     * SF-118-04 — Un poste est connecté à UN pod : retirer un pod en baisse de charge coupe son canal,
+     * donc le tour en cours (2026-12-17, 11 h 24). Un nombre de pods fixe supprime ces retraits.
+     */
     @Test
-    void le_plafond_de_replicas_reste_au_dessus_du_plancher() {
+    void le_nombre_de_pods_est_fixe() {
         assertThat((Integer) hpaSpec.get("maxReplicas"))
-                .as("maxReplicas < minReplicas : HPA invalide")
-                .isGreaterThanOrEqualTo((Integer) hpaSpec.get("minReplicas"));
+                .as("maxReplicas ≠ minReplicas : l'HPA recommencerait à créer puis détruire des pods, "
+                        + "et chaque destruction coupe les postes qui y sont connectés")
+                .isEqualTo((Integer) hpaSpec.get("minReplicas"));
     }
 
     @Test
