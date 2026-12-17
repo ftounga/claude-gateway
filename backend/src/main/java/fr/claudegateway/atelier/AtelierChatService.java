@@ -4500,7 +4500,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // précisions sont déjà persistés, donc relus de la base. Les messages en vol de
                     // cette itération (le cas échéant) sont abandonnés — au pire la 1re itération, où
                     // il n'y en a pas ; remplacer toute la liste évite tout tool_use orphelin.
-                    messages = buildReplayMessages(userId, workspace);
+                    messages = endingWithUser(buildReplayMessages(userId, workspace), consigne);
                     ribbonBroken = true;
                     log.info("Contexte débordé : fil compacté puis tour relancé une fois (workspace={}).",
                             workspaceId);
@@ -4517,7 +4517,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // Sans aucun raisonnement rejoué (F-117 / SF-117-11) : un raisonnement signé que
                     // le fournisseur juge modifié bloquerait sinon le fil à chaque envoi — le
                     // réassainissement ne touche que la structure. L'omettre est toujours accepté.
-                    messages = withoutReasoning(buildReplayMessages(userId, workspace));
+                    messages = endingWithUser(withoutReasoning(buildReplayMessages(userId, workspace)), consigne);
                     ribbonBroken = true;
                     log.warn("Séquence de messages invalide : fil réassaini puis tour relancé une fois "
                             + "(workspace={}).", workspaceId);
@@ -5742,6 +5742,17 @@ public class AtelierChatService implements RelayInterruptTarget {
             }
         }
         return kept;
+    }
+
+    /**
+     * Une conversation rebâtie doit finir par l'utilisateur (F-277 / SF-277-06) : sinon le fournisseur refuse (« must
+     * end with a user message ») et le fil reste muet. Le message du tour est alors remis à la fin.
+     */
+    static List<AgentMessage> endingWithUser(List<AgentMessage> messages, String consigne) {
+        if (messages.isEmpty() || "assistant".equals(messages.get(messages.size() - 1).role())) {
+            messages.add(AgentMessage.userText(consigne));
+        }
+        return messages;
     }
 
     private static List<AtelierToolTrace.Thought> thoughtsOf(AgentTurn turn) {
