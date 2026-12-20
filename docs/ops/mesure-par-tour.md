@@ -188,3 +188,40 @@ GROUP BY 1 ORDER BY 1;
 ```
 
 Coupe-circuit : `APP_ATELIER_REPLAY_SENT_RIBBON=false` rétablit le rejeu d'avant. Le rangement continue, ce qui permet de rallumer sans perte.
+
+## Raisonnement gardé après une pause (F-305)
+
+Le fournisseur lie chaque bloc de raisonnement à la consigne système, aux outils et aux messages. Depuis SF-305-01,
+`system_hash` et `tools_hash` donnent l'empreinte de la consigne et des outils envoyés au 1er appel. La cause
+`SYSTEM_CHANGED` ou `TOOLS_CHANGED` passe avant les autres dans `prefix_divergence_cause`.
+
+Tours qui perdent tout le raisonnement passé, selon qu'ils suivent une pause de plus de 4 h, le même jour ou non :
+
+```sql
+WITH t AS (
+  SELECT occurred_at, thinking_replayed, thinking_dropped, prefix_divergence_cause,
+         occurred_at - lag(occurred_at) OVER (PARTITION BY user_id, workspace_id, chantier_number
+                                              ORDER BY occurred_at) AS ecart
+  FROM atelier_turn_measures
+  WHERE occurred_at > now() - interval '7 days' AND thinking_replayed > 0)
+SELECT ecart > interval '4 hours' AS apres_pause,
+       date(occurred_at) = date(occurred_at - ecart) AS meme_jour,
+       count(*) AS tours,
+       count(*) FILTER (WHERE thinking_dropped >= thinking_replayed) AS tout_perdu,
+       count(*) FILTER (WHERE thinking_dropped = 0) AS rien_perdu,
+       count(*) FILTER (WHERE prefix_divergence_cause = 'SYSTEM_CHANGED') AS consigne_changee,
+       count(*) FILTER (WHERE prefix_divergence_cause = 'TOOLS_CHANGED') AS outils_changes
+FROM t GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+Cible après SF-305-02 : `tout_perdu` proche de 0 hors compaction, `consigne_changee` proche de 0.
+
+Répartition des causes, jour par jour :
+
+```sql
+SELECT date(occurred_at) AS jour, prefix_divergence_cause AS cause, count(*) AS tours,
+       sum(thinking_replayed) AS envoyes, sum(thinking_dropped) AS ecartes
+FROM atelier_turn_measures
+WHERE occurred_at > now() - interval '14 days'
+GROUP BY 1, 2 ORDER BY 1, 3 DESC;
+```

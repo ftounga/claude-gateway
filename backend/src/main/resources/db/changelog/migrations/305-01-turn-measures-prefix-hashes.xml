@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-305 / SF-305-01 - LA CONSIGNE ET LES OUTILS ENVOYES.
+
+      system_hash : empreinte (SHA-256 tronque, 16 hexa) de la consigne systeme envoyee au 1er appel du tour.
+      tools_hash : empreinte de la liste d'outils envoyee au 1er appel (nom, description, schema, ordre).
+
+      Le fournisseur lie chaque bloc de raisonnement a system + tools + messages ; l'empreinte du ruban (F-229) ne
+      voit que les messages. Aucun contenu. Nullables : aucune reprise. Rollback : les deux colonnes se retirent.
+    -->
+
+    <changeSet id="305-01-turn-measures-prefix-hashes" author="claude-gateway">
+        <addColumn tableName="atelier_turn_measures">
+            <column name="system_hash" type="varchar(16)"/>
+            <column name="tools_hash" type="varchar(16)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="atelier_turn_measures" columnName="system_hash"/>
+            <dropColumn tableName="atelier_turn_measures" columnName="tools_hash"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

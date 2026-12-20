@@ -4112,6 +4112,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         // sujet déplacé plus haut dans la consigne) est celui déjà bâti par buildPrompt ci-dessus.
         String system = prompt.system();
         List<AgentTool> tools = buildTools(userId, workspace, turnMode);
+        // F-305 / SF-305-01 : empreintes de la consigne et des outils du 1er appel, comparées à celles du tour
+        // précédent du même fil. Le fournisseur lie le raisonnement à system + tools + messages : un changement de
+        // l'un ou de l'autre écarte tout le raisonnement passé. Lecture seule, best-effort.
+        String[] prefixHashes = turnMeasureWriter == null ? null : prefixHashes(system, tools);
+        if (prefixHashes != null) {
+            ribbonDivergence = withPrefixChange(ribbonDivergence, prefixHashes,
+                    turnMeasureWriter.previousPrefixHashes(userId, workspaceId, workspace.getTurnChantier()));
+        }
 
         // Plan du tour (F-39 / SF-39-13) : local, donc jamais partagé entre utilisateurs.
         java.util.concurrent.atomic.AtomicReference<AtelierPlan> planOfTurn =
@@ -5393,7 +5401,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     ribbonOfTurn(lastSentMessages, ribbonDivergence,
                             resultCutChars + storedTrace.droppedChars(),
                             replayFacts == null ? null : replayFacts.ribbonTurns,
-                            sentRibbonJson == null ? null : (long) sentRibbonJson.length()),
+                            sentRibbonJson == null ? null : (long) sentRibbonJson.length(), prefixHashes),
                     new fr.claudegateway.atelier.measure.TurnMeasure.Provider(firstCacheMissReason,
                             firstCacheMissedTokens, firstThinkingReplayed, firstThinkingDropped,
                             thinkingDroppedTotal, previousResponseId),
@@ -5945,6 +5953,41 @@ public class AtelierChatService implements RelayInterruptTarget {
     private static fr.claudegateway.atelier.measure.TurnMeasure.Ribbon ribbonOfTurn(List<AgentMessage> lastSent,
             fr.claudegateway.atelier.measure.RibbonDivergence divergence, long replayCutChars,
             Integer ribbonReplayedTurns, Long ribbonChars) {
+        return ribbonOfTurn(lastSent, divergence, replayCutChars, ribbonReplayedTurns, ribbonChars, null);
+    }
+
+    /**
+     * Empreintes {@code [consigne, outils]} du 1er appel (F-305 / SF-305-01), ou {@code null} sur panne : une mesure
+     * perdue ne coûte jamais un tour.
+     */
+    static String[] prefixHashes(String system, List<AgentTool> tools) {
+        try {
+            return new String[] {fr.claudegateway.atelier.measure.PrefixHashes.system(system),
+                    fr.claudegateway.atelier.measure.PrefixHashes.tools(tools)};
+        } catch (RuntimeException ex) {
+            log.debug("Empreintes de la consigne non calculées (best-effort) : {}", ex.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * La divergence reclassée selon les empreintes du tour précédent (F-305 / SF-305-01). Une empreinte précédente
+     * absente (ligne d'avant SF-305-01) ne compte jamais comme un changement.
+     */
+    static fr.claudegateway.atelier.measure.RibbonDivergence withPrefixChange(
+            fr.claudegateway.atelier.measure.RibbonDivergence divergence, String[] current, String[] previous) {
+        if (current == null || previous == null || previous.length < 2) {
+            return divergence;
+        }
+        boolean systemChanged = previous[0] != null && !previous[0].equals(current[0]);
+        boolean toolsChanged = previous[1] != null && !previous[1].equals(current[1]);
+        return fr.claudegateway.atelier.measure.RibbonDivergence.withPrefixChange(divergence, systemChanged,
+                toolsChanged);
+    }
+
+    private static fr.claudegateway.atelier.measure.TurnMeasure.Ribbon ribbonOfTurn(List<AgentMessage> lastSent,
+            fr.claudegateway.atelier.measure.RibbonDivergence divergence, long replayCutChars,
+            Integer ribbonReplayedTurns, Long ribbonChars, String[] prefixHashes) {
         String fingerprint = null;
         try {
             if (lastSent != null) {
@@ -5954,7 +5997,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             log.debug("Empreinte du ruban non calculée (best-effort) : {}", ex.getMessage());
         }
         return new fr.claudegateway.atelier.measure.TurnMeasure.Ribbon(fingerprint, divergence,
-                Math.max(0L, replayCutChars), ribbonReplayedTurns, ribbonChars);
+                Math.max(0L, replayCutChars), ribbonReplayedTurns, ribbonChars,
+                prefixHashes == null ? null : prefixHashes[0], prefixHashes == null ? null : prefixHashes[1]);
     }
 
     /**
