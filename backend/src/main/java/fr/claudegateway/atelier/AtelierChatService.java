@@ -3854,6 +3854,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         });
         int outputContractChecks = 0;
         List<String> outputContractKos = List.of();
+        // F-304 / SF-304-01 : contrôles des faits des messages prêts à partir (au plus 2 : le premier peut relancer).
+        int messageFactChecks = 0;
+        fr.claudegateway.atelier.factcheck.MessageFacts.Verdict messageFactVerdict =
+                fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
         // F-296 / SF-296-04 : un tour lancé par le déclencheur d'un skill (action rapide, routine) part d'un CONTEXTE
         // NEUF — ni l'historique du fil ni son résumé ne sont rejoués ; la consigne système (sources du sujet) et le
         // skill chargé restent. `/nom texte` garde l'historique : c'est une demande au fil de la conversation.
@@ -4730,6 +4734,38 @@ public class AtelierChatService implements RelayInterruptTarget {
                         continue;
                     }
                 }
+                // F-304 / SF-304-01 — LES FAITS D'UN MESSAGE PRÊT À PARTIR, vérifiés MÉCANIQUEMENT : chaque heure,
+                // date, nombre, clé de ticket ou état d'un bloc ```message/```mail doit apparaître dans un résultat
+                // d'outil ou une parole de l'utilisateur de la dernière heure. Sinon une relance UNIQUE (même mécanique
+                // que F-296), puis le bandeau « Non vérifié » joint à la réponse. Aucune IA ne juge ; la consigne
+                // système ne change pas (la relance est un message du tour).
+                if (messageFactGate != null && messageFactChecks < 2 && !viaJarvis
+                        && messageFactGate.isActiveFor(workspace)) {
+                    String strippedForCheck = stripTurnMetadata(backgroundText);
+                    String replyToCheck = strippedForCheck != null && !strippedForCheck.isBlank()
+                            ? backgroundText : finalText;
+                    messageFactChecks++;
+                    messageFactVerdict = messageFactGate.check(userId, workspace, replyToCheck,
+                            turnCallsOf(trace), requestsOfTurn);
+                    if (!messageFactVerdict.blocks().isEmpty()) {
+                        log.info("{} (workspace={})", fr.claudegateway.atelier.factcheck.MessageFacts.logLine(
+                                messageFactVerdict, messageFactVerdict.hasIssues() && messageFactChecks == 1),
+                                workspaceId);
+                    }
+                    if (messageFactVerdict.hasIssues() && messageFactChecks == 1) {
+                        String correction = fr.claudegateway.atelier.factcheck.MessageFacts
+                                .relaunchMessage(messageFactVerdict);
+                        // Le verdict suivra la réponse relancée ; un arrêt subi entre-temps n'en porte aucun.
+                        messageFactVerdict = fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
+                        List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
+                        blockedBlocks.add(new AgentContentBlock.Text(modelGuardText(finalText)));
+                        messages.add(AgentMessage.assistant(blockedBlocks));
+                        messages.add(AgentMessage.userText(correction));
+                        transcript.add(new AtelierTurnReport.Block(FACT_CHECK_BLOCK_LABEL, null,
+                                null, null, correction, true, true, false));
+                        continue;
+                    }
+                }
                 // F-125 / SF-125-07 + SF-125-08 — CEINTURE « jamais un tour vide » ET « jamais la
                 // plomberie de carte », à la clôture NORMALE du tour (seul point où le modèle rend la
                 // main de lui-même ; les autres sorties sont des arrêts subis, avec leur propre
@@ -5473,6 +5509,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                         + "INCOMPLET. Commence par ces écarts :\n- " + String.join("\n- ", outputContractKos));
             }
         }
+        // F-304 / SF-304-01 : les faits restés non relus après la relance se voient, dans la réponse et sur l'encart.
+        reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
         long activeSeconds = Math.max(0L, (System.currentTimeMillis() - startedAt) / 1000L);
         // Relevé du tour rangé dans la colonne d'affichage existante (F-39 / SF-39-15, D-L8-6) :
         // sans lui, le coût du tour et le motif de son arrêt disparaîtraient au rechargement — et
@@ -5516,9 +5554,11 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .content(reply)
                 .toolTrace(storedTrace.json())
-                .terminalJson(fr.claudegateway.atelier.questions.TurnQuestions.attachTo(
-                        fr.claudegateway.atelier.nextsteps.NextStepsBlock.attachTo(report.toJson(),
-                                nextSteps, anchoredSteps.chantier()), questionsSnapshot))
+                .terminalJson(fr.claudegateway.atelier.factcheck.MessageFacts.attachTo(
+                        fr.claudegateway.atelier.questions.TurnQuestions.attachTo(
+                                fr.claudegateway.atelier.nextsteps.NextStepsBlock.attachTo(report.toJson(),
+                                        nextSteps, anchoredSteps.chantier()), questionsSnapshot),
+                        messageFactVerdict))
                 .build());
         // F-276 / SF-276-02 : le tour tel qu'il est parti, pour un rejeu à l'identique. Best-effort.
         if (sentRibbonStore != null && sentRibbonJson != null && assistant != null && assistant.getId() != null) {
@@ -10320,6 +10360,33 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     /** La porte du contrat de sortie (F-296 / SF-296-06) ; {@code null} = aucun contrôle. */
     private fr.claudegateway.atelier.skills.OutputContractGate outputContractGate;
+
+    /** La porte des faits des messages prêts à partir (F-304 / SF-304-01) ; {@code null} = aucun contrôle. */
+    private fr.claudegateway.atelier.factcheck.MessageFactGate messageFactGate;
+
+    /** Libellé du bloc de relance du contrôle des faits dans le relevé du tour (F-304 / SF-304-01). */
+    static final String FACT_CHECK_BLOCK_LABEL = "Contrôle des faits";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMessageFactGate(fr.claudegateway.atelier.factcheck.MessageFactGate gate) {
+        this.messageFactGate = gate;
+    }
+
+    /** Les appels d'outils du tour, pour la porte des faits (F-304 / SF-304-01). */
+    private static List<fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall> turnCallsOf(
+            List<AtelierToolTrace.Step> trace) {
+        List<fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall> calls = new ArrayList<>();
+        for (AtelierToolTrace.Step step : trace) {
+            if (step.calls() == null) {
+                continue;
+            }
+            for (AtelierToolTrace.Call call : step.calls()) {
+                calls.add(new fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall(call.name(), call.result(),
+                        call.error()));
+            }
+        }
+        return calls;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setOutputContractGate(fr.claudegateway.atelier.skills.OutputContractGate gate) {
