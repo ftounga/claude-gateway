@@ -186,23 +186,32 @@ public class AtelierChatService implements RelayInterruptTarget {
      * @param category catégorie rapportée par le fournisseur, ou {@code null}
      */
     static String refusalReply(String category) {
+        // SF-172-09 : la cause réelle, par catégorie. `reasoning_extraction` n'est pas une affaire de
+        // sécurité, et un professionnel n'a pas à « prouver sa légitimité ».
+        if ("reasoning_extraction".equals(category)) {
+            return "Le modèle a refusé de répondre : son filtre a cru que la demande cherchait à lui faire écrire "
+                    + "son raisonnement interne. Ce n'est pas une question de sécurité. Rien n'a été exécuté à cette "
+                    + "étape. Renvoie la demande telle quelle ; si le refus revient, reformule-la.";
+        }
+        if ("cyber".equals(category)) {
+            return "Le filtre cybersécurité du fournisseur a refusé cette étape, et la relance sur un autre modèle "
+                    + "n'a pas abouti : rien n'a été exécuté. Découper la demande en étapes plus ciblées, ou dire "
+                    + "l'objectif défensif, aide souvent.";
+        }
         String label;
         if (category == null || category.isBlank()) {
             label = "non précisée";
         } else {
             label = switch (category) {
-                case "cyber" -> "cybersécurité";
                 case "bio" -> "biologie";
-                case "reasoning_extraction" -> "extraction du raisonnement";
                 case "frontier_llm" -> "développement de modèles d'IA";
                 case "general_harms" -> "usage général";
                 default -> category;
             };
         }
-        return "Le modèle a refusé de poursuivre cette demande (filtre de sécurité du fournisseur, "
-                + "catégorie : " + label + "). Sa réponse partielle a été écartée et rien n'a été "
-                + "exécuté à cette étape. Reformule la demande en précisant le contexte légitime du "
-                + "travail, ou découpe-la en étapes plus ciblées.";
+        return "Le modèle a refusé de poursuivre cette demande (filtre du fournisseur, catégorie : " + label
+                + "). Sa réponse partielle a été écartée et rien n'a été exécuté à cette étape. Reformule la "
+                + "demande, ou découpe-la en étapes plus ciblées.";
     }
 
     /**
@@ -542,7 +551,7 @@ public class AtelierChatService implements RelayInterruptTarget {
      * ne vise que le commentaire HTML {@code <!-- fin-de-tour: … -->}. Placé en tête du préfixe stable,
      * il survit à la coupe {@link #SYSTEM_MAX_CHARS} et reste caché (cache de prompt préservé).</p>
      */
-    private static final String ESSENTIAL_ANSWER_DOCTRINE =
+    static final String ESSENTIAL_ANSWER_DOCTRINE =
             "Mets en avant l'essentiel — non négociable :\n"
                     + "- Commence TOUJOURS ta réponse par l'essentiel : la réponse directe et courte à "
                     + "la question posée, comme si on t'avait demandé d'être très concis (une phrase, "
@@ -551,7 +560,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     + "  <<essentiel>>\n"
                     + "  … la réponse directe et courte …\n"
                     + "  <</essentiel>>\n"
-                    + "- Écris ENSUITE le détail (le raisonnement, les preuves, les nuances) sous le "
+                    + "- Écris ENSUITE le détail (les explications, les preuves, les nuances) sous le "
                     + "marqueur de fermeture, en style normal. Le détail n'est pas répété dans "
                     + "l'essentiel.\n"
                     + "- N'emploie ces marqueurs QUE pour encadrer l'essentiel, une seule fois par "
