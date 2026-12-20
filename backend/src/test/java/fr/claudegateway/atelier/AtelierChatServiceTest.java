@@ -613,9 +613,24 @@ class AtelierChatServiceTest {
     void refusalWithoutCategoryStillSaysWhatHappened() {
         assertThat(AtelierChatService.refusalReply(null)).contains("non précisée");
         assertThat(AtelierChatService.refusalReply("bio")).contains("biologie");
-        assertThat(AtelierChatService.refusalReply("reasoning_extraction"))
-                .contains("extraction du raisonnement");
         assertThat(AtelierChatService.refusalReply("nouvelle_categorie")).contains("nouvelle_categorie");
+    }
+
+    /** SF-172-09 : la vraie cause, sans soupçon sur la légitimité du travail. */
+    @Test
+    void refusalReplyNamesTheRealCauseWithoutQuestioningLegitimacy() {
+        String reasoning = AtelierChatService.refusalReply("reasoning_extraction");
+        assertThat(reasoning).contains("raisonnement interne").contains("pas une question de sécurité")
+                .doesNotContain("légitime");
+        assertThat(AtelierChatService.refusalReply("cyber")).contains("relance").doesNotContain("légitime");
+        assertThat(AtelierChatService.refusalReply("bio")).doesNotContain("légitime");
+    }
+
+    /** SF-172-09 : demander « le raisonnement » dans la réponse invite le refus `reasoning_extraction`. */
+    @Test
+    void essentialAnswerDoctrineDoesNotAskForTheReasoning() {
+        assertThat(AtelierChatService.ESSENTIAL_ANSWER_DOCTRINE.toLowerCase(java.util.Locale.ROOT))
+                .doesNotContain("raisonnement");
     }
 
     @Test
