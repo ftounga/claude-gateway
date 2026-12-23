@@ -110,6 +110,10 @@ public final class ToolRouter implements ToolExecutor {
         if ("kill_shell".equals(tool)) {
             return bash.killOf(input);
         }
+        // F-308 / SF-308-04 : « tout arrêter » — arrêt de toutes les commandes de fond du poste (arbre compris).
+        if ("kill_all_shells".equals(tool)) {
+            return bash.killAllShells();
+        }
         // Rendre une vidéo (F-215 / SF-215-02) : il lance des programmes — refusé si l'exécution de
         // commandes est interdite sur ce poste, comme bash.
         if (fr.claudegateway.runner.video.render.RenderTools.handles(tool)) {

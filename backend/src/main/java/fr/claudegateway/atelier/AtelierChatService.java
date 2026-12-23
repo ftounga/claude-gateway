@@ -9318,6 +9318,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     "sortie " + arg(input, "bash_id"));
             case "kill_shell" -> new AtelierProgressListener.AtelierStepEvent("bash",
                     "arrêt " + arg(input, "shell_id"));
+            case "kill_all_shells" -> new AtelierProgressListener.AtelierStepEvent("bash", "tout arrêter");
             // F-84 / SF-84-04 : une délégation peut durer des minutes — la question part à l'écran
             // AVANT, sans quoi le terminal reste muet tout du long.
             case "explore" -> new AtelierProgressListener.AtelierStepEvent("explore",
@@ -10844,6 +10845,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     requiredArg(input, "bash_id"));
             case "kill_shell" -> runnerToolGateway.killShell(target, callId,
                     requiredArg(input, "shell_id"));
+            // F-308 / SF-308-04 : « tout arrêter » — arrêt de toutes les commandes de fond, sans argument.
+            case "kill_all_shells" -> runnerToolGateway.killAllShells(target, callId);
             // F-190 / SF-190-01 : regarder une vidéo. Le runner extrait ; la gateway relaie.
             case fr.claudegateway.atelier.video.VideoToolCatalog.IMAGES,
                     fr.claudegateway.atelier.video.VideoToolCatalog.STATUS,
@@ -10901,7 +10904,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     : bashOutcome(arg(input, "command"), result);
             // F-121 / SF-121-07 : relecture/arrêt d'une commande de fond — contenu verbatim, échec
             // de transport rendu « non concluant » (textOutcome, cohérent SF-119-04/SF-121-04).
-            case "bash_output", "kill_shell" -> textOutcome(result, null);
+            case "bash_output", "kill_shell", "kill_all_shells" -> textOutcome(result, null);
             // Grep/Glob (F-121 / SF-121-01) : contenu verbatim en cas de succès ; un échec de
             // transport est « non concluant » (cohérent SF-119-04), pas une preuve d'absence.
             case "grep", "glob" -> result.ok()
@@ -10958,6 +10961,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-121 / SF-121-07 : on trace l'identifiant du shell de fond relu/arrêté, jamais sa sortie.
             case "bash_output" -> "sortie " + arg(input, "bash_id");
             case "kill_shell" -> "arrêt " + arg(input, "shell_id");
+            case "kill_all_shells" -> "tout arrêter";
             // Teams (F-88 / SF-88-03) : ce qui est tracé est CE QU'ON A DEMANDÉ — un fil, une
             // requête, une réunion —, jamais ce qui est revenu. Un journal d'audit qui porterait
             // le texte des messages d'un client serait précisément l'entrepôt de données sensibles
@@ -11909,6 +11913,14 @@ public class AtelierChatService implements RelayInterruptTarget {
                         Map.of("type", "object",
                                 "properties", Map.of("shell_id", stringProp),
                                 "required", List.of("shell_id"))));
+                // F-308 / SF-308-04 : « tout arrêter ». Arrête TOUTES les commandes de fond du poste
+                // d'un coup (arbre de processus compris) pour repartir d'une base saine ; sans argument.
+                tools.add(new AgentTool("kill_all_shells",
+                        "Arrête TOUTES les commandes lancées en arrière-plan sur ce poste, d'un coup "
+                                + "(processus enfants compris), et confirme ce qui a été arrêté. À utiliser "
+                                + "quand l'utilisateur dit « arrête tout » / « stoppe tout » pour repartir "
+                                + "d'une base saine. Aucun paramètre.",
+                        Map.of("type", "object", "properties", Map.of())));
             }
             if (processes) {
                 tools.add(fr.claudegateway.runner.process.ProcessToolCatalog.tool());

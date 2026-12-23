@@ -72,6 +72,12 @@ final class BackgroundShell {
         return id;
     }
 
+    /** La commande, sur une ligne et tronquée, pour un récapitulatif lisible (F-308 / SF-308-04). */
+    String commandLabel() {
+        String c = command == null ? "" : command.replaceAll("\\s+", " ").strip();
+        return c.length() <= 60 ? c : c.substring(0, 57) + "…";
+    }
+
     /** Vrai si le processus n'est plus en cours (terminé ou tué) — sert au ménage du registre. */
     synchronized boolean finished() {
         refreshState();

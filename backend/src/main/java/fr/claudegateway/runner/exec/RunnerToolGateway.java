@@ -587,6 +587,12 @@ public class RunnerToolGateway {
         return unsupportedBash(router.call(target, callId, "kill_shell", input, FILE_TOOL_TIMEOUT_MS, null));
     }
 
+    /** Arrête TOUTES les commandes de fond du poste, enfants compris (F-308 / SF-308-04). */
+    public RunnerCallResult killAllShells(RunnerTarget target, String callId) {
+        ObjectNode input = objectMapper.createObjectNode();
+        return unsupportedBash(router.call(target, callId, "kill_all_shells", input, FILE_TOOL_TIMEOUT_MS, null));
+    }
+
     /** Borne la commande, normalise le {@code cwd}, ou rend une issue {@code invalid_input}. */
     private RunnerCallResult prepareBashInput(ObjectNode input, String command, String cwd) {
         String cmd = command == null ? "" : command.strip();

@@ -257,6 +257,17 @@ class RunnerToolGatewayTest {
     }
 
     @Test
+    void killAllShellsCallsTheRunner() {
+        when(router.call(any(), anyString(), anyString(), any(), anyLong(), any()))
+                .thenReturn(new RunnerCallResult(true, "Arrêté 2 tâches de fond : bash_1 (x), bash_2 (y).",
+                        false, null, 1L, null, null, null, "", false));
+        new RunnerToolGateway(router, objectMapper).killAllShells(target, "toolu_1");
+
+        verify(router).call(org.mockito.ArgumentMatchers.eq(target), anyString(),
+                org.mockito.ArgumentMatchers.eq("kill_all_shells"), any(), anyLong(), any());
+    }
+
+    @Test
     void bashOutputAndKillShellRefuseABlankIdentifier() {
         RunnerToolGateway gateway = new RunnerToolGateway(router, objectMapper);
         assertThat(gateway.bashOutput(target, "toolu_1", "  ").errorCode())
