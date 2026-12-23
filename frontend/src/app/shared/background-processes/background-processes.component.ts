@@ -1,6 +1,10 @@
 import { Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
 import { MatIconModule } from '@angular/material/icon';
+import { MatSnackBar } from '@angular/material/snack-bar';
 
+import { ConfirmDialogComponent, ConfirmDialogData } from '../../chat/confirm-dialog/confirm-dialog.component';
 import {
   BackgroundProcess, ProcessTone, countLabel, elapsedLabel, etaLabel, isShownInTerminal, percent, processTone,
   rateLabel, stateLabel,
@@ -50,7 +54,7 @@ const ICONS: Record<ProcessTone, string> = {
  */
 @Component({
   selector: 'app-background-processes',
-  imports: [MatIconModule],
+  imports: [MatIconModule, MatButtonModule],
   host: {
     '[class.bg-processes--light]': "skin() === 'light'",
     '[class.bg-processes--panel]': "variant() === 'panel'",
@@ -64,6 +68,13 @@ const ICONS: Record<ProcessTone, string> = {
           <h2 class="bgp__title">{{ title() }}</h2>
           @if (runningCount() > 0) {
             <span class="bgp__count">{{ runningCount() }} en cours</span>
+          }
+          @if (variant() === 'terminal' && runningCount() > 0) {
+            <button mat-stroked-button color="warn" type="button" class="bgp__stop-all"
+                    [disabled]="stopping()" (click)="confirmStopAll()">
+              <mat-icon aria-hidden="true">stop_circle</mat-icon>
+              Tout arrêter
+            </button>
           }
         </header>
         @if (rows().length === 0) {
@@ -142,6 +153,11 @@ const ICONS: Record<ProcessTone, string> = {
 export class BackgroundProcessesComponent {
   private readonly service = inject(BackgroundProcessService);
   private readonly presence = inject(HostPresenceService);
+  private readonly dialog = inject(MatDialog);
+  private readonly snackBar = inject(MatSnackBar);
+
+  /** « Tout arrêter » en cours : le bouton est désactivé le temps de l'appel. */
+  readonly stopping = signal(false);
 
   /** Poste observé ; `null` en panneau = tous les postes. En terminal, `null` = rien à montrer. */
   readonly hostId = input<string | null>(null);
@@ -239,6 +255,40 @@ export class BackgroundProcessesComponent {
   /** Relit tout de suite (fin de tour : un travail vient peut-être d'être lancé). */
   refresh(): void {
     this.watch()?.refresh();
+  }
+
+  /**
+   * « Tout arrêter » (F-308 / SF-308-05) : confirmation destructive, puis arrêt de toutes les commandes de fond
+   * du sujet, retour en snack-bar et relecture. Sans effet s'il n'y a pas de sujet ou si un arrêt est déjà en cours.
+   */
+  confirmStopAll(): void {
+    const workspaceId = this.workspaceId();
+    if (!workspaceId || this.stopping()) {
+      return;
+    }
+    const data: ConfirmDialogData = {
+      title: 'Tout arrêter',
+      message: 'Arrêter toutes les commandes de fond en cours ? Les processus et leurs enfants seront arrêtés ; '
+        + 'ce qui tourne sera perdu.',
+      confirmLabel: 'Tout arrêter',
+    };
+    this.dialog.open(ConfirmDialogComponent, { data, width: '420px' }).afterClosed().subscribe((ok) => {
+      if (ok !== true) {
+        return;
+      }
+      this.stopping.set(true);
+      this.service.stopAll(workspaceId).subscribe({
+        next: (response) => {
+          this.stopping.set(false);
+          this.snackBar.open(response.message, 'OK', { duration: 6000 });
+          this.refresh();
+        },
+        error: () => {
+          this.stopping.set(false);
+          this.snackBar.open("Impossible d'arrêter les commandes de fond pour le moment.", 'OK', { duration: 6000 });
+        },
+      });
+    });
   }
 
   private where(p: BackgroundProcess, terminal: boolean, current: string | null): string | null {

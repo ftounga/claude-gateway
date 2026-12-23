@@ -31,6 +31,12 @@ export interface BackgroundProcessesResponse {
   processes: BackgroundProcess[];
 }
 
+/** Réponse de « Tout arrêter » (F-308 / SF-308-05) : issue et message lisible. */
+export interface StopAllResponse {
+  ok: boolean;
+  message: string;
+}
+
 /** Un process en cours muet depuis ce délai est dit « silencieux ». */
 export const SILENT_AFTER_MS = 5 * 60_000;
 /** Un travail réussi s'efface vite du terminal : il n'y a plus rien à y faire (SF-293-05). */
