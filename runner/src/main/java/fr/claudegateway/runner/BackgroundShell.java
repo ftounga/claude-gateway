@@ -107,6 +107,11 @@ final class BackgroundShell {
     synchronized String kill() {
         refreshState();
         if (state == State.RUNNING) {
+            // F-308 / SF-308-01 : tuer l'arbre, pas seulement le shell. Les descendants sont relevés et
+            // tués pendant que le parent vit encore (sinon l'arbre n'est plus traversable), puis le parent.
+            // Même séquence que le bash synchrone (BashTool) : sans cela, un enfant comme « aws sso login »
+            // survit à kill_shell et devient orphelin.
+            process.descendants().forEach(ProcessHandle::destroyForcibly);
             process.destroyForcibly();
             state = State.KILLED;
         } else if (state == State.EXITED) {
