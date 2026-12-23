@@ -1,7 +1,7 @@
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, Signal, inject, signal } from '@angular/core';
 
-import { BackgroundProcess, BackgroundProcessesResponse } from '../models/background-process.models';
+import { BackgroundProcess, BackgroundProcessesResponse, StopAllResponse } from '../models/background-process.models';
 
 /** Relevé tant qu'un travail tourne : l'avancement bouge à vue d'œil, sans marteler la gateway. */
 export const PROCESSES_ACTIVE_POLL_MS = 10_000;
@@ -59,6 +59,15 @@ export class BackgroundProcessService {
       params = params.set('workspaceId', workspaceId);
     }
     return this.http.get<BackgroundProcessesResponse>('/api/processes', { params });
+  }
+
+  /**
+   * « Tout arrêter » (F-308 / SF-308-05) : arrête toutes les commandes de fond du terminal du sujet.
+   * `POST /api/processes/stop-all`. Rend l'issue et un message lisible à montrer en snack-bar.
+   */
+  stopAll(workspaceId: string) {
+    const params = new HttpParams().set('workspaceId', workspaceId);
+    return this.http.post<StopAllResponse>('/api/processes/stop-all', null, { params });
   }
 
   /** Observe les travaux d'un poste (`hostId`) ou de tous (`null`). */

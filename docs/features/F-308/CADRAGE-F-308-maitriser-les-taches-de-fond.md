@@ -40,9 +40,12 @@ derrière soi.
 | **SF-308-01** | `kill_shell` tue **l'arbre** de processus (descendants + process), pas seulement le shell | 🟢 |
 | **SF-308-02** | Fin de vie fidèle : une tâche de fond échouée/expirée passe en `ÉCHEC`/`EXPIRÉ` ; la fin de tour ne laisse pas de tâche orpheline (constat dit dans le relevé) | 🟠 |
 | **SF-308-03** | Fraîcheur de l'état : `process_status`/`ProcessDigest` recalcule l'âge et l'état réels (fin du « fini depuis 3 min » périmé) | 🟠 |
-| **SF-308-04** | Geste **« tout arrêter »** : commande dite à l'agent **et** bouton (design system) qui tue toutes les tâches de fond du sujet + enfants et le confirme | 🟠 |
+| **SF-308-04** | Geste **« tout arrêter »** — **commande dite à l'agent** (`kill_all_shells`) qui tue toutes les tâches de fond + enfants et le confirme | 🟠 |
+| **SF-308-05** | Geste **« tout arrêter »** — **bouton** d'écran (design system, confirmation `MatDialog`) qui déclenche le même arrêt via un endpoint gateway | 🟠 |
 
-**Dépendances** : SF-308-04 réutilise le kill-arbre de SF-308-01. Ordre : SF-308-01 → SF-308-02 → SF-308-03 → SF-308-04.
+**Carve-out (2026-12-23, validé PO)** : SF-308-04 regroupait commande + bouton. La **commande** a été livrée seule (#1980, vérifiée) et le **bouton** sorti en **SF-308-05**, pour ne pas livrer un écran non testé en un seul coup (discipline F-304).
+
+**Dépendances** : SF-308-04 et SF-308-05 réutilisent le kill-arbre de SF-308-01 ; SF-308-05 dépend de la commande/gateway de SF-308-04. Ordre : SF-308-01 → SF-308-02 → SF-308-03 → SF-308-04 → SF-308-05.
 
 ## Préoccupations transversales
 

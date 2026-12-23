@@ -88,6 +88,22 @@
   font-weight: 600;
 }
 
+/* F-308 / SF-308-05 : « Tout arrêter » dans l'en-tête, compact. */
+.bgp__stop-all.mat-mdc-outlined-button {
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--cg-space-2);
+  line-height: 28px;
+  font-size: 12px;
+
+  mat-icon {
+    width: 16px;
+    height: 16px;
+    font-size: 16px;
+    margin-right: var(--cg-space-1);
+  }
+}
+
 .bgp__empty {
   margin: var(--cg-space-1) 0 0;
   font-size: 13px;
