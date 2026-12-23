@@ -90,6 +90,9 @@ public final class RenderToolchain {
     private final Media media;
     private final Function<OperatingSystem, Optional<Path>> browser;
     private final String basePath;
+    /** Lecture d'environnement et de {@code /proc|/dev} pour le préflight WSL (F-307) — réelles en production. */
+    private final Function<String, String> env = System::getenv;
+    private final Function<String, String> procReader = RenderToolchain::readProc;
     private volatile Prepared prepared;
 
     /**
@@ -236,6 +239,11 @@ public final class RenderToolchain {
     private Path browser() {
         Optional<Path> found = browser.apply(os);
         if (found.isPresent() && Files.isRegularFile(found.get())) {
+            // F-307 / SF-307-01 : sous WSL, un chrome.exe Windows résolu existe bien mais ne se pilote pas
+            // (CDP « Target closed »). On le dit ici, avant la voix off payante, plutôt qu'au rendu.
+            WslRenderPreflight.diagnostic(os, env, procReader, found.get()).ifPresent(failure -> {
+                throw failure;
+            });
             return found.get();
         }
         if (found.isPresent()) {
@@ -244,9 +252,26 @@ public final class RenderToolchain {
                             + "retirez-la ; puis relancez le runner et video_render.");
         }
         throw new RenderFailure("Aucun Chrome ni Edge trouvé sur ce poste : HyperFrames en a besoin pour dessiner "
-                + "les images de la vidéo (je n'en télécharge pas).", "Installez Google Chrome ou Microsoft Edge ("
+                + "les images de la vidéo (je n'en télécharge pas)."
+                + WslRenderPreflight.noBrowserHint(os, env, procReader), "Installez Google Chrome ou Microsoft Edge ("
                 + browserAdvice() + "), ou, s'il est installé ailleurs, indiquez son chemin complet dans la variable "
                 + ChromePaths.PATH_ENV + " avant de lancer le runner ; puis relancez video_render.");
+    }
+
+    /**
+     * Lecture réelle pour le préflight WSL (F-307) : contenu d'un fichier {@code /proc} lisible, ou — pour un
+     * nœud spécial comme {@code /dev/dri/renderD128} — un marqueur non nul s'il existe. {@code null} sinon.
+     */
+    private static String readProc(String path) {
+        try {
+            Path p = Path.of(path);
+            if (path.startsWith("/dev/")) {
+                return Files.exists(p) ? "present" : null;
+            }
+            return Files.isReadable(p) ? Files.readString(p) : null;
+        } catch (RuntimeException | IOException e) {
+            return null;
+        }
     }
 
     private String browserAdvice() {
