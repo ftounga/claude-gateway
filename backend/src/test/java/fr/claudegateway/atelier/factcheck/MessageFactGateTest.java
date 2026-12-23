@@ -1,0 +1,120 @@
+package fr.claudegateway.atelier.factcheck;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import fr.claudegateway.atelier.AtelierMessage;
+import fr.claudegateway.atelier.AtelierMessageRepository;
+import fr.claudegateway.atelier.Workspace;
+
+/** F-304 / SF-304-01 — la porte : sources du tour, fenêtre d'une heure, isolation, coupe-circuit, pannes. */
+class MessageFactGateTest {
+
+    private static final Instant NOW = Instant.parse("2026-12-18T10:00:00Z");
+    private static final String REPLY = "```message\nÀ : Paul\nLa bascule est à 14:00.\n```";
+
+    private final UUID userId = UUID.randomUUID();
+    private final Workspace workspace = new Workspace();
+    private AtelierMessageRepository repo;
+
+    @BeforeEach
+    void setUp() {
+        workspace.setId(UUID.randomUUID());
+        workspace.setUserId(userId);
+        repo = mock(AtelierMessageRepository.class);
+    }
+
+    private MessageFactGate gate(boolean enabled) {
+        return new MessageFactGate(repo, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
+    }
+
+    private static AtelierMessage assistantWithResult(String result, Instant at) {
+        AtelierMessage m = new AtelierMessage();
+        m.setRole("ASSISTANT");
+        m.setCreatedAt(OffsetDateTime.ofInstant(at, ZoneOffset.UTC));
+        m.setToolTrace("{\"steps\":[{\"text\":\"\",\"calls\":[{\"id\":\"t1\",\"name\":\"jira_get\",\"input\":{},"
+                + "\"result\":\"" + result + "\",\"error\":false}]}]}");
+        return m;
+    }
+
+    @Test
+    @DisplayName("résultat d'outil du tour : relu ; résultat en erreur : ignoré")
+    void turnCalls() {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(List.of());
+        assertThat(gate(true).check(userId, workspace, REPLY,
+                List.of(new MessageFactGate.TurnCall("bash", "start 14:00", false)), List.of("vas-y")).hasIssues())
+                .isFalse();
+        assertThat(gate(true).check(userId, workspace, REPLY,
+                List.of(new MessageFactGate.TurnCall("bash", "erreur 14:00", true)), List.of("vas-y")).hasIssues())
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("historique de la fenêtre relu sous (workspace_id, user_id), borne à une heure")
+    void historyWindow() {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(List.of(assistantWithResult("start 14:00", NOW.minusSeconds(1800))));
+        MessageFacts.Verdict v = gate(true).check(userId, workspace, REPLY, List.of(), List.of());
+        assertThat(v.hasIssues()).isFalse();
+        assertThat(v.blocks().get(0).verified().get(0).source()).isEqualTo("lu par jira_get");
+
+        ArgumentCaptor<OffsetDateTime> since = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(repo).findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(
+                eq(workspace.getId()), eq(userId), since.capture());
+        assertThat(since.getValue().toInstant()).isEqualTo(NOW.minusSeconds(3600));
+    }
+
+    @Test
+    @DisplayName("parole de l'utilisateur du tour : « dit par vous »")
+    void userText() {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(List.of());
+        MessageFacts.Verdict v = gate(true).check(userId, workspace, REPLY, List.of(),
+                List.of("préviens Paul, la bascule est à 14h"));
+        assertThat(v.blocks().get(0).verified().get(0).source()).isEqualTo("dit par vous");
+    }
+
+    @Test
+    @DisplayName("panne de base : sources du tour seules, jamais d'exception")
+    void repositoryFailure() {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenThrow(new IllegalStateException("panne"));
+        assertThat(gate(true).check(userId, workspace, REPLY, List.of(), List.of()).hasIssues()).isTrue();
+    }
+
+    @Test
+    @DisplayName("coupe-circuit et terminal Teams : porte muette")
+    void disabled() {
+        assertThat(gate(false).check(userId, workspace, REPLY, List.of(), List.of()))
+                .isEqualTo(MessageFacts.Verdict.EMPTY);
+        verifyNoInteractions(repo);
+        assertThat(gate(false).isActiveFor(workspace)).isFalse();
+        assertThat(gate(true).isActiveFor(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("réponse sans bloc : aucune lecture de base")
+    void noFence() {
+        assertThat(gate(true).check(userId, workspace, "à 14:00", List.of(), List.of()))
+                .isEqualTo(MessageFacts.Verdict.EMPTY);
+        verifyNoInteractions(repo);
+    }
+}
