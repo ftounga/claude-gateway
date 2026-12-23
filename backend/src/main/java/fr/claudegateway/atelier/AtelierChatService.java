@@ -5511,6 +5511,12 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         // F-304 / SF-304-01 : les faits restés non relus après la relance se voient, dans la réponse et sur l'encart.
         reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
+        // F-308 / SF-308-02 : le tour ne finit pas en silence en laissant filer une tâche de fond encore en cours.
+        // Hors terminal Teams (pas d'encart) et hors voix (Jarvis la lirait). Best-effort : jamais bloquant.
+        if (processToolExecutor != null && !viaJarvis && !jarvisOrigin
+                && workspace != null && !workspace.isTeamsTerminal()) {
+            reply = reply + processToolExecutor.runningTurnNote(userId, workspace);
+        }
         long activeSeconds = Math.max(0L, (System.currentTimeMillis() - startedAt) / 1000L);
         // Relevé du tour rangé dans la colonne d'affichage existante (F-39 / SF-39-15, D-L8-6) :
         // sans lui, le coût du tour et le motif de son arrêt disparaîtraient au rechargement — et
