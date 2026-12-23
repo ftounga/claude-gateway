@@ -15,7 +15,39 @@ public final class ProcessDigest {
     /** Un process en cours qui ne dit rien depuis ce délai est « silencieux ». */
     static final Duration SILENT_AFTER = Duration.ofMinutes(5);
 
+    /** Au plus ce nombre de tâches nommées dans la note de fin de tour (F-308 / SF-308-02). */
+    static final int MAX_TURN_NOTE = 5;
+
     private ProcessDigest() {
+    }
+
+    /**
+     * <b>Note de fin de tour</b> (F-308 / SF-308-02) : ce que le relevé du tour dit des tâches de fond
+     * <b>encore en cours</b>, pour qu'un tour ne se termine pas en silence en en laissant filer une. Chaîne
+     * vide si aucune n'est en cours. Les tâches finies/en échec/arrêtées ne sont pas listées (leur état est
+     * déjà fidèle — F-293). Fonction pure.
+     */
+    public static String turnNote(List<BackgroundProcessView> processes, OffsetDateTime now) {
+        List<BackgroundProcessView> running = processes.stream()
+                .filter(p -> "RUNNING".equals(p.state()))
+                .toList();
+        if (running.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder("\n\n");
+        out.append(running.size() == 1 ? "1 tâche de fond encore en cours :"
+                : running.size() + " tâches de fond encore en cours :");
+        int shown = 0;
+        for (BackgroundProcessView p : running) {
+            if (shown == MAX_TURN_NOTE) {
+                out.append("\n- … (").append(running.size() - MAX_TURN_NOTE).append(" de plus)");
+                break;
+            }
+            out.append("\n- ").append(p.name()).append(" — ").append(stateLabel(p, now))
+                    .append(" — depuis ").append(duration(Duration.between(p.startedAt(), now)));
+            shown++;
+        }
+        return out.toString();
     }
 
     /** Le texte rendu à l'agent pour une liste de process. */
