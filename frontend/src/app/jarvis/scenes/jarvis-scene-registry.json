@@ -4,6 +4,7 @@
     "bash": { "scene": "S3", "cible": "S3", "libelle": "Commande sur le poste", "pluriel": "{n} commandes sur le poste" },
     "bash_output": { "scene": "S3", "cible": "S3", "libelle": "Sortie d'une commande" },
     "kill_shell": { "scene": "S3", "cible": "S3", "libelle": "Commande arrêtée" },
+    "kill_all_shells": { "scene": "S3", "cible": "S3", "libelle": "Toutes les commandes arrêtées" },
     "read_file": { "scene": "S5", "cible": "S5", "libelle": "Lecture d'un fichier", "pluriel": "{n} fichiers lus" },
     "list_files": { "scene": "S5", "cible": "S5", "libelle": "Liste des fichiers" },
     "write_file": { "scene": "S5", "cible": "S5", "libelle": "Écriture d'un fichier", "pluriel": "{n} fichiers écrits" },
