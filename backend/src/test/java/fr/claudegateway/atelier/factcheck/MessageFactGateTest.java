@@ -112,6 +112,50 @@ class MessageFactGateTest {
         assertThat(gate(true).isActiveFor(null)).isFalse();
     }
 
+    private static final String SEVEN = "```message\nÀ : Paul\nIl reste 7 sites à migrer.\n```";
+
+    private void history(List<AtelierMessage> recent) {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(recent);
+    }
+
+    @Test
+    @DisplayName("signalement 6eeda6c9 : « 7 sites » absent de tout résultat d'outil de l'heure ⇒ relance")
+    void sevenSitesNeverRead() {
+        history(List.of(assistantWithResult("port 7 up, 12 lignes", NOW.minusSeconds(600))));
+        MessageFacts.Verdict v = gate(true).check(userId, workspace, SEVEN,
+                List.of(new MessageFactGate.TurnCall("bash", "Paris\nLyon\nid=7", false)), List.of("préviens Paul"));
+        assertThat(v.hasIssues()).isTrue();
+        assertThat(MessageFacts.relaunchMessage(v)).contains("nombre « 7 sites »");
+    }
+
+    @Test
+    @DisplayName("signalement 6eeda6c9 : « 7 sites » seulement dans un résumé ou la parole de l'agent ⇒ relance")
+    void sevenSitesOnlyInASummary() {
+        workspace.setChatThreadSummary("Résumé : il reste 7 sites à migrer.");
+        AtelierMessage said = new AtelierMessage();
+        said.setRole("ASSISTANT");
+        said.setContent("Il reste 7 sites.");
+        said.setCreatedAt(OffsetDateTime.ofInstant(NOW.minusSeconds(600), ZoneOffset.UTC));
+        AtelierMessage recalled = assistantWithResult("[tour 3 · assistant] il reste 7 sites", NOW.minusSeconds(300));
+        recalled.setToolTrace(recalled.getToolTrace().replace("jira_get", "recall"));
+        history(List.of(recalled, said));
+        for (String tool : List.of("recall", "set_plan", "write_file", "edit_file", "multi_edit")) {
+            assertThat(gate(true).check(userId, workspace, SEVEN,
+                    List.of(new MessageFactGate.TurnCall(tool, "il reste 7 sites", false)), List.of("préviens Paul"))
+                    .hasIssues()).as(tool).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("« 7 sites » compté par un outil du tour : pas de relance")
+    void sevenSitesCounted() {
+        history(List.of());
+        assertThat(gate(true).check(userId, workspace, SEVEN,
+                List.of(new MessageFactGate.TurnCall("bash", "7\n", false)), List.of("préviens Paul")).hasIssues())
+                .isFalse();
+    }
+
     @Test
     @DisplayName("SF-304-02 : un bloc qui repropose un message ENVOYÉ (14 j, sous user_id + workspace_id) est signalé")
     void duplicateOfASentMessage() {

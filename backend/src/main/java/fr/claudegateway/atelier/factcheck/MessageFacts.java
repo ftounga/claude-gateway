@@ -140,6 +140,22 @@ public final class MessageFacts {
     private static final Pattern PERCENT = Pattern.compile("(?<![\\d.,])(\\d+(?:[.,]\\d+)?)\\s?%");
     private static final Pattern NUMBER = Pattern.compile("(?<![\\d\\p{L}.,/:-])(\\d{2,})(?![\\d\\p{L}%])");
 
+    /** « 7 sites sur 9 » : le total, quand il n'a qu'un chiffre (à deux chiffres, {@link #NUMBER} le prend). */
+    private static final Pattern N_NOM_SUR_M = Pattern.compile(
+            "(?<![\\d.,])\\d+\\s+(\\p{L}{2,})\\s+sur\\s+(\\d)(?![\\d.,/:%])");
+    /** « 7 sites », « 7 nouveaux sites » : un compte à un chiffre n'est un fait qu'avec ce qu'il compte. */
+    private static final Pattern COUNT = Pattern.compile(
+            "(?<![\\d\\p{L}.,/:-])([2-9])\\s+(\\p{L}{2,})(?:\\s+(\\p{L}{2,}))?");
+    private static final java.util.Set<String> COUNT_ADJECTIVES = java.util.Set.of("nouveaux", "nouvelles", "autres",
+            "derniers", "dernieres", "premiers", "premieres", "grands", "grandes", "petits", "petites");
+    /** Pas des comptes mesurés : durées, plan du message lui-même, mots-outils finissant par s ou x. */
+    private static final java.util.Set<String> NOT_COUNTED = java.util.Set.of("secondes", "minutes", "heures", "jours",
+            "semaines", "mois", "ans", "annees", "mars", "actions", "points", "questions", "options", "choix", "etapes",
+            "propositions", "raisons", "fois", "puis", "sans", "sous", "dans", "des", "les", "aux", "mais", "vers",
+            "tres", "plus", "moins", "pas", "alors", "apres", "depuis", "lors", "nous", "vous", "ils", "elles", "deux");
+    private static final List<String> DIGIT_WORDS = List.of("zero", "une?", "deux", "trois", "quatre", "cinq", "six",
+            "sept", "huit", "neuf");
+
     /** Un état : forme canonique, motif français (texte sans accents, en minuscules), équivalents anglais. */
     private record State(String canonical, Pattern french, List<String> english) {
     }
@@ -186,7 +202,13 @@ public final class MessageFacts {
             return new Fact(Kind.HEURE, m.group(0).strip(), String.format("%02d:%s", hour, minutes));
         });
         collect(work, N_SUR_M, facts, null);
-        collect(work, PERCENT, facts, m -> new Fact(Kind.NOMBRE, m.group(0).strip(), m.group(1)));
+        collect(work, PERCENT, facts, m -> new Fact(Kind.NOMBRE, m.group(0).strip(),
+                m.group(1).length() == 1 ? m.group(1) + " %" : m.group(1)));
+        Matcher total = N_NOM_SUR_M.matcher(work);
+        while (total.find()) {
+            put(facts, new Fact(Kind.NOMBRE, "sur " + total.group(2), total.group(2) + " " + stem(total.group(1))));
+        }
+        collect(work, COUNT, facts, MessageFacts::countFact);
         collect(work, NUMBER, facts, m -> {
             String n = m.group(1);
             if (n.length() == 4 && (n.startsWith("19") || n.startsWith("20"))) {
@@ -204,6 +226,34 @@ public final class MessageFacts {
         return out.size() > MAX_FACTS_PER_BLOCK ? List.copyOf(out.subList(0, MAX_FACTS_PER_BLOCK)) : List.copyOf(out);
     }
 
+    /** « 7 sites » ⇒ clé « 7 site » ; {@code null} si le mot qui suit n'est pas une chose comptée. */
+    private static Fact countFact(Matcher m) {
+        boolean adjective = COUNT_ADJECTIVES.contains(plain(m.group(2)));
+        if (adjective && m.group(3) != null && isCountedNoun(m.group(3))) {
+            return new Fact(Kind.NOMBRE, m.group(1) + " " + m.group(2) + " " + m.group(3),
+                    m.group(1) + " " + stem(m.group(3)));
+        }
+        return isCountedNoun(m.group(2))
+                ? new Fact(Kind.NOMBRE, m.group(1) + " " + m.group(2), m.group(1) + " " + stem(m.group(2))) : null;
+    }
+
+    /** Un pluriel (s, x) ou un sigle (« 7 VM »), hors durées et mots-outils. « Phase 2 terminée » n'en est pas un. */
+    private static boolean isCountedNoun(String word) {
+        String w = plain(word);
+        boolean acronym = word.equals(word.toUpperCase(Locale.ROOT));
+        return !NOT_COUNTED.contains(w) && (acronym || w.length() >= 3 && (w.endsWith("s") || w.endsWith("x")));
+    }
+
+    private static String stem(String noun) {
+        String w = plain(noun);
+        return w.length() > 3 && (w.endsWith("s") || w.endsWith("x")) ? w.substring(0, w.length() - 1) : w;
+    }
+
+    /** Clé d'un nombre à un chiffre : exige plus qu'un chiffre isolé dans la source. */
+    private static Fact bareNumber(String n) {
+        return new Fact(Kind.NOMBRE, n, n.length() == 1 ? n + " " : n);
+    }
+
     private static Fact dateFact(String written, String day, String month) {
         int d = Integer.parseInt(day);
         int mo = Integer.parseInt(month);
@@ -219,8 +269,8 @@ public final class MessageFacts {
         List<int[]> spans = new ArrayList<>();
         while (m.find()) {
             if (toFact == null) { // « N sur M » : deux nombres
-                put(facts, new Fact(Kind.NOMBRE, m.group(1), m.group(1)));
-                put(facts, new Fact(Kind.NOMBRE, m.group(2), m.group(2)));
+                put(facts, bareNumber(m.group(1)));
+                put(facts, bareNumber(m.group(2)));
                 spans.add(new int[] {m.start(), m.end()});
                 continue;
             }
@@ -371,7 +421,7 @@ public final class MessageFacts {
             if (raw == null || raw.isEmpty()) {
                 continue;
             }
-            String target = fact.kind() == Kind.ETAT ? plainSources.get(i) : raw;
+            String target = fact.kind() == Kind.ETAT || isSingleDigit(fact) ? plainSources.get(i) : raw;
             for (Pattern p : patterns) {
                 if (p.matcher(target).find()) {
                     return i;
@@ -404,7 +454,13 @@ public final class MessageFacts {
                 out.add(digits(String.format("-%02d-%02d", m, d)));
             }
             case TICKET -> out.add(Pattern.compile("(?i)(?<![A-Za-z0-9])" + Pattern.quote(fact.key()) + "(?!\\d)"));
-            case NOMBRE -> out.add(digits(Pattern.quote(fact.key())));
+            case NOMBRE -> {
+                if (isSingleDigit(fact)) {
+                    out.addAll(singleDigitPatterns(fact.key().charAt(0), fact.key().substring(2)));
+                } else {
+                    out.add(digits(Pattern.quote(fact.key())));
+                }
+            }
             case ETAT -> {
                 for (State s : STATES) {
                     if (s.canonical().equals(fact.key())) {
@@ -418,6 +474,33 @@ public final class MessageFacts {
             default -> {
             }
         }
+        return out;
+    }
+
+    private static boolean isSingleDigit(Fact fact) {
+        return fact.kind() == Kind.NOMBRE && fact.key().length() >= 2 && fact.key().charAt(1) == ' ';
+    }
+
+    /**
+     * Un « 7 » isolé est partout (rang, port, version) : il ne prouve rien. Un compte à un chiffre se relit avec ce
+     * qu'il compte (« 7 sites », « sept sites », « sites: 7 »), sous un total (« total: 7 »), dans « 7 sur 9 », ou comme
+     * sortie d'un comptage (ligne « 7 », « 7 fichier.txt » de {@code wc -l}). Cherché dans la source sans accents.
+     */
+    private static List<Pattern> singleDigitPatterns(char digit, String noun) {
+        String n = "(?<![\\d.,])" + digit + "(?![\\d]|[.,]\\d)";
+        if ("%".equals(noun)) {
+            return List.of(Pattern.compile("(?<![\\d.,])" + digit + "(?:[.,]0+)?\\s*%"));
+        }
+        List<Pattern> out = new ArrayList<>();
+        if (!noun.isEmpty()) {
+            String thing = Pattern.quote(noun);
+            out.add(Pattern.compile("(?:" + n + "|(?<!\\p{L})" + DIGIT_WORDS.get(digit - '0') + "(?!\\p{L}))"
+                    + "[ \\t]*(?:\\p{L}+[ \\t]+){0,2}" + thing + "[sx]?(?!\\p{L})"));
+            out.add(Pattern.compile("(?<!\\p{L})" + thing + "[sx]?[\"' \\t]*[:=|(][\"' \\t|(]*" + n));
+        }
+        out.add(Pattern.compile("(?<!\\p{L})(?:total|count|nb|nombre|size|length)[\"' \\t]*[:=|][\"' \\t|]*" + n));
+        out.add(Pattern.compile(n + "\\s+(?:sur|of)\\s+\\d|\\d\\s+(?:sur|of)\\s+" + n));
+        out.add(Pattern.compile("(?m)^[ \\t]*" + digit + "(?:[ \\t]+\\S*[./]\\S*)?[ \\t]*\\r?$"));
         return out;
     }
 

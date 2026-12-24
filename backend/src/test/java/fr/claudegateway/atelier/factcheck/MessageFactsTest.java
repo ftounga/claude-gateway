@@ -85,6 +85,40 @@ class MessageFactsTest {
     }
 
     @Test
+    @DisplayName("« 7 sites » est un fait ; phase, durée, plan du message et mots-outils n'en sont pas")
+    void singleDigitCount() {
+        assertThat(keys(MessageFacts.factsOf("Il reste 7 sites et 3 nouveaux serveurs, 4 VM."), Kind.NOMBRE))
+                .containsExactly("7 site", "3 serveur", "4 vm");
+        assertThat(keys(MessageFacts.factsOf("7 sites sur 9 sont prêts."), Kind.NOMBRE))
+                .containsExactlyInAnyOrder("7 site", "9 site");
+        assertThat(MessageFacts.factsOf("Phase 2 close dans 5 minutes, 3 points à voir, version 7 puis 8 dans l'ordre, "
+                + "le 4 mars.")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("un « 7 » isolé ne relit pas « 7 sites » ; un vrai comptage, si")
+    void singleDigitReading() {
+        String reply = message("Il reste 7 sites à migrer.");
+        for (String noise : List.of("port 7 up", "7. Paris", "id=7", "7 erreurs", "17 sites", "1.7 sites", "exit 7",
+                "2026-12-07", "\"rank\": 7")) {
+            assertThat(MessageFacts.check(reply, List.of(tool(noise)), 1).hasIssues()).as(noise).isTrue();
+        }
+        for (String proof : List.of("7 sites", "les sept sites", "7 nouveaux sites", "sites: 7", "| Sites | 7 |",
+                "{\"total\": 7}", "Exit code 0\n7\n", "      7 /tmp/sites.txt\n", "7 sur 9 migrés")) {
+            assertThat(MessageFacts.check(reply, List.of(tool(proof)), 1).hasIssues()).as(proof).isFalse();
+        }
+    }
+
+    @Test
+    @DisplayName("« 5 % » et « 3 sur 4 » ne se relisent pas sur un chiffre isolé")
+    void singleDigitPercentAndRatio() {
+        assertThat(MessageFacts.check(message("5 % restants."), List.of(tool("port 5")), 1).hasIssues()).isTrue();
+        assertThat(MessageFacts.check(message("5 % restants."), List.of(tool("5.0%")), 1).hasIssues()).isFalse();
+        assertThat(MessageFacts.check(message("3 sur 4 faits."), List.of(tool("a 3 b 4")), 1).unverifiedCount())
+                .isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
     @DisplayName("clé de ticket relue, casse ignorée ; l'état d'un ticket relu est prouvé par sa lecture")
     void ticketAndState() {
         String reply = message("Le ticket NEM-12 est terminé.");

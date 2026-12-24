@@ -44,6 +44,12 @@ public class MessageFactGate {
     /** Les envois comparés aux blocs de la réponse (F-304 / SF-304-02) : 14 jours, 50 au plus. */
     static final long SENT_WINDOW_DAYS = 14;
     static final int MAX_SENT = 50;
+    /**
+     * Les outils dont le résultat n'est PAS une lecture de la source : {@code recall} rend d'anciens échanges (la parole
+     * de l'agent elle-même), les autres renvoient ce que l'agent vient d'écrire.
+     */
+    private static final java.util.Set<String> NOT_READINGS = java.util.Set.of("recall", "set_plan", "write_file",
+            "edit_file", "multi_edit");
 
     private final AtelierMessageRepository messages;
     private final MessageBlockSendRepository sends;
@@ -92,7 +98,7 @@ public class MessageFactGate {
         List<TurnCall> calls = turnCalls == null ? List.of() : turnCalls;
         for (int i = calls.size() - 1; i >= 0; i--) {
             TurnCall call = calls.get(i);
-            if (!call.error() && call.result() != null && !call.result().isBlank()) {
+            if (isReading(call.name(), call.result(), call.error())) {
                 sources.add(new MessageFacts.Source(call.result(), readLabel(call.name()), now));
             }
         }
@@ -165,7 +171,7 @@ public class MessageFactGate {
                                 : steps.get(s).calls();
                         for (int c = stepCalls.size() - 1; c >= 0; c--) {
                             AtelierToolTrace.Call call = stepCalls.get(c);
-                            if (!call.error() && call.result() != null && !call.result().isBlank()) {
+                            if (isReading(call.name(), call.result(), call.error())) {
                                 out.add(new MessageFacts.Source(call.result(), readLabel(call.name()), at));
                             }
                         }
@@ -176,6 +182,10 @@ public class MessageFactGate {
             log.debug("Contrôle des faits : historique non relu ({})", ex.getClass().getSimpleName());
         }
         return out;
+    }
+
+    private static boolean isReading(String tool, String result, boolean error) {
+        return !error && result != null && !result.isBlank() && (tool == null || !NOT_READINGS.contains(tool));
     }
 
     static String readLabel(String toolName) {

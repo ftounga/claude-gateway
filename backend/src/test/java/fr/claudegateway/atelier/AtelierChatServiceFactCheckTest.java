@@ -122,6 +122,19 @@ class AtelierChatServiceFactCheckTest {
     }
 
     @Test
+    void aSingleDigitCountKnownOnlyFromTheThreadSummaryRelaunches() {
+        workspace.setChatThreadSummary("Résumé du fil : il reste 7 sites à migrer.");
+        agentProvider.enqueueFinal("```message\nÀ : Paul\nIl reste 7 sites à migrer.\n```");
+        agentProvider.enqueueFinal(FIXED);
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "préviens Paul");
+
+        assertThat(result.reply()).isEqualTo(FIXED);
+        assertThat(String.valueOf(agentProvider.lastRequest.messages()))
+                .contains("[Contrôle des faits de la gateway]").contains("nombre « 7 sites »");
+    }
+
+    @Test
     void aFactSaidByTheUserIsRead() {
         agentProvider.enqueueFinal(UNREAD);
 
