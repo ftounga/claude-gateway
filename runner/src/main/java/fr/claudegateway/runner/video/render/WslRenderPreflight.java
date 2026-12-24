@@ -19,6 +19,9 @@ import fr.claudegateway.runner.OperatingSystem;
  * <p>Cette classe décide, <b>avant</b> tout pilotage (donc dès {@code video_render_check}), si l'on est dans
  * ce cas, et prépare le diagnostic complet et actionnable. Logique <b>pure</b> : la lecture de {@code /proc}
  * et de l'environnement est injectée, pour des tests sans poste WSL.</p>
+ *
+ * <p>Depuis SF-307-02, ce n'est plus un refus sous Linux x64 : {@link RenderToolchain} s'en sert pour écarter le
+ * navigateur Windows et prend celui du portail. Le diagnostic ne sort que là où le portail n'en a pas (arm64).</p>
  */
 public final class WslRenderPreflight {
 
@@ -99,7 +102,7 @@ public final class WslRenderPreflight {
         String remedy = "Installez un navigateur Chromium **Linux** dans votre distribution WSL "
                 + "(par ex. `sudo apt install chromium` ou le paquet google-chrome), puis relancez video_render. "
                 + "Si CLAUDE_TEAMS_CHROME_PATH pointe vers le chrome.exe Windows, retirez-la d'abord : elle force "
-                + "le navigateur Windows. (À venir, SF-307-02 : le portail servira un navigateur Linux, sans sudo.)";
+                + "le navigateur Windows.";
         return Optional.of(new RenderFailure(problem, remedy));
     }
 

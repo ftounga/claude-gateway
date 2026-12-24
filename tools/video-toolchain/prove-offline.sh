@@ -40,7 +40,7 @@ echo "== Internet est-il joignable ?"
 curl -sS -m 5 -o /dev/null https://nodejs.org/dist/ 2>&1 | sed 's/^/   nodejs.org : /' || true
 curl -sS -m 5 -o /dev/null https://registry.npmjs.org/ 2>&1 | sed 's/^/   registry.npmjs.org : /' || true
 
-python3 "$HERE/serve-local.py" "$WORK/portal/$TOOLCHAIN_VERSION" "$PORT" jeton-essai > "$WORK/portal.log" 2>&1 &
+python3 "$HERE/serve-local.py" "$WORK/portal" "$PORT" jeton-essai > "$WORK/portal.log" 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 1 50); do

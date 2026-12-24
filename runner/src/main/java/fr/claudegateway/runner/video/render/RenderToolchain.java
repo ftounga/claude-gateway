@@ -35,7 +35,8 @@ import fr.claudegateway.runner.teams.ToolchainUnavailableException;
  *   <li>sinon <b>le paquet signé du portail</b> ({@link VideoToolchainBundle#ensure}).</li>
  * </ol>
  * <p>Plus jamais {@code nodejs.org}, le registre npm, {@code browser ensure} ni un CDN : le navigateur est celui du
- * poste ({@link ChromePaths}), et HyperFrames tourne avec télémétrie, vérification de mise à jour et installations
+ * poste ({@link ChromePaths}) ou, sur un Linux ou un WSL qui n'en a pas d'utilisable, celui du portail
+ * ({@link ChromeHeadlessBundle}, F-307 / SF-307-02), et HyperFrames tourne avec télémétrie, vérification de mise à jour et installations
  * automatiques coupées.</p>
  *
  * <h2>Jamais de contournement</h2>
@@ -55,6 +56,7 @@ public final class RenderToolchain {
     public static final String GSAP_VERSION = "3.13.0";
     static final int NODE_MIN_MAJOR = 22;
     static final long VERIFY_TIMEOUT_MS = 20_000L;
+    static final long BROWSER_PROBE_TIMEOUT_MS = 60_000L;
 
     /**
      * L'environnement qui coupe tout appel d'HyperFrames vers internet (noms vérifiés dans le {@code dist} de
@@ -86,26 +88,41 @@ public final class RenderToolchain {
     private final OperatingSystem os;
     private final RenderProcesses processes;
     private final VideoToolchainBundle bundle;
+    /** Le navigateur Linux du portail, ou {@code null} sans repli. */
+    private final ChromeHeadlessBundle portalBrowser;
     private final Function<String, Path> pathLookup;
     private final Media media;
     private final Function<OperatingSystem, Optional<Path>> browser;
     private final String basePath;
     /** Lecture d'environnement et de {@code /proc|/dev} pour le préflight WSL (F-307) — réelles en production. */
-    private final Function<String, String> env = System::getenv;
-    private final Function<String, String> procReader = RenderToolchain::readProc;
+    private final Function<String, String> env;
+    private final Function<String, String> procReader;
     private volatile Prepared prepared;
 
     /**
-     * @param browser le navigateur Chromium du poste (Chrome, Edge…) — en production
-     *                {@link ChromePaths#executable}, surcharge {@code CLAUDE_TEAMS_CHROME_PATH} comprise
+     * @param portalBrowser le navigateur Linux du portail, repli d'un poste qui n'en a pas d'utilisable
+     * @param browser       le navigateur Chromium du poste (Chrome, Edge…) — en production
+     *                      {@link ChromePaths#executable}, surcharge {@code CLAUDE_TEAMS_CHROME_PATH} comprise
      */
     public RenderToolchain(Path toolsDir, OperatingSystem os, RenderProcesses processes, VideoToolchainBundle bundle,
-            Function<String, Path> pathLookup, Media media, Function<OperatingSystem, Optional<Path>> browser,
-            String basePath) {
+            ChromeHeadlessBundle portalBrowser, Function<String, Path> pathLookup, Media media,
+            Function<OperatingSystem, Optional<Path>> browser, String basePath) {
+        this(toolsDir, os, processes, bundle, portalBrowser, pathLookup, media, browser, basePath, System::getenv,
+                RenderToolchain::readProc);
+    }
+
+    /** Pour les tests : l'environnement et {@code /proc} injectés. */
+    RenderToolchain(Path toolsDir, OperatingSystem os, RenderProcesses processes, VideoToolchainBundle bundle,
+            ChromeHeadlessBundle portalBrowser, Function<String, Path> pathLookup, Media media,
+            Function<OperatingSystem, Optional<Path>> browser, String basePath, Function<String, String> env,
+            Function<String, String> procReader) {
         this.toolsDir = toolsDir;
         this.os = os == null ? OperatingSystem.OTHER : os;
         this.processes = processes;
         this.bundle = bundle;
+        this.portalBrowser = portalBrowser;
+        this.env = env;
+        this.procReader = procReader;
         this.pathLookup = pathLookup;
         this.media = media;
         this.browser = browser;
@@ -126,7 +143,8 @@ public final class RenderToolchain {
         Consumer<String> tell = say == null ? m -> { } : say;
         Chain chain = resolve(tell);
         verifyNode(chain);
-        Path chrome = browser();
+        Browser chosen = browser(tell);
+        Path chrome = chosen.path();
         Map<String, String> env = new LinkedHashMap<>(OFFLINE_ENV);
         env.put("HYPERFRAMES_BROWSER_PATH", chrome.toString());
         env.put("HYPERFRAMES_FFMPEG_PATH", chain.ffmpeg().toString());
@@ -135,14 +153,15 @@ public final class RenderToolchain {
                 + (basePath.isEmpty() ? "" : File.pathSeparator + basePath));
         Prepared ready = new Prepared(chain.node(), chain.hyperframes(), chain.gsap(), Map.copyOf(env),
                 "Node " + nodeVersion(chain.node()) + " (" + chain.origin() + "), hyperframes " + HYPERFRAMES_VERSION
-                        + ", gsap " + GSAP_VERSION + ", navigateur " + chrome + ", ffmpeg " + chain.ffmpeg());
+                        + ", gsap " + GSAP_VERSION + ", navigateur " + chrome + chosen.note() + ", ffmpeg " + chain.ffmpeg());
         prepared = ready;
         return ready;
     }
 
     /** L'avancement de la préparation en cours, en clair (vide s'il n'y a rien à dire). */
     public String progress() {
-        return bundle == null ? "" : bundle.progress();
+        String chain = bundle == null ? "" : bundle.progress();
+        return chain.isEmpty() && portalBrowser != null ? portalBrowser.progress() : chain;
     }
 
     // ------------------------------------------------------------------ résolution
@@ -235,9 +254,75 @@ public final class RenderToolchain {
 
     // ------------------------------------------------------------------ navigateur
 
-    /** Le Chrome (ou Edge) du poste : HyperFrames ne télécharge plus le sien. */
-    private Path browser() {
+    /**
+     * Le navigateur du rendu : celui du poste s'il est utilisable, sinon — sous Linux x64, WSL compris — celui du
+     * portail (F-307 / SF-307-02). Là où le portail n'en a pas, celui du poste ou un diagnostic.
+     */
+    private Browser browser(Consumer<String> say) {
         Optional<Path> found = browser.apply(os);
+        if (portalBrowser == null || !portalBrowser.supported()) {
+            return new Browser(installedBrowser(found), "");
+        }
+        String unusable = whyUnusable(found);
+        if (unusable == null) {
+            return new Browser(found.get(), "");
+        }
+        say.accept("Navigateur du rendu : " + unusable + ". Je prends celui du portail, vous n'avez rien à installer.");
+        try {
+            Path shell = portalBrowser.ensure(say);
+            verifyBrowser(shell);
+            return new Browser(shell, " (servi par le portail : " + unusable + ")");
+        } catch (RenderFailure failure) {
+            throw new RenderFailure("Pas de navigateur pour le rendu vidéo : " + unusable
+                    + ", et celui du portail n'est pas disponible. " + failure.getMessage(), failure.remedy()
+                    + " À défaut, un Chrome ou un Chromium **Linux** installé sur ce poste sera utilisé tel quel.");
+        }
+    }
+
+    /** Pourquoi le navigateur Linux trouvé ne peut pas servir, ou {@code null} s'il convient. */
+    private String whyUnusable(Optional<Path> found) {
+        if (found.isEmpty()) {
+            return "aucun Chrome ni Chromium Linux sur ce poste";
+        }
+        Path path = found.get();
+        if (!Files.isRegularFile(path)) {
+            return "le navigateur indiqué est introuvable (" + path + ")";
+        }
+        if (WslRenderPreflight.diagnostic(os, env, procReader, path).isPresent()) {
+            return path + " est un navigateur Windows, qui ne se pilote pas depuis WSL";
+        }
+        try {
+            // Le chromium-browser d'Ubuntu sans snap, ou un Chrome sans ses bibliothèques : le fichier est là, mais
+            // rien ne démarre. Un simple délai dépassé ne prouve rien, on garde alors le navigateur du poste.
+            RenderProcesses.Result result = processes.run(List.of(path.toString(), "--version"), null, Map.of(),
+                    VERIFY_TIMEOUT_MS);
+            return result.succeeded() || result.timedOut() ? null
+                    : path + " ne démarre pas (" + result.tail(1).strip() + ")";
+        } catch (IOException e) {
+            return path + " ne peut pas être lancé (" + e.getMessage() + ")";
+        }
+    }
+
+    /** Le navigateur du portail doit ouvrir une page vide : un refus se voit ici, avant la voix off payante. */
+    private void verifyBrowser(Path shell) {
+        String reason;
+        try {
+            RenderProcesses.Result result = processes.run(List.of(shell.toString(), "--no-sandbox", "--dump-dom",
+                    "about:blank"), null, Map.of(), BROWSER_PROBE_TIMEOUT_MS);
+            if (result.succeeded()) {
+                return;
+            }
+            reason = result.timedOut() ? "délai dépassé" : "code " + result.exitCode() + " " + result.tail(2);
+        } catch (IOException e) {
+            reason = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        }
+        throw new RenderFailure("Il est installé (" + shell + ") mais ne démarre pas (" + reason.strip() + ").",
+                "Si la politique du poste interdit d'exécuter un programme dans " + toolsDir
+                        + ", demandez à votre support de l'autoriser ; je ne la contourne pas.");
+    }
+
+    /** Le Chrome (ou Edge) du poste, là où le portail n'a pas de navigateur : HyperFrames ne télécharge plus le sien. */
+    private Path installedBrowser(Optional<Path> found) {
         if (found.isPresent() && Files.isRegularFile(found.get())) {
             // F-307 / SF-307-01 : sous WSL, un chrome.exe Windows résolu existe bien mais ne se pilote pas
             // (CDP « Target closed »). On le dit ici, avant la voix off payante, plutôt qu'au rendu.
@@ -316,6 +401,10 @@ public final class RenderToolchain {
         } catch (IOException e) {
             return "";
         }
+    }
+
+    /** Le navigateur retenu, et ce qu'il faut en dire dans le rapport. */
+    private record Browser(Path path, String note) {
     }
 
     private record Chain(Path node, Path hyperframes, Path gsap, Path ffmpeg, Path ffprobe, String origin) {

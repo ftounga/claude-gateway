@@ -299,7 +299,7 @@ public final class RenderTools {
         if (prepared == null) {
             String progress = toolchain.progress();
             return ToolOutcome.ok("Préparation de la chaîne vidéo en cours sur ce poste (premier usage : je récupère "
-                    + "Node 22, hyperframes, GSAP et ffmpeg depuis le portail, une seule fois"
+                    + "ce qui manque (Node 22, hyperframes, GSAP, ffmpeg, navigateur Linux) depuis le portail, une seule fois"
                     + (progress.isEmpty() ? "" : " — " + progress) + "). Relance video_render_check dans une "
                     + "minute.");
         }

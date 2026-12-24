@@ -6,7 +6,7 @@ Travaux de fond suivis : un script qui publie sa progression (CG_PROGRESS) ou un
 Mails Outlook : glissez vos mails (.msg, .eml) dans <racine>/jarvis/mails/ ; le runner les envoie à Jarvis en arrière-plan, une seule fois, puis les range.
 Relevé d'état : les lectures automatiques passent en priorité basse, cèdent la place à vos commandes (interrompues en moins d'une demi-seconde) et ne partent jamais pendant un tour.
 Départ propre : à l'arrêt, le runner laisse 8 s au plus à Jarvis pour relever l'état du poste, puis s'arrête quoi qu'il arrive.
-Vidéo derrière un proxy : Node 22, hyperframes, GSAP et ffmpeg viennent du portail (paquet signé), rendu avec le Chrome ou l'Edge du poste ; rien n'est pris sur internet.
+Vidéo sans rien installer : Node 22, hyperframes, GSAP et ffmpeg viennent du portail (paquets signés), et sous Linux ou WSL sans Chrome utilisable, le navigateur aussi. Rien n'est pris sur internet.
 Relire une vidéo avant de la publier : contrôle de la composition et images clés que l'agent regarde ; GSAP installé avec la chaîne.
 Rendre une vidéo : l'agent prépare la chaîne (Node 22, hyperframes 0.8.193, Chrome, ffmpeg) au premier usage et rend en arrière-plan ; rien n'est contourné sur un poste verrouillé.
 Publier une vidéo : une vidéo ou un son produit sur ce poste (300 Mo au plus) se publie dans l'application, après votre accord d'un clic.
