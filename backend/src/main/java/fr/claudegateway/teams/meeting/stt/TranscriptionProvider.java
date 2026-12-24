@@ -37,6 +37,29 @@ public interface TranscriptionProvider {
         throw new UnsupportedOperationException("Horodatage par mot non pris en charge par ce fournisseur.");
     }
 
+    /**
+     * Transcrit l'audio <b>réplique par réplique</b>, chacune avec ses instants (F-309 / SF-309-01 : un
+     * fichier audio déposé dans un terminal).
+     *
+     * @throws TranscriptionProviderUnavailableException si le service n'est pas configuré (aucun appel émis)
+     * @throws TranscriptionProviderException            si l'appel au service échoue
+     */
+    default SegmentTranscript transcribeSegments(byte[] audio, String contentType, String languageHint) {
+        throw new UnsupportedOperationException("Répliques horodatées non prises en charge par ce fournisseur.");
+    }
+
+    /** Une réplique horodatée, en secondes depuis le début de l'audio. */
+    record TimedSegment(double start, double end, String text) {
+    }
+
+    /** Une transcription réplique par réplique, dans l'ordre, et la langue détectée. */
+    record SegmentTranscript(java.util.List<TimedSegment> segments, String language) {
+
+        public SegmentTranscript {
+            segments = segments == null ? java.util.List.of() : java.util.List.copyOf(segments);
+        }
+    }
+
     /** Un transcript relu du service : le texte (horodaté si possible) et la langue détectée. */
     record Transcript(String text, String language) {
     }

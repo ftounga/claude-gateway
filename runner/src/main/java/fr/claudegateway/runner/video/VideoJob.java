@@ -27,6 +27,9 @@ public final class VideoJob {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /** Au-delà, la fin d'une longue transcription se lit dans son fichier. */
+    static final int MAX_SPEECH_CHARS = 20_000;
+
     /** Les étapes, dans l'ordre. Le libellé est ce que l'utilisateur lit dans le flux. */
     public enum Phase {
         OUTILLAGE("Préparation de ffmpeg"),
@@ -104,6 +107,10 @@ public final class VideoJob {
     private final List<String> gaps = new ArrayList<>();
     private final List<Sheet> sheets = new ArrayList<>();
     private String transcript = "";
+    /** F-309 : le fichier ne portait que du son ; {@code speech} est ce qui y est dit, horodaté. */
+    private boolean audio;
+    private int replies;
+    private String speech = "";
     private String failure = "";
     private String remedy = "";
 
@@ -215,6 +222,33 @@ public final class VideoJob {
         gaps.addAll(missing);
     }
 
+    /** Le son d'un fichier sans image (F-309) : ses répliques horodatées, coupées si elles sont trop longues. */
+    synchronized void listened(List<TimedTranscript.Line> lines, String transcriptPath) {
+        this.audio = true;
+        this.replies = lines.size();
+        this.transcript = transcriptPath == null ? "" : transcriptPath;
+        StringBuilder text = new StringBuilder();
+        int shown = 0;
+        for (TimedTranscript.Line line : lines) {
+            if (text.length() > MAX_SPEECH_CHARS) {
+                text.append("… ").append(lines.size() - shown).append(" réplique(s) de plus : lis la suite avec "
+                        + "read_file (").append(transcript).append(")\n");
+                break;
+            }
+            text.append('[').append(clock(line.offsetSeconds())).append("] ").append(line.text()).append('\n');
+            shown++;
+        }
+        this.speech = text.toString();
+    }
+
+    public synchronized boolean audio() {
+        return audio;
+    }
+
+    public synchronized String speech() {
+        return speech;
+    }
+
     synchronized void failed(String why, String how) {
         this.failure = why == null ? "" : why;
         this.remedy = how == null ? "" : how;
@@ -224,7 +258,8 @@ public final class VideoJob {
     /** Une phrase d'état, pour le flux de l'outil. */
     public synchronized String describe() {
         return switch (phase) {
-            case TERMINE -> frames.size() + " image" + plural(frames.size()) + " retenue"
+            case TERMINE -> audio ? "Audio transcrit : " + replies + " réplique" + plural(replies) + "."
+                    : frames.size() + " image" + plural(frames.size()) + " retenue"
                     + plural(frames.size()) + " sur " + examined + " extraite" + plural(examined)
                     + ".";
             case ECHOUE -> "Échec : " + failure + (remedy.isBlank() ? "" : " — " + remedy);
@@ -263,6 +298,9 @@ public final class VideoJob {
         ArrayNode missing = root.putArray("gaps");
         gaps.forEach(missing::add);
         root.put("transcript", transcript);
+        root.put("audio", audio);
+        root.put("replies", replies);
+        root.put("speech", speech);
         root.put("failure", failure);
         root.put("remedy", remedy);
         try {
@@ -310,6 +348,9 @@ public final class VideoJob {
                 job.gaps.add(gap.asText());
             }
             job.transcript = root.path("transcript").asText("");
+            job.audio = root.path("audio").asBoolean(false);
+            job.replies = root.path("replies").asInt();
+            job.speech = root.path("speech").asText("");
             job.failure = root.path("failure").asText("");
             job.remedy = root.path("remedy").asText("");
             Phase stored = parsePhase(root.path("phase").asText());

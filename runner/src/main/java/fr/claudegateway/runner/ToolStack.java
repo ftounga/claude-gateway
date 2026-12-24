@@ -132,7 +132,11 @@ public final class ToolStack {
                 new fr.claudegateway.runner.video.VideoFramesWorker(
                         new fr.claudegateway.runner.teams.SceneFrames(toolchain, processes),
                         // SF-190-03 : transcrire sur le poste quand on n'a pas de transcription.
-                        fr.claudegateway.runner.video.VideoTranscriber.local(toolchain, processes)));
+                        fr.claudegateway.runner.video.VideoTranscriber.local(toolchain, processes)
+                                // SF-309-01 : pas de moteur sur cette machine ⇒ le service des dictées.
+                                .orElse(fr.claudegateway.runner.video.GatewayTranscriber.over(toolchain,
+                                        processes, RunnerHttp::client, config.gatewayBaseUrl(),
+                                        storedToken(config)))));
     }
 
     /**

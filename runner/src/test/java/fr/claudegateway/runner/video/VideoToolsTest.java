@@ -365,6 +365,77 @@ class VideoToolsTest {
     }
 
     @Test
+    void un_audio_seul_rend_sa_transcription_sans_chercher_dimage() throws IOException {
+        deposit("Anthony attaques.m4a");
+        ProcessRunner never = (command, dir, timeout) -> {
+            throw new AssertionError("aucune image à extraire d'un audio");
+        };
+        VideoTools tools = new VideoTools(new VideoFramesWorker(VideoFixtures.frames(home, never),
+                speaking(new TimedTranscript.Line(75.0, "", "Il y a eu une attaque.")), inline()));
+
+        String status = statusOf(tools, ok(tools.execute(VideoTools.IMAGES,
+                input("path", ".atelier/entrees/Anthony attaques.m4a"), ToolContext.none(), paths())));
+
+        assertTrue(status.contains("étape : Terminé"), status);
+        assertTrue(status.contains("[00:01:15] Il y a eu une attaque."), status);
+        assertTrue(status.contains("Fichier : .atelier/video/anthony-attaques-"), status);
+
+        // Après un redémarrage du runner, la transcription se relit.
+        VideoTools restarted = new VideoTools(new VideoFramesWorker(VideoFixtures.frames(home, never),
+                VideoTranscriber.none(), inline()));
+        assertTrue(ok(restarted.execute(VideoTools.STATUS, input("job_id", jobId(status)), ToolContext.none(),
+                paths())).contains("[00:01:15] Il y a eu une attaque."));
+    }
+
+    @Test
+    void un_conteneur_video_sans_image_est_transcrit() throws IOException {
+        deposit("memo.mp4");
+        ProcessRunner noVideo = (command, dir, timeout) -> new ProcessRunner.ProcessResult(1, List.of(),
+                List.of("Output file does not contain any stream"), false);
+        VideoTools tools = new VideoTools(new VideoFramesWorker(VideoFixtures.frames(home, noVideo),
+                speaking(new TimedTranscript.Line(1.0, "", "Bonjour.")), inline()));
+
+        String status = statusOf(tools, ok(tools.execute(VideoTools.IMAGES,
+                input("path", ".atelier/entrees/memo.mp4"), ToolContext.none(), paths())));
+
+        assertTrue(status.contains("[00:00:01] Bonjour."), status);
+    }
+
+    @Test
+    void un_audio_en_echec_se_rejoue_a_la_meme_demande() throws IOException {
+        deposit("memo.m4a");
+        AtomicInteger tries = new AtomicInteger();
+        VideoTranscriber flaky = (video, dir) -> {
+            if (tries.getAndIncrement() == 0) {
+                throw new VideoTranscriber.Unavailable("réseau coupé", "");
+            }
+            return speaking(new TimedTranscript.Line(0.0, "", "Bonjour.")).transcribe(video, dir);
+        };
+        VideoTools tools = new VideoTools(new VideoFramesWorker(VideoFixtures.frames(home, writing(0)), flaky,
+                inline()));
+        ObjectNode request = input("path", ".atelier/entrees/memo.m4a");
+
+        String failed = statusOf(tools, ok(tools.execute(VideoTools.IMAGES, request, ToolContext.none(), paths())));
+        String again = statusOf(tools, ok(tools.execute(VideoTools.IMAGES, request, ToolContext.none(), paths())));
+
+        assertTrue(failed.contains("étape : Échec"), failed);
+        assertTrue(failed.contains("réseau coupé"), failed);
+        assertTrue(again.contains("[00:00:00] Bonjour."), again);
+    }
+
+    private static VideoTranscriber speaking(TimedTranscript.Line... lines) {
+        return (video, dir) -> {
+            try {
+                Files.createDirectories(dir);
+                return new VideoTranscriber.Transcribed(List.of(lines),
+                        Files.writeString(dir.resolve("transcript.txt"), "texte"));
+            } catch (IOException e) {
+                throw new java.io.UncheckedIOException(e);
+            }
+        };
+    }
+
+    @Test
     void changer_la_source_du_son_refait_le_travail() throws IOException {
         deposit("demo.mp4");
         Files.writeString(home.resolve(".atelier/entrees/demo.vtt"), "WEBVTT\n");

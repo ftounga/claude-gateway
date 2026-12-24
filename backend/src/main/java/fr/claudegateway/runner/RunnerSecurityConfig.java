@@ -148,6 +148,10 @@ public class RunnerSecurityConfig {
                         // (RunnerVigieReadinessController), rien dans le SecurityContext (D9).
                         // Déclarée explicitement, jamais par joker sur `/runner/vigie/**`.
                         .requestMatchers(HttpMethod.POST, "/runner/vigie/readiness").permitAll()
+                        // Transcription d'un audio déposé (F-309 / SF-309-01) : même nature — jeton
+                        // X-Runner-Token vérifié PAR LE CONTRÔLEUR (RunnerTranscriptionController),
+                        // rien dans le SecurityContext (D9). Déclarée nommément.
+                        .requestMatchers(HttpMethod.POST, "/runner/transcription").permitAll()
                         // Chaîne vidéo servie par le portail (F-215 / SF-215-06) : manifeste, signature et
                         // paquets. Jeton X-Runner-Token vérifié PAR LE CONTRÔLEUR (VideoToolchainController),
                         // rien dans le SecurityContext (D9). Déclarées une par une : le seul joker est la

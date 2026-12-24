@@ -56,6 +56,20 @@ public interface VideoTranscriber {
         };
     }
 
+    /**
+     * Ce transcripteur, sinon l'autre (F-309 / SF-309-01) : une machine sans moteur local passe par la
+     * gateway au lieu de demander une installation à l'utilisateur.
+     */
+    default VideoTranscriber orElse(VideoTranscriber other) {
+        return (video, dir) -> {
+            try {
+                return transcribe(video, dir);
+            } catch (Unavailable local) {
+                return other.transcribe(video, dir);
+            }
+        };
+    }
+
     /** La transcription locale de F-91 : {@code ffmpeg} pour l'audio, whisper.cpp pour le texte. */
     static VideoTranscriber local(LocalToolchain toolchain, ProcessRunner processes) {
         AudioTrack audioTrack = new AudioTrack(toolchain, processes);

@@ -95,7 +95,7 @@ public class DictationService {
         return properties.isConfigured();
     }
 
-    private static String normalize(String contentType) {
+    static String normalize(String contentType) {
         if (contentType == null || contentType.isBlank()) {
             return "";
         }

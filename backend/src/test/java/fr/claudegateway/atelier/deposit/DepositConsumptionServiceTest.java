@@ -248,4 +248,11 @@ class DepositConsumptionServiceTest {
         verify(repository, never())
                 .findByUserIdAndWorkspaceIdAndPathInAndConsumedAtIsNullOrderByCreatedAtAsc(any(), any(), any());
     }
+
+    @Test
+    void unAudioDeposeDitCommentLeTranscrire() {
+        String note = DepositConsumptionService.steerNote(java.util.List.of(
+                AtelierDepositedFile.builder().path(".atelier/entrees/Anthony attaques.M4A").build()));
+        org.assertj.core.api.Assertions.assertThat(note).contains("video_images").contains("n'installe rien");
+    }
 }
