@@ -33,16 +33,18 @@ class MessageFactGateTest {
     private final UUID userId = UUID.randomUUID();
     private final Workspace workspace = new Workspace();
     private AtelierMessageRepository repo;
+    private fr.claudegateway.atelier.sends.MessageBlockSendRepository sends;
 
     @BeforeEach
     void setUp() {
         workspace.setId(UUID.randomUUID());
         workspace.setUserId(userId);
         repo = mock(AtelierMessageRepository.class);
+        sends = mock(fr.claudegateway.atelier.sends.MessageBlockSendRepository.class);
     }
 
     private MessageFactGate gate(boolean enabled) {
-        return new MessageFactGate(repo, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
+        return new MessageFactGate(repo, sends, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
     }
 
     private static AtelierMessage assistantWithResult(String result, Instant at) {
@@ -108,6 +110,51 @@ class MessageFactGateTest {
         verifyNoInteractions(repo);
         assertThat(gate(false).isActiveFor(workspace)).isFalse();
         assertThat(gate(true).isActiveFor(null)).isFalse();
+    }
+
+    @Test
+    @DisplayName("SF-304-02 : un bloc qui repropose un message ENVOYÉ (14 j, sous user_id + workspace_id) est signalé")
+    void duplicateOfASentMessage() {
+        String body = "Bonjour Paul, la bascule de la passerelle est reportée, je te tiens au courant.";
+        UUID origin = UUID.randomUUID();
+        AtelierMessage previous = new AtelierMessage();
+        previous.setId(origin);
+        previous.setRole("ASSISTANT");
+        previous.setContent("Voici :\n```message\nÀ : Paul\n" + body + "\n```\n");
+        fr.claudegateway.atelier.sends.MessageBlockSend send = fr.claudegateway.atelier.sends.MessageBlockSend.builder()
+                .userId(userId).workspaceId(workspace.getId()).messageId(origin).blockIndex(0)
+                .kind(fr.claudegateway.atelier.sends.MessageBlockSend.Kind.MESSAGE).recipient("Paul")
+                .sentAt(OffsetDateTime.ofInstant(NOW.minusSeconds(86_400), ZoneOffset.UTC)).build();
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(List.of());
+        when(sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(any(), any(), any()))
+                .thenReturn(List.of(send));
+        when(repo.findByWorkspaceIdAndUserIdAndIdIn(any(), any(), any())).thenReturn(List.of(previous));
+
+        MessageFacts.Verdict v = gate(true).check(userId, workspace,
+                "```message\nÀ : Paul\nBonjour Paul, la bascule de la passerelle est reportée, je te tiens au courant !\n```",
+                List.of(), List.of());
+
+        assertThat(v.hasIssues()).isTrue();
+        assertThat(v.blocks().get(0).alreadySent().title()).isEqualTo("à Paul");
+        assertThat(MessageFacts.relaunchMessage(v)).contains("déjà ENVOYÉ le 17/12 à 11:00 (à Paul)");
+        ArgumentCaptor<OffsetDateTime> since = ArgumentCaptor.forClass(OffsetDateTime.class);
+        verify(sends).findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(eq(userId),
+                eq(workspace.getId()), since.capture());
+        assertThat(since.getValue().toInstant()).isEqualTo(NOW.minusSeconds(14L * 86_400));
+        verify(repo).findByWorkspaceIdAndUserIdAndIdIn(eq(workspace.getId()), eq(userId), eq(List.of(origin)));
+    }
+
+    @Test
+    @DisplayName("SF-304-02 : un message différent n'est pas un doublon ; panne des envois sans effet")
+    void notADuplicate() {
+        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
+                .thenReturn(List.of());
+        when(sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(any(), any(), any()))
+                .thenThrow(new IllegalStateException("panne"));
+        MessageFacts.Verdict v = gate(true).check(userId, workspace, "```message\nÀ : Paul\nMerci pour ton aide.\n```",
+                List.of(), List.of());
+        assertThat(v.hasIssues()).isFalse();
     }
 
     @Test

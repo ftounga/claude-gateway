@@ -83,11 +83,24 @@ public final class MessageFacts {
     public record Checked(Kind kind, String text, String source, Instant at) {
     }
 
-    /** Le verdict d'un bloc : ses faits non relus et ses faits relus. */
-    public record BlockVerdict(int index, String title, List<Fact> unverified, List<Checked> verified) {
+    /**
+     * Un message déjà ENVOYÉ du terminal (F-304 / SF-304-02) : son libellé, son heure d'envoi, son corps.
+     */
+    public record Sent(String title, Instant sentAt, String body) {
+    }
+
+    /** Seuil de similarité au-delà duquel un bloc repropose un message déjà envoyé : celui de F-302. */
+    public static final double DUPLICATE_FLOOR = 0.75;
+
+    /**
+     * Le verdict d'un bloc : ses faits non relus, ses faits relus, et (SF-304-02) le message déjà ENVOYÉ qu'il
+     * repropose, ou {@code null}.
+     */
+    public record BlockVerdict(int index, String title, List<Fact> unverified, List<Checked> verified,
+            Sent alreadySent) {
 
         public boolean hasIssues() {
-            return !unverified.isEmpty();
+            return !unverified.isEmpty() || alreadySent != null;
         }
     }
 
@@ -102,6 +115,10 @@ public final class MessageFacts {
 
         public int unverifiedCount() {
             return blocks.stream().mapToInt(b -> b.unverified().size()).sum();
+        }
+
+        public int duplicateCount() {
+            return (int) blocks.stream().filter(b -> b.alreadySent() != null).count();
         }
     }
 
@@ -240,6 +257,15 @@ public final class MessageFacts {
      * @param utcOffsetHours   décalage de Paris à l'UTC le jour du tour (1 ou 2) : une API de tickets répond en UTC
      */
     public static Verdict check(String reply, List<Source> sources, int utcOffsetHours) {
+        return check(reply, sources, List.of(), utcOffsetHours);
+    }
+
+    /**
+     * Comme {@link #check(String, List, int)}, et (F-304 / SF-304-02) chaque bloc est comparé aux messages déjà
+     * ENVOYÉS du terminal : au-delà de {@link #DUPLICATE_FLOOR}, il les repropose.
+     */
+    public static Verdict check(String reply, List<Source> sources, List<Sent> sent, int utcOffsetHours) {
+        List<Sent> safeSent = sent == null ? List.of() : sent;
         List<MessageBlocks.Block> blocks = MessageBlocks.parse(reply);
         if (blocks.isEmpty()) {
             return Verdict.EMPTY;
@@ -288,9 +314,40 @@ public final class MessageFacts {
                 }
             }
             verdicts.add(new BlockVerdict(block.index(), titleOf(block), List.copyOf(unverified),
-                    List.copyOf(verified)));
+                    List.copyOf(verified), duplicateOf(block.body(), safeSent)));
         }
         return new Verdict(List.copyOf(verdicts));
+    }
+
+    /** Le message envoyé le plus proche au-delà du seuil, ou {@code null}. */
+    static Sent duplicateOf(String body, List<Sent> sent) {
+        if (body == null || body.isBlank()) {
+            return null;
+        }
+        Sent best = null;
+        double bestScore = DUPLICATE_FLOOR;
+        for (Sent candidate : sent) {
+            double score = fr.claudegateway.atelier.sends.SentDetector.score(body, candidate.body());
+            if (score >= bestScore) {
+                best = candidate;
+                bestScore = score;
+            }
+        }
+        return best;
+    }
+
+    /** « déjà ENVOYÉ le 18/12 à 23:44 (« Accès forge ») » */
+    public static String describe(Sent sent) {
+        StringBuilder text = new StringBuilder("déjà ENVOYÉ");
+        if (sent.sentAt() != null) {
+            ZonedDateTime at = ZonedDateTime.ofInstant(sent.sentAt(), PARIS);
+            text.append(" le ").append(at.format(DateTimeFormatter.ofPattern("dd/MM"))).append(" à ")
+                    .append(at.format(DateTimeFormatter.ofPattern("HH:mm")));
+        }
+        if (sent.title() != null && !sent.title().isBlank()) {
+            text.append(" (").append(sent.title()).append(")");
+        }
+        return text.toString();
     }
 
     private static Checked checked(Fact fact, Source source) {
@@ -389,12 +446,14 @@ public final class MessageFacts {
 
     /** La consigne de la relance unique (message côté utilisateur, jamais dans la consigne système). */
     public static String relaunchMessage(Verdict verdict) {
-        StringBuilder text = new StringBuilder("[Contrôle des faits de la gateway] Un message prêt à partir affirme "
-                + "des faits que rien n'a relus pendant l'échange (aucun résultat d'outil de moins d'une heure, aucune "
-                + "parole de l'utilisateur ne les contient) :\n");
+        StringBuilder text = new StringBuilder("[Contrôle des faits de la gateway] Un message prêt à partir pose "
+                + "problème. Un fait non relu = rien pendant l'échange (aucun résultat d'outil de moins d'une heure, "
+                + "aucune parole de l'utilisateur) ne le contient ; « déjà ENVOYÉ » = ce message est parti, ce n'est "
+                + "plus un brouillon :\n");
         appendIssues(text, verdict);
-        text.append("Relis la source de chacun (ticket, fichier, commande, API) AVANT de rendre ce message. Si tu ne "
-                + "peux pas le relire, retire le fait du message ou dis-le non vérifié. Rends ensuite la réponse "
+        text.append("Relis la source de chaque fait (ticket, fichier, commande, API) AVANT de rendre ce message. Si tu "
+                + "ne peux pas le relire, retire le fait du message ou dis-le non vérifié. Ne repropose pas un message "
+                + "déjà envoyé : s'il faut corriger, écris un NOUVEAU message qui le dit. Rends ensuite la réponse "
                 + "complète (pas un complément).\n");
         return text.toString();
     }
@@ -405,7 +464,7 @@ public final class MessageFacts {
             return "";
         }
         StringBuilder text = new StringBuilder("\n\n---\n**Non vérifié — contrôle des faits** : rien n'a relu ces "
-                + "faits pendant l'échange. Vérifiez-les avant d'envoyer :\n");
+                + "faits pendant l'échange, ou le message est déjà parti. Vérifiez avant d'envoyer :\n");
         appendIssues(text, verdict);
         return text.toString();
     }
@@ -415,7 +474,11 @@ public final class MessageFacts {
             if (!block.hasIssues()) {
                 continue;
             }
-            List<String> facts = block.unverified().stream().map(MessageFacts::describe).toList();
+            List<String> facts = new ArrayList<>();
+            if (block.alreadySent() != null) {
+                facts.add(describe(block.alreadySent()));
+            }
+            block.unverified().stream().map(MessageFacts::describe).forEach(facts::add);
             text.append("- ").append(block.title()).append(" : ").append(String.join(", ", facts)).append('\n');
         }
     }
@@ -423,7 +486,8 @@ public final class MessageFacts {
     /** Une ligne de journal : des nombres, jamais de contenu. */
     public static String logLine(Verdict verdict, boolean relaunched) {
         return "Contrôle des faits : " + verdict.blocks().size() + " bloc(s), " + verdict.unverifiedCount()
-                + " fait(s) non relu(s), relance=" + (relaunched ? "oui" : "non");
+                + " fait(s) non relu(s), " + verdict.duplicateCount() + " doublon(s), relance="
+                + (relaunched ? "oui" : "non");
     }
 
     /** Range le verdict dans le relevé du tour sous {@link #REPORT_FIELD} ; inchangé sans bloc contrôlé. */
@@ -454,6 +518,14 @@ public final class MessageFacts {
             ArrayNode unverified = node.putArray("unverified");
             for (Fact f : b.unverified()) {
                 unverified.addObject().put("kind", f.kind().name()).put("label", f.kind().label()).put("text", f.text());
+            }
+            if (b.alreadySent() != null) {
+                ObjectNode sentNode = node.putObject("alreadySent");
+                sentNode.put("title", b.alreadySent().title());
+                if (b.alreadySent().sentAt() != null) {
+                    sentNode.put("at", b.alreadySent().sentAt().toString());
+                    sentNode.put("atLabel", ZonedDateTime.ofInstant(b.alreadySent().sentAt(), PARIS).format(WHEN));
+                }
             }
             ArrayNode verified = node.putArray("verified");
             for (Checked c : b.verified()) {

@@ -63,7 +63,7 @@ class AtelierChatServiceFactCheckTest {
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
         service.setSkillCatalog(skills);
-        service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository,
+        service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository, null,
                 java.time.Clock.systemUTC(), true, 60));
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         when(quotaService.currentUsage(userId)).thenReturn(

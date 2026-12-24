@@ -92,9 +92,10 @@ class MessageBlockSendNoteTest {
         String note = service.noteFor(userId, workspace);
 
         assertThat(note).startsWith(MessageBlockSendService.NOTE_HEADER).endsWith(MessageBlockSendService.NOTE_FOOTER)
-                .contains("- « Compte forge » (mail, à Zahi, 24/10 17:42) — attente key=acces-forge passée à « demandé »")
-                .contains("- « Salut l'équipe … » (mail, 24/10 17:42)\n")
-                .contains("Ne lui redemande pas");
+                .contains("- ENVOYÉ le 24/10 à 17:42 — « Compte forge » (mail, à Zahi) — attente key=acces-forge "
+                        + "passée à « demandé »")
+                .contains("- ENVOYÉ le 24/10 à 17:42 — « Salut l'équipe … » (mail)\n")
+                .contains("ne lui redemande pas").contains("Ce ne sont plus des brouillons");
     }
 
     @Test
