@@ -63,7 +63,7 @@ class AtelierChatServiceFactCheckTest {
                 runnerHostService,
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
         service.setSkillCatalog(skills);
-        service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository,
+        service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository, null,
                 java.time.Clock.systemUTC(), true, 60));
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         when(quotaService.currentUsage(userId)).thenReturn(
@@ -119,6 +119,19 @@ class AtelierChatServiceFactCheckTest {
                 .contains("heure « 14:00 »");
         assertThat(persistedAssistant().getTerminalJson()).contains("\"factCheck\"")
                 .contains("\"unverified\":[{\"kind\":\"HEURE\"");
+    }
+
+    @Test
+    void aSingleDigitCountKnownOnlyFromTheThreadSummaryRelaunches() {
+        workspace.setChatThreadSummary("Résumé du fil : il reste 7 sites à migrer.");
+        agentProvider.enqueueFinal("```message\nÀ : Paul\nIl reste 7 sites à migrer.\n```");
+        agentProvider.enqueueFinal(FIXED);
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "préviens Paul");
+
+        assertThat(result.reply()).isEqualTo(FIXED);
+        assertThat(String.valueOf(agentProvider.lastRequest.messages()))
+                .contains("[Contrôle des faits de la gateway]").contains("nombre « 7 sites »");
     }
 
     @Test

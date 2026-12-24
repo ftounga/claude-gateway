@@ -57,6 +57,7 @@ bloc qui repropose un message déjà parti.
 
 ## Critères d'acceptation
 
+- [ ] « 7 sites » jamais lu dans l'heure, ou connu du seul résumé de conversation ⇒ relance (signalement 6eeda6c9).
 - [ ] La note commence chaque ligne par « ENVOYÉ le JJ/MM à HH:MM ».
 - [ ] Un bloc identique (ou retouché, score ≥ 0,75) à un message envoyé il y a 2 jours ⇒ relance « déjà ENVOYÉ ».
 - [ ] Un envoi annulé ou de plus de 14 jours n'est pas comparé.
@@ -131,3 +132,19 @@ Aucune.
 ## Notes et décisions
 
 - **D1** Le doublon passe par la même porte que les faits : une seule relance par tour au total.
+- **D2** (2026-12-24, signalement 6eeda6c9 « 7 sites ») Trou de SF-304-01 fermé ici : les nombres à **un chiffre**
+  n'étaient jamais contrôlés. « 7 sites » (2 à 9, suivi d'un pluriel ou d'un sigle ; hors durées et mots du plan du
+  message : points, étapes…) devient un fait. Un chiffre isolé dans une sortie ne le prouve pas : il faut « 7 sites »,
+  « sites: 7 », « total: 7 », « 7 sur 9 » ou une ligne de comptage (`wc -l`).
+- **D3** Ne sont plus des sources : `recall` (rend d'anciens échanges, donc la parole de l'agent) et les outils qui
+  renvoient ce que l'agent vient d'écrire (`set_plan`, `write_file`, `edit_file`, `multi_edit`). Le résumé de
+  conversation et les réponses passées de l'agent n'en ont jamais été.
+
+## Limites connues
+
+- Seuls les blocs message/mail sont contrôlés : un chiffre dans le reste de la réponse ne l'est pas.
+- La valeur est relue, pas recalculée : un compte juste sur un relevé **incomplet** (page 1 d'une liste, filtre trop
+  étroit) passe ; un nombre à deux chiffres et plus passe dès qu'il figure, même par hasard, dans une sortie.
+- Une note du poste lue dans l'heure (`STATE.md`, carte) compte comme une lecture, quel que soit son âge (SF-304-04).
+- Non contrôlés : « 0 » et « 1 », nombres écrits en lettres, au-delà de 12 faits par bloc et de 8 blocs.
+- Une correction qui reprend presque mot pour mot un message envoyé est signalée comme doublon (score ≥ 0,75).
