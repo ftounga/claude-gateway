@@ -34,7 +34,10 @@ public final class VideoToolCatalog {
         Map<String, Object> text = Map.of("type", "string");
         return List.of(
                 new AgentTool(IMAGES,
-                        "Extrait sur le poste les images d'une VIDÉO (mp4, mov, webm, mkv…) pour que "
+                        "Un fichier AUDIO seul (m4a, mp3, wav, ogg…) est accepté aussi : l'outil rend alors sa "
+                                + "TRANSCRIPTION horodatée, sans image, sans rien installer ni convertir — "
+                                + "ne cherche jamais un moteur de transcription toi-même. Pour une vidéo : "
+                                + "extrait sur le poste les images d'une VIDÉO (mp4, mov, webm, mkv…) pour que "
                                 + "tu puisses la REGARDER : tu ne vois pas une vidéo, mais tu vois une "
                                 + "image ouverte par read_file. Mode « plans » (défaut) : une image à "
                                 + "chaque changement d'écran, 60 au plus, réparties sur toute la durée. "
@@ -46,11 +49,13 @@ public final class VideoToolCatalog {
                                 + "est rapatrié tout seul au premier usage : n'abandonne pas parce "
                                 + "qu'il manque sur la machine. Donne « transcript » si une "
                                 + "transcription existe (sinon « transcribe ») : chaque image vient "
-                                + "alors avec ce qui se disait. La vidéo ne quitte jamais le poste.",
+                                + "alors avec ce qui se disait. Les images restent sur le poste ; "
+                                + "le son n'en sort que si la machine n'a pas de moteur de transcription "
+                                + "(service des dictées de l'application).",
                         Map.of("type", "object",
                                 "properties", Map.of(
                                         "path", Map.of("type", "string", "description",
-                                                "Chemin de la vidéo sur le poste (un dépôt arrive "
+                                                "Chemin de la vidéo ou de l'audio sur le poste (un dépôt arrive "
                                                         + "dans .atelier/entrees/)."),
                                         "mode", Map.of("type", "string",
                                                 "enum", List.of("plans", "intervalle")),
@@ -64,7 +69,7 @@ public final class VideoToolCatalog {
                                                         + "reçoit ce qui se disait pendant qu'elle "
                                                         + "était à l'écran."),
                                         "transcribe", Map.of("type", "boolean", "description",
-                                                "true pour transcrire la vidéo sur le poste "
+                                                "true pour transcrire le son de la vidéo "
                                                         + "quand tu n'as pas de transcription "
                                                         + "(plus long ; sans locuteurs)."),
                                         "restart", Map.of("type", "boolean", "description",
@@ -73,7 +78,8 @@ public final class VideoToolCatalog {
                                                         + "existant.")),
                                 "required", List.of("path"))),
                 new AgentTool(STATUS,
-                        "Où en est une extraction d'images lancée par video_images et, quand elle est "
+                        "Où en est un travail lancé par video_images. Pour un AUDIO terminé : la transcription "
+                                + "horodatée. Pour une vidéo, quand l'extraction est "
                                 + "TERMINÉE, les PLANCHES CONTACT (16 vignettes horodatées par image) "
                                 + "puis, case par case, l'instant HH:MM:SS et l'image en pleine taille. "
                                 + "Ouvre d'abord les planches avec read_file pour survoler la vidéo, "

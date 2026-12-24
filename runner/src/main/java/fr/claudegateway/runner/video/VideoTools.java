@@ -90,7 +90,9 @@ public final class VideoTools {
                     + resolved.display() + " ». Vérifie le chemin (un dépôt arrive dans "
                     + ".atelier/entrees/).");
         }
-        VideoFramesWorker.Mode mode = mode(text(input, "mode"));
+        // F-309 : un fichier audio n'a pas d'image à chercher, quel que soit le mode demandé.
+        VideoFramesWorker.Mode mode = isAudio(video) ? VideoFramesWorker.Mode.AUDIO
+                : mode(text(input, "mode"));
         double from = 0d;
         double to = 0d;
         double every = 0d;
@@ -115,13 +117,14 @@ public final class VideoTools {
         }
         boolean transcribe = transcript == null && bool(input, "transcribe");
         String sound = transcript != null ? "|t=" + identity(transcript)
-                : transcribe ? "|whisper" : "";
+                : transcribe ? "|son" : "";
         String videoKey = identity(video);
         Path baseDir = paths.root().resolve(VIDEO_DIR).resolve(slug(video) + "-"
                 + videoKey.substring(0, 8));
-        Path dir = mode == VideoFramesWorker.Mode.PLANS ? baseDir
+        Path dir = mode != VideoFramesWorker.Mode.INTERVALLE ? baseDir
                 : baseDir.resolve("zoom-" + whole(from) + "-" + whole(to) + "-" + whole(every));
-        String id = mode == VideoFramesWorker.Mode.PLANS
+        String id = mode == VideoFramesWorker.Mode.AUDIO ? hash(videoKey + "|audio")
+                : mode == VideoFramesWorker.Mode.PLANS
                 ? (sound.isEmpty() ? videoKey : hash(videoKey + sound))
                 : hash(videoKey + "|" + from + "|" + to + "|" + every + sound);
 
@@ -182,6 +185,16 @@ public final class VideoTools {
         out.append("étape : ").append(job.phase().label()).append('\n');
         switch (job.phase()) {
             case TERMINE -> {
+                if (job.audio()) {
+                    out.append(job.describe()).append('\n');
+                    out.append(job.speech().isBlank()
+                            ? "Aucune parole reconnue — ce qui ne veut pas dire que personne n'a parlé : le son "
+                                    + "est peut-être trop faible. Dis-le tel quel.\n"
+                            : "Transcription automatique, sans locuteurs (n'attribue pas les paroles au hasard ; "
+                                    + "les noms propres sont à vérifier) :\n" + job.speech());
+                    out.append("Fichier : ").append(job.transcript()).append('\n');
+                    break;
+                }
                 List<VideoJob.Frame> frames = job.frames();
                 List<VideoJob.Sheet> sheets = job.sheets();
                 out.append(job.describe()).append('\n');
@@ -231,10 +244,18 @@ public final class VideoTools {
                 if (!job.remedy().isBlank()) {
                     out.append("Remède : ").append(job.remedy()).append('\n');
                 }
+                if (VideoFramesWorker.Mode.AUDIO.label().equals(job.mode())) {
+                    out.append("Dis-le à l'utilisateur tel quel : tu n'as PAS entendu cet audio. Ne lui demande "
+                            + "pas d'installer quoi que ce soit.\n");
+                    break;
+                }
                 out.append("Dis-le à l'utilisateur tel quel : sans ces images, tu n'as PAS vu "
                         + "la vidéo.\n");
             }
-            default -> out.append(justStarted
+            default -> out.append(VideoFramesWorker.Mode.AUDIO.label().equals(job.mode())
+                    ? "La transcription tourne : suis-la avec video_images_status dans quelques secondes, et ne "
+                            + "conclus rien avant qu'elle soit terminée.\n"
+                    : justStarted
                     ? "L'extraction tourne sur le poste (plusieurs minutes pour une longue vidéo). "
                             + "Suis-la avec video_images_status et ne conclus rien sur le contenu "
                             + "visuel avant qu'elle soit terminée.\n"
@@ -330,6 +351,14 @@ public final class VideoTools {
         } catch (IOException e) {
             return hash(video.toAbsolutePath().normalize().toString());
         }
+    }
+
+    private static final java.util.Set<String> AUDIO_EXTENSIONS = java.util.Set.of("m4a", "mp3", "wav", "ogg",
+            "oga", "opus", "aac", "flac", "wma", "amr", "aif", "aiff", "weba");
+
+    static boolean isAudio(Path file) {
+        String name = file.getFileName().toString();
+        return AUDIO_EXTENSIONS.contains(name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT));
     }
 
     static String hash(String value) {

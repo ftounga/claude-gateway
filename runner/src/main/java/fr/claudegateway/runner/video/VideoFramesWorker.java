@@ -37,6 +37,9 @@ public final class VideoFramesWorker {
     /** Au-delà, le texte d'une case est coupé : la planche se survole, elle ne se lit pas en entier. */
     static final int MAX_SAID_CHARS = 300;
 
+    /** Ce que dit {@code ffmpeg} d'un fichier sans piste image. */
+    static final String NO_VIDEO_STREAM = "does not contain any stream";
+
     private final SceneFrames frames;
     private final VideoTranscriber transcriber;
     private final ExecutorService pool;
@@ -74,7 +77,8 @@ public final class VideoFramesWorker {
             live.remove(request.id());
         } else {
             VideoJob existing = find(request.id(), request.dir()).orElse(null);
-            if (existing != null) {
+            // F-309 : un échec ne se ressert pas — la même demande le rejoue.
+            if (existing != null && existing.phase() != VideoJob.Phase.ECHOUE) {
                 say(progress, existing.isOver()
                         ? "Ces images ont déjà été extraites : je rends le résultat plutôt que de "
                                 + "tout recommencer (restart à true pour relancer)."
@@ -105,6 +109,10 @@ public final class VideoFramesWorker {
     private void run(VideoJob job, Request request, Consumer<String> progress) {
         try {
             step(job, VideoJob.Phase.OUTILLAGE, progress);
+            if (request.mode() == Mode.AUDIO) {
+                listen(job, request, progress);
+                return;
+            }
             step(job, VideoJob.Phase.EXTRACTION, progress);
             SceneFrames.Extraction extraction = request.mode() == Mode.PLANS
                     ? frames.extractWithOpening(request.video(), request.dir(),
@@ -148,10 +156,34 @@ public final class VideoFramesWorker {
         } catch (ToolchainUnavailableException e) {
             fail(job, e.getMessage(), e.remedy(), progress);
         } catch (SceneFrames.SceneExtractionException e) {
+            if (e.detail().contains(NO_VIDEO_STREAM)) {
+                // Un conteneur vidéo qui ne porte que du son (F-309).
+                listen(job, request, progress);
+                return;
+            }
             fail(job, e.getMessage(), e.detail(), progress);
         } catch (RuntimeException e) {
             fail(job, "L'extraction de cette vidéo s'est interrompue.",
                     e.getMessage() == null ? "" : e.getMessage(), progress);
+        }
+    }
+
+    /**
+     * <b>Un fichier sans image</b> (F-309 / SF-309-01) : sa transcription EST le résultat — sans elle, le
+     * travail échoue, au lieu de se dire terminé les mains vides.
+     */
+    private void listen(VideoJob job, Request request, Consumer<String> progress) {
+        step(job, VideoJob.Phase.SON, progress);
+        try {
+            VideoTranscriber.Transcribed transcribed = transcriber.transcribe(request.video(), request.dir());
+            job.listened(transcribed.lines(), request.display().apply(transcribed.readable()));
+            job.phase(VideoJob.Phase.TERMINE);
+            job.save();
+            say(progress, job.describe());
+        } catch (VideoTranscriber.Unavailable e) {
+            fail(job, "Cet audio n'a pas pu être transcrit : " + e.getMessage(), e.remedy(), progress);
+        } catch (RuntimeException e) {
+            fail(job, "La transcription de cet audio s'est interrompue.", String.valueOf(e.getMessage()), progress);
         }
     }
 
@@ -182,10 +214,10 @@ public final class VideoFramesWorker {
                 lines = transcribed.lines();
                 readable = request.display().apply(transcribed.readable());
                 if (lines.isEmpty()) {
-                    gaps.add("la transcription sur le poste n'a rien rendu (vidéo muette ?)");
+                    gaps.add("la transcription n'a rien rendu (vidéo muette ?)");
                 }
             } catch (VideoTranscriber.Unavailable e) {
-                gaps.add("transcription sur le poste impossible : " + e.getMessage()
+                gaps.add("transcription impossible : " + e.getMessage()
                         + (e.remedy().isBlank() ? "" : " — " + e.remedy()));
             }
         }
@@ -276,7 +308,9 @@ public final class VideoFramesWorker {
         /** Aux changements de plan (défaut) : 20 à 60 images pour une heure. */
         PLANS("plans"),
         /** Le zoom : une image toutes les N secondes sur un intervalle. */
-        INTERVALLE("intervalle");
+        INTERVALLE("intervalle"),
+        /** Un fichier audio seul (F-309) : pas d'image, sa transcription. */
+        AUDIO("audio");
 
         private final String label;
 
