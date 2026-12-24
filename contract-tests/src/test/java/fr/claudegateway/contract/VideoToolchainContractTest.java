@@ -2,12 +2,16 @@ package fr.claudegateway.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 import fr.claudegateway.runner.toolchain.VideoToolchainController;
 import fr.claudegateway.runner.toolchain.VideoToolchainStore;
+import fr.claudegateway.runner.video.render.ChromeHeadlessBundle;
 import fr.claudegateway.runner.video.render.VideoToolchainBundle;
 
 /**
@@ -33,5 +37,15 @@ class VideoToolchainContractTest {
     void pinnedVersionIsServable() {
         assertThat(VideoToolchainStore.validVersion(VideoToolchainBundle.VERSION)).isTrue();
         VideoToolchainBundle.PLATFORMS.forEach(p -> assertThat(VideoToolchainStore.validPlatform(p)).isTrue());
+    }
+
+    @Test
+    @DisplayName("F-307 : le navigateur Linux est servable par la gateway, et sa version est celle que l'outillage publie")
+    void browserVersionIsServableAndPublished() throws Exception {
+        assertThat(VideoToolchainStore.validVersion(ChromeHeadlessBundle.VERSION)).isTrue();
+        assertThat(Files.readAllLines(Path.of("../tools/video-toolchain/versions.env")))
+                .contains("BROWSER_VERSION=" + ChromeHeadlessBundle.VERSION,
+                        "CHROME_VERSION=" + ChromeHeadlessBundle.CHROME_VERSION,
+                        "TOOLCHAIN_VERSION=" + VideoToolchainBundle.VERSION);
     }
 }

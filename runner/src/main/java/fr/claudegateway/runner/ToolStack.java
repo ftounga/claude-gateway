@@ -138,7 +138,7 @@ public final class ToolStack {
     /**
      * <b>Rendre une vidéo</b> (F-215 / SF-215-02, SF-215-06) : monté sur toute machine ; rien ne se télécharge ici.
      * Au premier rendu, la chaîne (Node 22, hyperframes, GSAP, ffmpeg) vient du PORTAIL — jamais d'internet — et le
-     * navigateur est le Chrome ou l'Edge du poste.
+     * navigateur est le Chrome ou l'Edge du poste, ou celui du portail sur un Linux qui n'en a pas.
      */
     private static fr.claudegateway.runner.video.render.RenderTools render(RunnerConfig config,
             Console console) {
@@ -185,6 +185,10 @@ public final class ToolStack {
                 new fr.claudegateway.runner.video.render.RenderToolchain(folder.toolsDir(),
                         OperatingSystem.current(), processes,
                         videoBundle(config, folder.toolsDir(), signatureCheck, token),
+                        // F-307 / SF-307-02 — Linux et WSL sans navigateur utilisable : celui du portail.
+                        new fr.claudegateway.runner.video.render.ChromeHeadlessBundle(folder.toolsDir(),
+                                OperatingSystem.current(), System.getProperty("os.arch"), config.gatewayBaseUrl(),
+                                token, RunnerHttp::client, signatureCheck),
                         fr.claudegateway.runner.teams.LocalToolchain::lookupOnPath, media,
                         system -> fr.claudegateway.runner.teams.ChromePaths.executable(system, System::getenv,
                                 java.nio.file.Files::isRegularFile),
