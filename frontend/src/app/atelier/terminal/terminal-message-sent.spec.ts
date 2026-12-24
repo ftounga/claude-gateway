@@ -69,6 +69,21 @@ describe('AtelierTerminalComponent — marquer un message envoyé (F-211 / SF-21
     expect(encarts()[0].querySelector('.copy-block-title')?.textContent).toContain('E-mail');
   });
 
+  it('F-304 : le contrôle des faits se lit sur l’encart de son rang, et sur lui seul', () => {
+    component.projectId = workspaceId;
+    component.messages = [{
+      id: messageId, role: 'ASSISTANT', content: reply, actions: [],
+      factChecks: [
+        { index: 1, unverified: [{ label: 'nombre', text: '7 sites' }], verified: [], alreadySent: null },
+        { index: 9, unverified: [{ label: 'heure', text: '14:00' }], verified: [], alreadySent: null },
+      ],
+    }];
+    fixture.detectChanges();
+    expect(encarts()[0].querySelector('.copy-block-unverified')).toBeNull();
+    expect(encarts()[1].querySelector('.copy-block-unverified')?.textContent).toContain('« 7 sites »');
+    expect(host().textContent).not.toContain('14:00');
+  });
+
   it('le clic envoie le rang du bloc dans la réponse complète, puis montre « Envoyé » et « Annuler »', () => {
     open();
     encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();

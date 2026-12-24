@@ -573,6 +573,20 @@ describe('AtelierService', () => {
     expect(chantier).toEqual({ number: 1, done: 3, total: 10 });
   });
 
+  it('streamChat transmet le contrôle des faits (F-304 / SF-304-03)', async () => {
+    fakeSseFetch(['event:done\ndata:{"reply":"ok","actions":[],"messageId":"m1","factCheck":{"blocks":[{"index":0}]}}']);
+    let factCheck: unknown;
+
+    await service.streamChat('w1', 'go', {
+      onAction: () => undefined,
+      onText: () => undefined,
+      onDone: (done) => (factCheck = done.factCheck),
+      onError: () => undefined,
+    });
+
+    expect(factCheck).toEqual({ blocks: [{ index: 0 }] });
+  });
+
   it('streamChat laisse le montant absent quand la passerelle n\'en envoie pas (F-133 / SF-133-10)', async () => {
     // Le cas de tout utilisateur non administrateur : rien à afficher, et rien d'inventé.
     fakeSseFetch(['event:done\ndata:{"reply":"ok","actions":[],"messageId":"m1"}']);

@@ -1182,7 +1182,8 @@ public class AtelierChatController {
             long outputTokens, long activeSeconds, boolean budgetReached, boolean followUp,
             String costEur, boolean planSubmitted,
             List<fr.claudegateway.atelier.nextsteps.NextStep> nextSteps,
-            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier) {
+            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier,
+            com.fasterxml.jackson.databind.JsonNode factCheck) {
 
         /**
          * <b>Le flux est le chemin nominal de l'écran</b> : c'est ici, et pas seulement dans la
@@ -1199,7 +1200,9 @@ public class AtelierChatController {
                     // F-192 / SF-192-01 (additif) : les suites proposées par l'agent — « Et maintenant ? ».
                     result.nextSteps(),
                     // F-196 / SF-196-01 (additif) : l'avancement du chantier guidé ouvert, sinon null.
-                    result.nextStepsChantier());
+                    result.nextStepsChantier(),
+                    // F-304 / SF-304-03 (additif) : le contrôle des faits des messages prêts à partir, sinon null.
+                    result.factCheck());
         }
     }
 

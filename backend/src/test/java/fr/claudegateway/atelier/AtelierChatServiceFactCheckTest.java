@@ -119,6 +119,9 @@ class AtelierChatServiceFactCheckTest {
                 .contains("heure « 14:00 »");
         assertThat(persistedAssistant().getTerminalJson()).contains("\"factCheck\"")
                 .contains("\"unverified\":[{\"kind\":\"HEURE\"");
+        // SF-304-03 : le même verdict part avec la fin du flux.
+        assertThat(result.factCheck().at("/blocks/0/unverified/0/text").asText()).isEqualTo("14:00");
+        assertThat(AtelierChatController.StreamDone.of(result, false, null).factCheck()).isEqualTo(result.factCheck());
     }
 
     @Test
@@ -152,6 +155,7 @@ class AtelierChatServiceFactCheckTest {
         AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "où en est-on ?");
 
         assertThat(result.reply()).isEqualTo("La bascule est à 14:00.");
+        assertThat(result.factCheck()).isNull();
         assertThat(persistedAssistant().getTerminalJson() == null
                 || !persistedAssistant().getTerminalJson().contains("factCheck")).isTrue();
     }

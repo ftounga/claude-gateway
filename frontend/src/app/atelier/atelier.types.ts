@@ -1,3 +1,4 @@
+import { MessageFactCheck } from '../shared/message-fact-check';
 import type { TeamsCard } from '../core/services/teams-uia.service';
 import {
   AtelierAction,
@@ -100,6 +101,8 @@ export interface AtelierThreadItem {
   nextSteps?: AtelierNextStep[];
   /** L'avancement du chantier guidé ouvert au moment de ces suites (F-196 / SF-196-02). */
   nextStepsChantier?: AtelierNextStepsChantier;
+  /** Le contrôle des faits, par bloc message/mail (F-304 / SF-304-03) ; absent sans bloc contrôlé. */
+  factChecks?: MessageFactCheck[];
   /**
    * Les questions du tour quand l'agent l'a découpé (F-210 / SF-210-03), et leurs réponses (SF-210-02) :
    * posées au `done` et au rechargement ; absentes sans découpage.
