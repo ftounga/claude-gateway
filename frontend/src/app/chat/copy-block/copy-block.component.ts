@@ -6,6 +6,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { CopyBlock } from '../../shared/copy-block.model';
 import { MarkdownPipe } from '../../shared/markdown.pipe';
+import { MessageFactCheck } from '../../shared/message-fact-check';
 import { ClipboardImage, clipboardHtml, writeMessageWithImages } from '../../shared/message-clipboard';
 import { isMessageBlockType, splitHeaders } from '../../shared/message-segments';
 
@@ -75,6 +76,39 @@ export class CopyBlockComponent implements OnDestroy {
    * message ET les images en un seul collage ; « Texte seul » copie le message sans elles.
    */
   readonly images = input<readonly ClipboardImage[]>([]);
+
+  /**
+   * F-304 / SF-304-03 — le contrôle des faits du bloc : ce que rien n'a relu, ce qui est déjà parti, et la source
+   * des faits relus. `null` (défaut) : rien n'est affiché. N'empêche ni la copie ni l'envoi.
+   */
+  readonly factCheck = input<MessageFactCheck | null>(null);
+
+  /** « heure « 14:00 », ticket « NEM-12 » », ou `null` si tout est relu. */
+  readonly unverifiedLabel = computed(() => {
+    const facts = this.factCheck()?.unverified ?? [];
+    return facts.length > 0 ? facts.map((fact) => `${fact.label} « ${fact.text} »`).join(', ') : null;
+  });
+
+  /** « le 18/12 23:44 (« Accès forge ») », chaîne vide sans date ni titre, ou `null` hors doublon. */
+  readonly alreadySentLabel = computed(() => {
+    const sent = this.factCheck()?.alreadySent;
+    if (!sent) {
+      return null;
+    }
+    return `${sent.atLabel ? ` le ${sent.atLabel}` : ''}${sent.title ? ` (${sent.title})` : ''}`;
+  });
+
+  /** « 3 faits relus » et le détail « 14:00 — lu par bash, 18/12 10:32 », ou `null` si aucun. */
+  readonly verifiedFacts = computed(() => {
+    const facts = this.factCheck()?.verified ?? [];
+    if (facts.length === 0) {
+      return null;
+    }
+    return {
+      label: facts.length === 1 ? '1 fait relu' : `${facts.length} faits relus`,
+      detail: facts.map((fact) => `${fact.text} — ${fact.source}${fact.atLabel ? `, ${fact.atLabel}` : ''}`).join('\n'),
+    };
+  });
 
   /** Vrai pendant le chargement des images à copier. */
   readonly copyBusy = signal(false);

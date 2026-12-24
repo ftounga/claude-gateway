@@ -149,6 +149,40 @@
   font-weight: 500;
 }
 
+// F-304 / SF-304-03 : faits non relus ou message déjà parti — or-encre sur clair, orange clair sur navy.
+.copy-block-unverified {
+  display: flex;
+  gap: var(--cg-space-2);
+  padding: var(--cg-space-2) var(--cg-space-3);
+  border-bottom: 1px solid var(--cg-divider);
+  background: var(--cg-surface);
+  font-size: 13px;
+  color: var(--cg-gold-ink);
+
+  mat-icon {
+    flex: none;
+    font-size: 18px;
+    width: 18px;
+    height: 18px;
+  }
+
+  p {
+    margin: 0;
+    word-break: break-word;
+  }
+}
+
+.copy-block-verified {
+  padding: var(--cg-space-1) var(--cg-space-3);
+  border-bottom: 1px solid var(--cg-divider);
+  font-size: 12px;
+  color: var(--cg-text-secondary);
+
+  span {
+    cursor: help;
+  }
+}
+
 // ---- Peau sombre (F-160 / SF-160-01, étendue par F-203 / SF-203-02) ----
 // Sous 819 px (maquette mobile validée) ET dans le terminal de l'Atelier (tone="dark"), le bloc
 // prend la peau sombre de charte : fond --cg-navy-2, en-tête --cg-navy, encre claire --cg-divider.
@@ -198,6 +232,17 @@
   .copy-block-subject-text,
   .copy-subject-button {
     color: var(--cg-divider);
+  }
+
+  .copy-block-unverified {
+    background: var(--cg-navy-2);
+    border-bottom-color: color-mix(in srgb, var(--cg-divider) 16%, transparent);
+    color: var(--cg-orange-2);
+  }
+
+  .copy-block-verified {
+    border-bottom-color: color-mix(in srgb, var(--cg-divider) 16%, transparent);
+    color: var(--cg-terminal-ink-2);
   }
 }
 

@@ -1,5 +1,6 @@
 import { ATELIER_RICH_BLOCK_FIELDS, AtelierMessage, AtelierTerminalBlock } from '../core/models/atelier.models';
 import { normalizeTurnQuestions } from '../core/services/turn-questions';
+import { normalizeFactChecks } from '../shared/message-fact-check';
 import { AtelierThreadItem } from './atelier.types';
 import { toDiffViews } from './terminal/terminal-diff';
 
@@ -47,6 +48,11 @@ export function toThreadItem(message: AtelierMessage): AtelierThreadItem {
   // F-196 / SF-196-02 : l'avancement du chantier survit lui aussi au rechargement.
   if (stored.nextStepsChantier) {
     item.nextStepsChantier = stored.nextStepsChantier;
+  }
+  // F-304 / SF-304-03 : le contrôle des faits des messages prêts à partir.
+  const factChecks = normalizeFactChecks(stored.factCheck);
+  if (factChecks.length > 0) {
+    item.factChecks = factChecks;
   }
   // F-210 / SF-210-03 : les questions d'un tour découpé, et leurs réponses, survivent au rechargement.
   const questions = normalizeTurnQuestions(stored.questions, stored.answers);

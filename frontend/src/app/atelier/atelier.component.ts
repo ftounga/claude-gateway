@@ -30,6 +30,7 @@ import {
   TeamsUiaService,
   TeamsUnreadList,
 } from '../core/services/teams-uia.service';
+import { normalizeFactChecks } from '../shared/message-fact-check';
 import { cardOf } from '../shared/teams-uia/teams-view';
 import { TeamsCaptureRef } from '../shared/teams-uia/teams-preview.component';
 import { MatTooltipModule } from '@angular/material/tooltip';
@@ -3239,6 +3240,8 @@ export class AtelierComponent implements OnInit, OnDestroy {
     const transcript = this.execStreaming()?.blocks ?? [];
     // F-210 / SF-210-03 : les questions du tour restent sur la réponse.
     const questionsOfTurn = this.execStreaming()?.questions;
+    // F-304 / SF-304-03 : le contrôle des faits des messages prêts à partir.
+    const factChecks = normalizeFactChecks(done.factCheck);
     // La durée est relevée par le backend (F-39 / SF-39-15) ; le chronomètre d'écran sert de
     // repli quand le champ manque — un backend antérieur ne l'émet pas.
     const elapsed = done.activeSeconds ?? this.execElapsedSeconds();
@@ -3270,6 +3273,7 @@ export class AtelierComponent implements OnInit, OnDestroy {
         // F-196 / SF-196-02 : l'avancement du chantier guidé ouvert, avec les suites.
         ...(done.nextStepsChantier ? { nextStepsChantier: done.nextStepsChantier } : {}),
         ...(questionsOfTurn ? { questions: questionsOfTurn } : {}),
+        ...(factChecks.length > 0 ? { factChecks } : {}),
       },
     ]);
   }

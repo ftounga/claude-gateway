@@ -126,4 +126,7 @@ Aucune.
 
 ## Notes et décisions
 
-À compléter au fil du dev.
+- **D1** L'événement de fin de flux (`done`) ne portait pas `factCheck` : champ additif ajouté (`AtelierChatResult`,
+  `StreamDone`), sinon le badge n'apparaîtrait qu'après rechargement. Aucun appel nouveau.
+- **D2** Lecture tolérante dans `shared/message-fact-check.ts` (`normalizeFactChecks`), commune au rechargement et au flux.
+- **D3** Couleurs : `--cg-gold-ink` sur clair, `--cg-orange-2` sur la peau sombre du terminal ; aucun jeton nouveau.

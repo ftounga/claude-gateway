@@ -592,7 +592,20 @@ public final class MessageFacts {
                 return reportJson;
             }
         }
-        ObjectNode check = report.putObject(REPORT_FIELD);
+        report.set(REPORT_FIELD, toJson(verdict));
+        try {
+            return MAPPER.writeValueAsString(report);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
+            return reportJson;
+        }
+    }
+
+    /** Le verdict tel que l'écran le lit (relevé du tour et fin de flux) ; {@code null} sans bloc contrôlé. */
+    public static JsonNode toJson(Verdict verdict) {
+        if (verdict == null || verdict.blocks().isEmpty()) {
+            return null;
+        }
+        ObjectNode check = MAPPER.createObjectNode();
         ArrayNode blocks = check.putArray("blocks");
         for (BlockVerdict b : verdict.blocks()) {
             ObjectNode node = blocks.addObject();
@@ -620,11 +633,7 @@ public final class MessageFacts {
                 }
             }
         }
-        try {
-            return MAPPER.writeValueAsString(report);
-        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) {
-            return reportJson;
-        }
+        return check;
     }
 
     private static String cut(String value, int max) {

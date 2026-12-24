@@ -290,6 +290,48 @@ describe('CopyBlockComponent', () => {
     });
   });
 
+  describe('Contrôle des faits (F-304 / SF-304-03)', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+    const teams = block({ type: 'message', language: 'message', title: 'Message', content: 'À : Paul\n\nBonjour' });
+    const clean = { index: 0, unverified: [], verified: [], alreadySent: null };
+
+    function show(factCheck: unknown): void {
+      fixture.componentRef.setInput('block', teams);
+      fixture.componentRef.setInput('factCheck', factCheck);
+      fixture.detectChanges();
+    }
+
+    it('faits non relus : le bandeau « Non vérifié » les nomme', () => {
+      show({ ...clean, unverified: [{ label: 'nombre', text: '7 sites' }, { label: 'heure', text: '14:00' }] });
+      expect(host().querySelector('.copy-block-unverified-facts')?.textContent)
+        .toContain('Non vérifié : nombre « 7 sites », heure « 14:00 »');
+      expect(host().querySelector('.copy-block-already-sent')).toBeNull();
+    });
+
+    it('doublon : « Déjà envoyé », avec ou sans date', () => {
+      show({ ...clean, alreadySent: { title: 'à Paul', atLabel: '18/12 23:44' } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé le 18/12 23:44 (à Paul)');
+      show({ ...clean, alreadySent: { title: null, atLabel: null } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé');
+    });
+
+    it('tout relu : « N faits relus » et leurs sources, sans alerte', () => {
+      show({ ...clean, verified: [
+        { text: '14:00', source: 'lu par bash', atLabel: '18/12 10:32' },
+        { text: '68', source: 'dit par vous', atLabel: null },
+      ] });
+      expect(host().querySelector('.copy-block-unverified')).toBeNull();
+      const mention = host().querySelector('.copy-block-verified span');
+      expect(mention?.textContent).toContain('2 faits relus');
+      expect(mention?.getAttribute('aria-label')).toContain('14:00 — lu par bash, 18/12 10:32');
+    });
+
+    it('sans verdict : rien', () => {
+      show(null);
+      expect(host().querySelector('.copy-block-unverified, .copy-block-verified')).toBeNull();
+    });
+  });
+
   describe('« Copier » emporte les captures jointes (F-212 / SF-212-05)', () => {
     const message = block({ type: 'message', language: 'message', title: 'Message', content: 'Objet : Fini\n\nC’est **en ligne**.' });
     const png = () => Promise.resolve(new Blob(['png'], { type: 'image/png' }));

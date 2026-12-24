@@ -5650,7 +5650,7 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         return new AtelierChatResult(reply, actions, assistant.getId(), inputTokens, outputTokens,
                 activeSeconds, spendCapReached, costUsd, reusedPercent, planSubmitted.get(), nextSteps,
-                anchoredSteps.chantier());
+                anchoredSteps.chantier(), fr.claudegateway.atelier.factcheck.MessageFacts.toJson(messageFactVerdict));
     }
 
     /**
@@ -13240,11 +13240,22 @@ public class AtelierChatService implements RelayInterruptTarget {
             long inputTokens, long outputTokens, long activeSeconds, boolean budgetReached,
             java.math.BigDecimal costUsd, Integer reusedPercent, boolean planSubmitted,
             List<fr.claudegateway.atelier.nextsteps.NextStep> nextSteps,
-            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier) {
+            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier,
+            com.fasterxml.jackson.databind.JsonNode factCheck) {
 
         /** Suites jamais nulles : un appelant qui n'en a pas reçoit une liste vide. */
         public AtelierChatResult {
             nextSteps = nextSteps == null ? List.of() : List.copyOf(nextSteps);
+        }
+
+        /** Forme sans contrôle des faits (F-304 / SF-304-03 additif), conservée pour les appelants. */
+        public AtelierChatResult(String reply, List<AtelierAction> actions, UUID messageId,
+                long inputTokens, long outputTokens, long activeSeconds, boolean budgetReached,
+                java.math.BigDecimal costUsd, Integer reusedPercent, boolean planSubmitted,
+                List<fr.claudegateway.atelier.nextsteps.NextStep> nextSteps,
+                fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier) {
+            this(reply, actions, messageId, inputTokens, outputTokens, activeSeconds, budgetReached,
+                    costUsd, reusedPercent, planSubmitted, nextSteps, nextStepsChantier, null);
         }
 
         /** Forme sans avancement de chantier (F-196 / SF-196-01 additif), conservée pour les appelants. */

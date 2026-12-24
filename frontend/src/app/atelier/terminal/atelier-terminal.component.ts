@@ -28,6 +28,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 
+import { MessageFactCheck } from '../../shared/message-fact-check';
 import {
   ForgeBreadcrumbComponent,
   ForgeCrumb,
@@ -3965,6 +3966,11 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       return -1;
     }
     return messageBlockIndex(message.content, block);
+  }
+
+  /** Le contrôle des faits du bloc (F-304 / SF-304-03), ou `null` : réponse d'avant F-304, rang inconnu. */
+  factCheckOf(message: AtelierThreadItem | null | undefined, index: number): MessageFactCheck | null {
+    return index < 0 ? null : (message?.factChecks?.find((check) => check.index === index) ?? null);
   }
 
   /** L'instant de l'envoi marqué, ou `null`. */
