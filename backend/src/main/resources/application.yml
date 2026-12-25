@@ -198,6 +198,13 @@ app:
     enrich:
       enabled: ${APP_ATELIER_ENRICH_ENABLED:true}
       model: ${APP_ATELIER_ENRICH_MODEL:}
+    # Les décisions se rangent dans la fiche du bon sujet (F-311). Modèles choisis sur des échanges réels :
+    # docs/features/F-311/CADRAGE-F-311-decisions-dans-la-fiche.md §5. Coupe-circuit : faux ⇒ rien n'est relevé ni
+    # écrit, ce qui attend reste en attente.
+    decision-notes:
+      enabled: ${APP_ATELIER_DECISION_NOTES_ENABLED:true}
+      detect-model: ${APP_ATELIER_DECISION_NOTES_DETECT_MODEL:claude-opus-5-5}
+      reconcile-model: ${APP_ATELIER_DECISION_NOTES_RECONCILE_MODEL:claude-sonnet-5-5}
     # Recherche SÉMANTIQUE du `recall` (F-162 / SF-162-06) : embeddings des messages + similarité
     # pgvector (cosine), pour retrouver un passage PAR LE SENS. POSTGRESQL uniquement (la colonne
     # `vector` n'existe qu'en prod) ; le MOT-CLÉ (SF-162-01) reste le repli qui ne casse jamais.

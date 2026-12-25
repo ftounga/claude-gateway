@@ -54,6 +54,13 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
     List<AtelierMessage> findTop12ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(UUID workspaceId, UUID userId);
 
     /**
+     * Les soixante messages d'un fil jusqu'à un instant, du plus récent au plus ancien (F-311 / SF-311-01) : la demande
+     * qu'une réponse a close, et la réponse d'avant. Filtrée {@code workspace_id} + {@code user_id}.
+     */
+    List<AtelierMessage> findTop60ByWorkspaceIdAndUserIdAndCreatedAtLessThanEqualOrderByCreatedAtDesc(
+            UUID workspaceId, UUID userId, java.time.OffsetDateTime until);
+
+    /**
      * Les messages d'une origine et d'un rôle, créés après {@code after}, du plus ancien au plus récent
      * (F-232 / SF-232-03) : les fins de tour Jarvis que le compagnon Android annonce. Filtrée {@code user_id} ;
      * servie par l'index {@code (user_id, via, created_at)} (migration 194).
