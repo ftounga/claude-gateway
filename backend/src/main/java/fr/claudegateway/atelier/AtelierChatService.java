@@ -3882,6 +3882,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         int messageFactChecks = 0;
         fr.claudegateway.atelier.factcheck.MessageFacts.Verdict messageFactVerdict =
                 fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
+        // F-314 / SF-314-01 : contrôles des totaux des messages prêts à partir, même règle.
+        int countChecks = 0;
+        fr.claudegateway.atelier.releve.CountCheck.Verdict countVerdict =
+                fr.claudegateway.atelier.releve.CountCheck.Verdict.EMPTY;
         // F-296 / SF-296-04 : un tour lancé par le déclencheur d'un skill (action rapide, routine) part d'un CONTEXTE
         // NEUF — ni l'historique du fil ni son résumé ne sont rejoués ; la consigne système (sources du sujet) et le
         // skill chargé restent. `/nom texte` garde l'historique : c'est une demande au fil de la conversation.
@@ -4793,6 +4797,26 @@ public class AtelierChatService implements RelayInterruptTarget {
                 // d'outil ou une parole de l'utilisateur de la dernière heure. Sinon une relance UNIQUE (même mécanique
                 // que F-296), puis le bandeau « Non vérifié » joint à la réponse. Aucune IA ne juge ; la consigne
                 // système ne change pas (la relance est un message du tour).
+                // F-314 / SF-314-01 — LES TOTAUX, d'abord : chaque compte d'un message vient du dernier relevé daté.
+                // La relance éventuelle part avec celle des faits, juste en dessous : une seule par tour.
+                String countCorrection = null;
+                if (datedCounts != null && countChecks < 2 && !viaJarvis && datedCounts.isActiveFor(workspace)) {
+                    String strippedForCount = stripTurnMetadata(backgroundText);
+                    countChecks++;
+                    countVerdict = datedCounts.check(userId, workspace,
+                            strippedForCount != null && !strippedForCount.isBlank() ? backgroundText : finalText,
+                            requestsOfTurn);
+                    boolean relaunchCounts = countVerdict.hasIssues() && countChecks == 1
+                            && turnMode != AgentTurnMode.ANSWER_PLAN; // sans bash, une relance ne servirait à rien
+                    if (!countVerdict.blocks().isEmpty()) {
+                        log.info("{} (workspace={})", fr.claudegateway.atelier.releve.CountCheck.logLine(countVerdict,
+                                relaunchCounts), workspaceId);
+                    }
+                    if (relaunchCounts) {
+                        countCorrection = fr.claudegateway.atelier.releve.CountCheck.relaunchMessage(countVerdict);
+                        countVerdict = fr.claudegateway.atelier.releve.CountCheck.Verdict.EMPTY;
+                    }
+                }
                 if (messageFactGate != null && messageFactChecks < 2 && !viaJarvis
                         && messageFactGate.isActiveFor(workspace)) {
                     String strippedForCheck = stripTurnMetadata(backgroundText);
@@ -4808,7 +4832,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     }
                     if (messageFactVerdict.hasIssues() && messageFactChecks == 1) {
                         String correction = fr.claudegateway.atelier.factcheck.MessageFacts
-                                .relaunchMessage(messageFactVerdict);
+                                .relaunchMessage(messageFactVerdict)
+                                + (countCorrection == null ? "" : "\n" + countCorrection);
                         // Le verdict suivra la réponse relancée ; un arrêt subi entre-temps n'en porte aucun.
                         messageFactVerdict = fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
                         List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
@@ -4819,6 +4844,15 @@ public class AtelierChatService implements RelayInterruptTarget {
                                 null, null, correction, true, true, false));
                         continue;
                     }
+                }
+                if (countCorrection != null) {
+                    List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
+                    blockedBlocks.add(new AgentContentBlock.Text(modelGuardText(finalText)));
+                    messages.add(AgentMessage.assistant(blockedBlocks));
+                    messages.add(AgentMessage.userText(countCorrection));
+                    transcript.add(new AtelierTurnReport.Block(COUNT_CHECK_BLOCK_LABEL, null,
+                            null, null, countCorrection, true, true, false));
+                    continue;
                 }
                 // F-125 / SF-125-07 + SF-125-08 — CEINTURE « jamais un tour vide » ET « jamais la
                 // plomberie de carte », à la clôture NORMALE du tour (seul point où le modèle rend la
@@ -5565,6 +5599,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         // F-304 / SF-304-01 : les faits restés non relus après la relance se voient, dans la réponse et sur l'encart.
         reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
+        // F-314 / SF-314-01 : les totaux restés sans relevé après la relance se voient aussi.
+        reply = reply + fr.claudegateway.atelier.releve.CountCheck.banner(countVerdict);
         // F-308 / SF-308-02 : le tour ne finit pas en silence en laissant filer une tâche de fond encore en cours.
         // Hors terminal Teams (pas d'encart) et hors voix (Jarvis la lirait). Best-effort : jamais bloquant.
         if (processToolExecutor != null && !viaJarvis && !jarvisOrigin
@@ -5614,11 +5650,12 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .content(reply)
                 .toolTrace(storedTrace.json())
-                .terminalJson(fr.claudegateway.atelier.factcheck.MessageFacts.attachTo(
+                .terminalJson(fr.claudegateway.atelier.releve.CountCheck.attachTo(
+                        fr.claudegateway.atelier.factcheck.MessageFacts.attachTo(
                         fr.claudegateway.atelier.questions.TurnQuestions.attachTo(
                                 fr.claudegateway.atelier.nextsteps.NextStepsBlock.attachTo(report.toJson(),
                                         nextSteps, anchoredSteps.chantier()), questionsSnapshot),
-                        messageFactVerdict))
+                        messageFactVerdict), countVerdict))
                 .build());
         // F-276 / SF-276-02 : le tour tel qu'il est parti, pour un rejeu à l'identique. Best-effort.
         if (sentRibbonStore != null && sentRibbonJson != null && assistant != null && assistant.getId() != null) {
@@ -5708,7 +5745,8 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         return new AtelierChatResult(reply, actions, assistant.getId(), inputTokens, outputTokens,
                 activeSeconds, spendCapReached, costUsd, reusedPercent, planSubmitted.get(), nextSteps,
-                anchoredSteps.chantier(), fr.claudegateway.atelier.factcheck.MessageFacts.toJson(messageFactVerdict));
+                anchoredSteps.chantier(), fr.claudegateway.atelier.releve.CountCheck.mergeInto(
+                        fr.claudegateway.atelier.factcheck.MessageFacts.toJson(messageFactVerdict), countVerdict));
     }
 
     /**
@@ -10129,7 +10167,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-97 / SF-97-02 : le refus est aussi dit à l'écran, pas seulement au modèle.
             listener.onRunnerOffline(runnerTarget.hostId());
         }
-        return runnerOutcome(call, result);
+        return withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
     }
 
     /**
@@ -10465,6 +10503,27 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     /** La porte des faits des messages prêts à partir (F-304 / SF-304-01) ; {@code null} = aucun contrôle. */
     private fr.claudegateway.atelier.factcheck.MessageFactGate messageFactGate;
+
+    /** Les relevés datés (F-314 / SF-314-01) ; {@code null} = aucun relevé, aucun contrôle des totaux. */
+    private fr.claudegateway.atelier.releve.DatedCountService datedCounts;
+
+    /** Libellé du bloc de relance du contrôle des totaux dans le relevé du tour (F-314 / SF-314-01). */
+    static final String COUNT_CHECK_BLOCK_LABEL = "Contrôle des totaux";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDatedCounts(fr.claudegateway.atelier.releve.DatedCountService service) {
+        this.datedCounts = service;
+    }
+
+    /** F-314 : le relevé demandé sur ce {@code bash} est compté et rangé ; sa note passe en tête du résultat. */
+    private ToolOutcome withDatedCount(UUID userId, Workspace workspace, AgentToolCall call, RunnerCallResult result,
+            ToolOutcome outcome) {
+        if (!"bash".equals(call.name()) || datedCounts == null || !datedCounts.isActiveFor(workspace)
+                || !fr.claudegateway.atelier.releve.DatedCountService.isRequested(call.input())) {
+            return outcome;
+        }
+        return outcome.withContent(datedCounts.record(userId, workspace, call.input(), result) + outcome.content());
+    }
 
     /** Libellé du bloc de relance du contrôle des faits dans le relevé du tour (F-304 / SF-304-01). */
     static final String FACT_CHECK_BLOCK_LABEL = "Contrôle des faits";
@@ -11962,6 +12021,12 @@ public class AtelierChatService implements RelayInterruptTarget {
             if (processes) {
                 bashDesc.append(fr.claudegateway.runner.process.ProcessToolCatalog.BASH_CONVENTION);
             }
+            // F-314 / SF-314-01 : le relevé daté — littéral STABLE, selon un réglage, jamais selon le tour.
+            if (datedCounts != null && datedCounts.isActiveFor(workspace)) {
+                bashProps.put(fr.claudegateway.atelier.releve.DatedCountService.PARAMETER,
+                        fr.claudegateway.atelier.releve.DatedCountService.parameterSchema());
+                bashDesc.append(fr.claudegateway.atelier.releve.DatedCountService.TOOL_DESCRIPTION);
+            }
             // F-190 / SF-190-01 : regarder une vidéo — déclaré seulement si le runner annonce la
             // capacité `video` (un runner ancien ne l'annonce pas). Propriété STABLE du poste.
             if (supportsVideo(workspace)) {
@@ -13432,6 +13497,10 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         static ToolOutcome error(String message) {
             return new ToolOutcome(message, true, null);
+        }
+
+        ToolOutcome withContent(String replaced) {
+            return new ToolOutcome(replaced, isError, action, mediaBlocks);
         }
     }
 }
