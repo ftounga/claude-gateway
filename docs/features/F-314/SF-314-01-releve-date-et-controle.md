@@ -72,13 +72,13 @@ daté, ou il est signalé.
 
 ## Critères d'acceptation
 
-- [ ] Le total rendu et rangé vient du nombre de lignes, jamais d'un nombre donné par le modèle.
-- [ ] 10 éléments puis 9 : le résultat nomme l'élément retiré, et dit si le critère ou la commande a changé.
-- [ ] « 10 sites » alors que le dernier relevé en compte 9 ⇒ une relance ; corrigé ⇒ aucun bandeau.
-- [ ] « 75 candidats » sans relevé ⇒ une relance, puis bandeau si rien ne change ; jamais plus d'une relance.
-- [ ] Une heure, un port, « 3 LB », un nombre dit par l'utilisateur ⇒ rien.
-- [ ] Un relevé d'un autre utilisateur n'est jamais lu.
-- [ ] Coupe-circuit baissé ⇒ schéma de `bash`, résultats et réponse inchangés.
+- [x] Le total rendu et rangé vient du nombre de lignes, jamais d'un nombre donné par le modèle.
+- [x] 10 éléments puis 9 : le résultat nomme l'élément retiré, et dit si le critère ou la commande a changé.
+- [x] « 10 sites » alors que le dernier relevé en compte 9 ⇒ une relance ; corrigé ⇒ aucun bandeau.
+- [x] « 75 candidats » sans relevé ⇒ une relance, puis bandeau si rien ne change ; jamais plus d'une relance.
+- [x] Une heure, un port, « 3 LB », un nombre dit par l'utilisateur ⇒ rien.
+- [x] Un relevé d'un autre utilisateur n'est jamais lu.
+- [x] Coupe-circuit baissé ⇒ schéma de `bash`, résultats et réponse inchangés.
 
 ---
 
@@ -145,21 +145,21 @@ Aucune : ni auth, ni résolution du tenant, ni plans, ni navigation.
 
 ### Tests unitaires
 
-- [ ] `CountListingTest` : doublons, groupes, CRLF, vide, ligne d'erreur, ligne de total, plafond.
-- [ ] `CountClaimsTest` : comptes reconnus et exclus.
-- [ ] `CountDeltaTest` : ajouts, retraits, critère, commande, premier relevé.
-- [ ] `CountCheckTest` : chaque ligne du tableau des verdicts ; liste incomplète ; textes.
-- [ ] `DatedCountServiceTest` : refus, panne de base, coupe-circuit, filtre utilisateur et poste.
+- [x] `CountListingTest` : doublons, groupes, CRLF, vide, ligne d'erreur, ligne de total, plafond.
+- [x] `CountClaimsTest` : comptes reconnus et exclus.
+- [x] `CountDeltaTest` : ajouts, retraits, critère, commande, premier relevé.
+- [x] `CountCheckTest` : chaque ligne du tableau des verdicts ; liste incomplète ; textes.
+- [x] `DatedCountServiceTest` : refus, panne de base, coupe-circuit, filtre utilisateur et poste.
 
 ### Tests d'intégration
 
-- [ ] `DatedCountRepositoryIntegrationTest` : migration, écriture, relecture.
-- [ ] `AtelierChatServiceDatedCountTest` : relance puis correction ; bandeau ; relance commune avec F-304 ; schéma de
+- [x] `DatedCountRepositoryIntegrationTest` : migration, écriture, relecture.
+- [x] `AtelierChatServiceDatedCountTest` : relance puis correction ; bandeau ; relance commune avec F-304 ; schéma de
       `bash` avec et sans coupe-circuit.
 
 ### Isolation workspace
 
-- [ ] Applicable — un relevé d'un autre utilisateur, sur le même poste, n'est pas rendu.
+- [x] Applicable — un relevé d'un autre utilisateur, sur le même poste, n'est pas rendu.
 
 ---
 
@@ -179,7 +179,7 @@ Aucune : ni auth, ni résolution du tenant, ni plans, ni navigation.
 
 - **D1** Un paramètre de `bash`, pas un nouvel outil : même permission, même audit, aucun runner à mettre à jour.
 - **D2** Seuil de 4, choisi par mesure sur les 149 messages du corpus : 13 des 18 messages au compte non recalculé sont
-  vus, contre 12 au seuil 5, pour un message sain de plus. Le seuil 3 en voit 16, mais par hasard (un autre nombre du
+  vus, contre 12 au seuil 5, pour un message sain de plus. Le seuil 3 en voit 15, mais par hasard (un autre nombre du
   message), et signale 8 messages sains de plus.
 - **D3** La note est placée en tête du résultat : la trajectoire rejouée ne garde que la tête d'une longue sortie.
 - **D4** Les relevés sont comparés par poste, pas par terminal : un même objet est compté depuis plusieurs sujets.
