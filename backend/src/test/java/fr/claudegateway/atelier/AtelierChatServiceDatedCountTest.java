@@ -78,7 +78,7 @@ class AtelierChatServiceDatedCountTest {
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
 
         service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository, null,
-                java.time.Clock.systemUTC(), true, 60));
+                java.time.Clock.systemUTC(), true, 60, false));
         service.setDatedCounts(datedCounts(true));
         when(counts.save(any())).thenAnswer(i -> {
             stored.add(0, i.getArgument(0));
