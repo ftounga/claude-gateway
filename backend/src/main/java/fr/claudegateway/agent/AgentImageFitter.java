@@ -105,6 +105,16 @@ public final class AgentImageFitter {
         }
     }
 
+    /** Jetons visuels d'une image une fois montrée au modèle ; le maximum si ses dimensions sont illisibles. */
+    public static int visualTokens(AgentContentBlock.Image image) {
+        Size size = image.base64Data() == null ? null : sizeOf(image.base64Data());
+        if (size == null || size.width() <= 0 || size.height() <= 0) {
+            return NATIVE_TOKENS;
+        }
+        Size shown = nativeSize(size.width(), size.height());
+        return Math.ceilDiv(shown.width(), PATCH_PX) * Math.ceilDiv(shown.height(), PATCH_PX);
+    }
+
     /** Note qui remplace une image que le modèle ne verra pas. */
     public static AgentContentBlock.Text omittedNote(String why) {
         return new AgentContentBlock.Text("[Image non transmise : " + why + ". Tu ne la vois pas : n'en décris pas le "

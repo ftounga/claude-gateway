@@ -29,4 +29,9 @@ public interface MessageBlockSendRepository extends JpaRepository<MessageBlockSe
     /** Les envois actifs de plusieurs sujets (F-231 / SF-231-06, compteur « À envoyer » du tableau du client). */
     List<MessageBlockSend> findByUserIdAndWorkspaceIdInAndCancelledAtIsNull(UUID userId,
             java.util.Collection<UUID> workspaceIds);
+
+    /** Les envois actifs de plusieurs terminaux depuis un instant, les plus récents d'abord (F-312 / SF-312-01). */
+    List<MessageBlockSend> findByUserIdAndWorkspaceIdInAndCancelledAtIsNullAndSentAtAfterOrderBySentAtDesc(
+            UUID userId, java.util.Collection<UUID> workspaceIds, OffsetDateTime after,
+            org.springframework.data.domain.Limit limit);
 }

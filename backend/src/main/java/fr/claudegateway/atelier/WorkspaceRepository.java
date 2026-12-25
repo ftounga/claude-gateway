@@ -117,4 +117,11 @@ public interface WorkspaceRepository extends JpaRepository<Workspace, UUID> {
      */
     List<Workspace> findByAgentSessionIdIsNotNullAndAgentSessionStartedAtBefore(
             java.time.OffsetDateTime threshold);
+
+    /**
+     * Tous les terminaux d'un poste, archivés et fusionnés compris : {@code [id, name]} (F-312 / SF-312-01). Isolation
+     * {@code user_id}.
+     */
+    @Query("select w.id, w.name from Workspace w where w.userId = :userId and w.hostId = :hostId")
+    List<Object[]> findTerminalNamesOfHost(@Param("userId") UUID userId, @Param("hostId") UUID hostId);
 }

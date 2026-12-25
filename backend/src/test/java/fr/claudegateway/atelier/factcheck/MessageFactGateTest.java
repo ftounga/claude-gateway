@@ -33,18 +33,19 @@ class MessageFactGateTest {
     private final UUID userId = UUID.randomUUID();
     private final Workspace workspace = new Workspace();
     private AtelierMessageRepository repo;
-    private fr.claudegateway.atelier.sends.MessageBlockSendRepository sends;
+    private HostExchanges exchanges;
 
     @BeforeEach
     void setUp() {
         workspace.setId(UUID.randomUUID());
         workspace.setUserId(userId);
         repo = mock(AtelierMessageRepository.class);
-        sends = mock(fr.claudegateway.atelier.sends.MessageBlockSendRepository.class);
+        exchanges = mock(HostExchanges.class);
+        when(exchanges.of(any(), any(), any())).thenReturn(HostExchanges.Exchanges.EMPTY);
     }
 
     private MessageFactGate gate(boolean enabled) {
-        return new MessageFactGate(repo, sends, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
+        return new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
     }
 
     private static AtelierMessage assistantWithResult(String result, Instant at) {
@@ -156,49 +157,37 @@ class MessageFactGateTest {
                 .isFalse();
     }
 
+    private void known(MessageFacts.Sent... sent) {
+        when(exchanges.of(any(), any(), any())).thenReturn(new HostExchanges.Exchanges(List.of(sent), List.of()));
+    }
+
     @Test
-    @DisplayName("SF-304-02 : un bloc qui repropose un message ENVOYÉ (14 j, sous user_id + workspace_id) est signalé")
-    void duplicateOfASentMessage() {
-        String body = "Bonjour Paul, la bascule de la passerelle est reportée, je te tiens au courant.";
-        UUID origin = UUID.randomUUID();
-        AtelierMessage previous = new AtelierMessage();
-        previous.setId(origin);
-        previous.setRole("ASSISTANT");
-        previous.setContent("Voici :\n```message\nÀ : Paul\n" + body + "\n```\n");
-        fr.claudegateway.atelier.sends.MessageBlockSend send = fr.claudegateway.atelier.sends.MessageBlockSend.builder()
-                .userId(userId).workspaceId(workspace.getId()).messageId(origin).blockIndex(0)
-                .kind(fr.claudegateway.atelier.sends.MessageBlockSend.Kind.MESSAGE).recipient("Paul")
-                .sentAt(OffsetDateTime.ofInstant(NOW.minusSeconds(86_400), ZoneOffset.UTC)).build();
-        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
-                .thenReturn(List.of());
-        when(sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(any(), any(), any()))
-                .thenReturn(List.of(send));
-        when(repo.findByWorkspaceIdAndUserIdAndIdIn(any(), any(), any())).thenReturn(List.of(previous));
+    @DisplayName("SF-312-01 : un message parti d'un AUTRE terminal du poste est signalé, terminal nommé")
+    void duplicateOfAMessageSentFromAnotherTerminal() {
+        history(List.of());
+        known(new MessageFacts.Sent("à Paul", NOW.minusSeconds(86_400),
+                "Bonjour Paul, la bascule de la passerelle est reportée, je te tiens au courant.", "Paul", "réseau"));
 
         MessageFacts.Verdict v = gate(true).check(userId, workspace,
                 "```message\nÀ : Paul\nBonjour Paul, la bascule de la passerelle est reportée, je te tiens au courant !\n```",
                 List.of(), List.of());
 
-        assertThat(v.hasIssues()).isTrue();
-        assertThat(v.blocks().get(0).alreadySent().title()).isEqualTo("à Paul");
-        assertThat(MessageFacts.relaunchMessage(v)).contains("déjà ENVOYÉ le 17/12 à 11:00 (à Paul)");
-        ArgumentCaptor<OffsetDateTime> since = ArgumentCaptor.forClass(OffsetDateTime.class);
-        verify(sends).findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(eq(userId),
-                eq(workspace.getId()), since.capture());
-        assertThat(since.getValue().toInstant()).isEqualTo(NOW.minusSeconds(14L * 86_400));
-        verify(repo).findByWorkspaceIdAndUserIdAndIdIn(eq(workspace.getId()), eq(userId), eq(List.of(origin)));
+        assertThat(MessageFacts.relaunchMessage(v))
+                .contains("déjà ENVOYÉ le 17/12 à 11:00 (à Paul), depuis le terminal « réseau »");
+        assertThat(MessageFacts.toJson(v).at("/blocks/0/alreadySent/terminal").asText()).isEqualTo("réseau");
+        verify(exchanges).of(userId, workspace, NOW);
     }
 
     @Test
-    @DisplayName("SF-304-02 : un message différent n'est pas un doublon ; panne des envois sans effet")
-    void notADuplicate() {
-        when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
-                .thenReturn(List.of());
-        when(sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(any(), any(), any()))
-                .thenThrow(new IllegalStateException("panne"));
-        MessageFacts.Verdict v = gate(true).check(userId, workspace, "```message\nÀ : Paul\nMerci pour ton aide.\n```",
-                List.of(), List.of());
-        assertThat(v.hasIssues()).isFalse();
+    @DisplayName("SF-312-01 : le même texte adressé à quelqu'un d'autre n'est pas un doublon")
+    void sameTextToSomeoneElse() {
+        history(List.of());
+        String body = "Peux-tu me confirmer que tes connexions passent en fédération avant la fin du mois ?";
+        String reply = "```message\nÀ : Zoé Martin\n" + body + "\n```";
+        known(new MessageFacts.Sent("à Paul", NOW, body, "Paul Durand", null));
+        assertThat(gate(true).check(userId, workspace, reply, List.of(), List.of()).hasIssues()).isFalse();
+        known(new MessageFacts.Sent("vu dans Teams", NOW, body, null, null)); // destinataire inconnu : comparé
+        assertThat(gate(true).check(userId, workspace, reply, List.of(), List.of()).hasIssues()).isTrue();
     }
 
     @Test
