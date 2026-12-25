@@ -45,7 +45,7 @@ class MessageFactGateTest {
     }
 
     private MessageFactGate gate(boolean enabled) {
-        return new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60);
+        return new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60, true);
     }
 
     private static AtelierMessage assistantWithResult(String result, Instant at) {
@@ -188,6 +188,78 @@ class MessageFactGateTest {
         assertThat(gate(true).check(userId, workspace, reply, List.of(), List.of()).hasIssues()).isFalse();
         known(new MessageFacts.Sent("vu dans Teams", NOW, body, null, null)); // destinataire inconnu : comparé
         assertThat(gate(true).check(userId, workspace, reply, List.of(), List.of()).hasIssues()).isTrue();
+    }
+
+    private static final String FOLLOW_UP = "```message\nÀ : Paul Durand\nBonjour Paul, je reviens vers toi sur mes "
+            + "questions d'accès, tu as pu regarder ?\n```";
+
+    private fr.claudegateway.teamsuia.TeamsUiaService teams(fr.claudegateway.teamsuia.TeamsUiaService.State state) {
+        workspace.setHostId(UUID.randomUUID());
+        workspace.setExecutionTarget(fr.claudegateway.atelier.WorkspaceExecutionTarget.RUNNER);
+        fr.claudegateway.teamsuia.TeamsUiaService teams = mock(fr.claudegateway.teamsuia.TeamsUiaService.class);
+        when(teams.availability(userId, workspace.getHostId()))
+                .thenReturn(new fr.claudegateway.teamsuia.TeamsUiaService.Availability(state, ""));
+        return teams;
+    }
+
+    @Test
+    @DisplayName("SF-312-02 : relance non lue, Teams lisible ⇒ l'agent est invité à lire, sans bandeau en plus")
+    void followUpUnreadOnAReadableHost() {
+        history(List.of());
+        MessageFactGate gate = gate(true);
+        gate.setTeams(teams(fr.claudegateway.teamsuia.TeamsUiaService.State.READY));
+        MessageFacts.Verdict v = gate.check(userId, workspace, FOLLOW_UP, List.of(), List.of("prépare la relance"));
+        assertThat(v.hasIssues()).isTrue();
+        assertThat(MessageFacts.relaunchMessage(v)).contains("relance à Paul Durand", "teams_conversation_ouverte")
+                .doesNotContain("Relis la source de chaque fait");
+        assertThat(MessageFacts.banner(v)).isEmpty();
+        assertThat(MessageFacts.toJson(v).at("/blocks/0/followUp/state").asText()).isEqualTo("NON_LU");
+
+        // La conversation lue pendant le tour : plus rien à signaler.
+        MessageFacts.Verdict read = gate.check(userId, workspace, FOLLOW_UP,
+                List.of(new MessageFactGate.TurnCall("teams_conversation_ouverte",
+                        "Conversation Teams « DURAND Paul » — 1 message\n— Moi, 17/12 10:00 :\nBonjour", false)), List.of());
+        assertThat(read.hasIssues()).isFalse();
+        assertThat(MessageFacts.toJson(read).at("/blocks/0/followUp").isMissingNode()).isTrue();
+    }
+
+    @Test
+    @DisplayName("SF-312-02 : Teams non lisible (ou en panne) ⇒ mention à l'écran, jamais de relance de l'agent")
+    void followUpUnreadOnAnUnreadableHost() {
+        history(List.of());
+        MessageFactGate gate = gate(true);
+        for (var state : List.of(fr.claudegateway.teamsuia.TeamsUiaService.State.NOT_WINDOWS,
+                fr.claudegateway.teamsuia.TeamsUiaService.State.OFFLINE)) {
+            gate.setTeams(teams(state));
+            MessageFacts.Verdict v = gate.check(userId, workspace, FOLLOW_UP, List.of(), List.of());
+            assertThat(v.hasIssues()).as(state.name()).isFalse();
+            assertThat(MessageFacts.toJson(v).at("/blocks/0/followUp/state").asText()).isEqualTo("NON_LU");
+        }
+        fr.claudegateway.teamsuia.TeamsUiaService broken = mock(fr.claudegateway.teamsuia.TeamsUiaService.class);
+        when(broken.availability(any(), any())).thenThrow(new IllegalStateException("panne"));
+        gate.setTeams(broken);
+        assertThat(gate.check(userId, workspace, FOLLOW_UP, List.of(), List.of()).hasIssues()).isFalse();
+    }
+
+    @Test
+    @DisplayName("SF-312-02 : coupe-circuit follow-up=false ⇒ aucun contrôle de relance")
+    void followUpOff() {
+        history(List.of());
+        MessageFactGate gate = new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), true, 60, false);
+        assertThat(MessageFacts.toJson(gate.check(userId, workspace, FOLLOW_UP, List.of(), List.of()))
+                .at("/blocks/0/followUp").isMissingNode()).isTrue();
+    }
+
+    @Test
+    @DisplayName("SF-312-02 : l'origine d'une relance n'est pas un doublon ; la même relance envoyée deux fois, si")
+    void followUpIsNotADuplicateOfItsOrigin() {
+        history(List.of());
+        known(new MessageFacts.Sent("à Paul", NOW.minusSeconds(86_400),
+                "Bonjour Paul, sur mes questions d'accès, tu as pu regarder ?", "Paul Durand", null));
+        assertThat(gate(true).check(userId, workspace, FOLLOW_UP, List.of(), List.of()).duplicateCount()).isZero();
+        known(new MessageFacts.Sent("à Paul", NOW.minusSeconds(86_400),
+                "Bonjour Paul, je reviens vers toi sur mes questions d'accès, tu as pu regarder ?", "Paul Durand", null));
+        assertThat(gate(true).check(userId, workspace, FOLLOW_UP, List.of(), List.of()).duplicateCount()).isOne();
     }
 
     @Test
