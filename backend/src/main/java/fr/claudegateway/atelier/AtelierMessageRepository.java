@@ -187,6 +187,13 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
     java.util.Optional<AtelierMessage> findFirstByWorkspaceIdAndUserIdAndRoleOrderByCreatedAtDesc(
             UUID workspaceId, UUID userId, String role);
 
+    /**
+     * Les derniers messages du terminal jusqu'à un instant inclus (F-313 / SF-313-01) : le relecteur ne voit jamais une
+     * preuve postérieure au message. Filtrée {@code workspace_id} + {@code user_id}.
+     */
+    List<AtelierMessage> findTop200ByWorkspaceIdAndUserIdAndCreatedAtLessThanEqualOrderByCreatedAtDesc(
+            UUID workspaceId, UUID userId, java.time.OffsetDateTime until);
+
     /** Purge à la suppression du compte (SF-11-03). */
     void deleteByUserId(UUID userId);
 

@@ -314,6 +314,17 @@ app:
     message-check:
       enabled: ${APP_ATELIER_MESSAGE_CHECK_ENABLED:true}
       window-minutes: ${APP_ATELIER_MESSAGE_CHECK_WINDOW_MINUTES:60}
+    # Relecteur independant (F-313) : apres la reponse, un appel separe relit chaque bloc ```message/```mail sur les
+    # preuves de l'instant. OBSERVATION : enregistre sans rien montrer ; ACTIF : avertit avant l'envoi. Ne passer en
+    # ACTIF qu'apres la mesure de docs/ops/F-313-mesure-relecteur.md. COUPE-CIRCUIT : enabled=false.
+    message-review:
+      enabled: ${APP_MESSAGE_REVIEW_ENABLED:true}
+      mode: ${APP_MESSAGE_REVIEW_MODE:OBSERVATION}
+      # Vide => le modele de la Forge (app.atelier.model) : la justesse passe avant le cout.
+      model: ${APP_MESSAGE_REVIEW_MODEL:}
+      max-tokens: ${APP_MESSAGE_REVIEW_MAX_TOKENS:8000}
+      max-evidence-chars: ${APP_MESSAGE_REVIEW_MAX_EVIDENCE_CHARS:120000}
+      evidence-hours: ${APP_MESSAGE_REVIEW_EVIDENCE_HOURS:72}
     # Ecartement des resultats d'outils perimes d'un tour long (F-39 / SF-39-12). Ce qui deborde
     # n'est pas la conversation — deja bornee depuis SF-39-03 — mais l'accumulation des sorties
     # d'outils DANS UN MEME TOUR : une sortie de commande pese jusqu'a 128 Ko, et un tour en compte

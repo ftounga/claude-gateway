@@ -159,4 +159,21 @@ class AtelierChatServiceFactCheckTest {
         assertThat(persistedAssistant().getTerminalJson() == null
                 || !persistedAssistant().getTerminalJson().contains("factCheck")).isTrue();
     }
+
+    /** F-313 / SF-313-01 — le relecteur reçoit la réponse enregistrée et les appels du tour ; la réponse ne change pas. */
+    @Test
+    void theReviewerGetsTheSavedReplyAndNeverChangesIt() {
+        fr.claudegateway.atelier.review.MessageReviewService reviewer =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.review.MessageReviewService.class);
+        service.setMessageReviewService(reviewer);
+        agentProvider.enqueueFinal(FIXED);
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "préviens Paul");
+
+        assertThat(result.reply()).isEqualTo(FIXED);
+        org.mockito.Mockito.verify(reviewer).reviewAfterTurn(org.mockito.ArgumentMatchers.eq(userId),
+                org.mockito.ArgumentMatchers.eq(workspaceId),
+                org.mockito.ArgumentMatchers.argThat(m -> m.getId() != null && FIXED.equals(m.getContent())),
+                org.mockito.ArgumentMatchers.anyList());
+    }
 }
