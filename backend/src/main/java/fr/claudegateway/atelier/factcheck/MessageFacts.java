@@ -84,9 +84,13 @@ public final class MessageFacts {
     }
 
     /**
-     * Un message déjà ENVOYÉ du terminal (F-304 / SF-304-02) : son libellé, son heure d'envoi, son corps.
+     * Un message déjà ENVOYÉ depuis le poste (F-304 / SF-304-02, F-312 / SF-312-01).
+     *
+     * @param title     son libellé
+     * @param recipient à qui, {@code null} si inconnu
+     * @param terminal  le terminal d'où il est parti, {@code null} pour le terminal courant
      */
-    public record Sent(String title, Instant sentAt, String body) {
+    public record Sent(String title, Instant sentAt, String body, String recipient, String terminal) {
     }
 
     /** Seuil de similarité au-delà duquel un bloc repropose un message déjà envoyé : celui de F-302. */
@@ -312,7 +316,7 @@ public final class MessageFacts {
 
     /**
      * Comme {@link #check(String, List, int)}, et (F-304 / SF-304-02) chaque bloc est comparé aux messages déjà
-     * ENVOYÉS du terminal : au-delà de {@link #DUPLICATE_FLOOR}, il les repropose.
+     * ENVOYÉS du poste : au-delà de {@link #DUPLICATE_FLOOR}, il les repropose.
      */
     public static Verdict check(String reply, List<Source> sources, List<Sent> sent, int utcOffsetHours) {
         List<Sent> safeSent = sent == null ? List.of() : sent;
@@ -364,19 +368,27 @@ public final class MessageFacts {
                 }
             }
             verdicts.add(new BlockVerdict(block.index(), titleOf(block), List.copyOf(unverified),
-                    List.copyOf(verified), duplicateOf(block.body(), safeSent)));
+                    List.copyOf(verified), duplicateOf(block, safeSent)));
         }
         return new Verdict(List.copyOf(verdicts));
     }
 
-    /** Le message envoyé le plus proche au-delà du seuil, ou {@code null}. */
-    static Sent duplicateOf(String body, List<Sent> sent) {
+    /**
+     * Le message envoyé le plus proche au-delà du seuil, ou {@code null}. Le même texte type adressé à quelqu'un
+     * d'autre n'est pas un doublon (F-312 / SF-312-01).
+     */
+    static Sent duplicateOf(MessageBlocks.Block block, List<Sent> sent) {
+        String body = block.body();
         if (body == null || body.isBlank()) {
             return null;
         }
         Sent best = null;
         double bestScore = DUPLICATE_FLOOR;
         for (Sent candidate : sent) {
+            if (block.recipient() != null && candidate.recipient() != null
+                    && !TeamsExcerpts.overlap(block.recipient(), candidate.recipient())) {
+                continue;
+            }
             double score = fr.claudegateway.atelier.sends.SentDetector.score(body, candidate.body());
             if (score >= bestScore) {
                 best = candidate;
@@ -396,6 +408,9 @@ public final class MessageFacts {
         }
         if (sent.title() != null && !sent.title().isBlank()) {
             text.append(" (").append(sent.title()).append(")");
+        }
+        if (sent.terminal() != null) {
+            text.append(", depuis le terminal « ").append(sent.terminal()).append(" »");
         }
         return text.toString();
     }
@@ -618,6 +633,9 @@ public final class MessageFacts {
             if (b.alreadySent() != null) {
                 ObjectNode sentNode = node.putObject("alreadySent");
                 sentNode.put("title", b.alreadySent().title());
+                if (b.alreadySent().terminal() != null) {
+                    sentNode.put("terminal", b.alreadySent().terminal());
+                }
                 if (b.alreadySent().sentAt() != null) {
                     sentNode.put("at", b.alreadySent().sentAt().toString());
                     sentNode.put("atLabel", ZonedDateTime.ofInstant(b.alreadySent().sentAt(), PARIS).format(WHEN));
