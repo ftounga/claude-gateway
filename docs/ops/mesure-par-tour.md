@@ -189,6 +189,10 @@ GROUP BY 1 ORDER BY 1;
 
 Coupe-circuit : `APP_ATELIER_REPLAY_SENT_RIBBON=false` rétablit le rejeu d'avant. Le rangement continue, ce qui permet de rallumer sans perte.
 
+## Seuils du contexte (F-310 / SF-310-02)
+
+Réglages, retour arrière et mesure à J+7 (coût, cache, durée, aveux d'erreur) : `docs/ops/F-310-contexte-long-fil.md`.
+
 ## La durée du cache des messages (F-315 / SF-315-01)
 
 Depuis F-315, les messages du terminal sont écrits en cache pour 5 minutes, les outils et la consigne pour 1 heure.

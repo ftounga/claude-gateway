@@ -54,6 +54,13 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
     List<AtelierMessage> findTop12ByWorkspaceIdAndUserIdOrderByCreatedAtDesc(UUID workspaceId, UUID userId);
 
     /**
+     * Les soixante messages d'un fil jusqu'à un instant, du plus récent au plus ancien (F-311 / SF-311-01) : la demande
+     * qu'une réponse a close, et la réponse d'avant. Filtrée {@code workspace_id} + {@code user_id}.
+     */
+    List<AtelierMessage> findTop60ByWorkspaceIdAndUserIdAndCreatedAtLessThanEqualOrderByCreatedAtDesc(
+            UUID workspaceId, UUID userId, java.time.OffsetDateTime until);
+
+    /**
      * Les messages d'une origine et d'un rôle, créés après {@code after}, du plus ancien au plus récent
      * (F-232 / SF-232-03) : les fins de tour Jarvis que le compagnon Android annonce. Filtrée {@code user_id} ;
      * servie par l'index {@code (user_id, via, created_at)} (migration 194).
@@ -229,4 +236,17 @@ public interface AtelierMessageRepository extends JpaRepository<AtelierMessage, 
             + "and m.workspaceId = :workspaceId and m.id in :ids and m.chantierNumber is null")
     int attachToChantier(@Param("userId") UUID userId, @Param("workspaceId") UUID workspaceId,
             @Param("ids") List<UUID> ids, @Param("chantier") Integer chantier);
+
+    /**
+     * Les paroles de l'utilisateur qui contiennent un texte, dans plusieurs terminaux, les plus récentes d'abord
+     * (F-312 / SF-312-01 : captures Teams du poste) : {@code [workspace_id, created_at, content]}. Filtré
+     * {@code user_id}.
+     */
+    @Query("select m.workspaceId, m.createdAt, m.content from AtelierMessage m where m.userId = :userId "
+            + "and m.workspaceId in :workspaceIds and m.role = 'USER' and m.createdAt >= :since "
+            + "and m.content like concat('%', :text, '%') order by m.createdAt desc")
+    List<Object[]> findUserTextsContaining(@Param("userId") UUID userId,
+            @Param("workspaceIds") java.util.Collection<UUID> workspaceIds,
+            @Param("since") java.time.OffsetDateTime since, @Param("text") String text,
+            org.springframework.data.domain.Limit limit);
 }

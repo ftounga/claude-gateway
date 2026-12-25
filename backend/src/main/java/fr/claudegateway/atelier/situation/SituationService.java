@@ -129,7 +129,7 @@ public class SituationService {
     }
 
     /** Vrai pour une demande enregistrée au rôle utilisateur mais rédigée par la passerelle (course, routine). */
-    static boolean isAutomatic(String content) {
+    public static boolean isAutomatic(String content) {
         if (content == null) {
             return false;
         }

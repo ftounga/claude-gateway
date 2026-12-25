@@ -198,6 +198,13 @@ app:
     enrich:
       enabled: ${APP_ATELIER_ENRICH_ENABLED:true}
       model: ${APP_ATELIER_ENRICH_MODEL:}
+    # Les décisions se rangent dans la fiche du bon sujet (F-311). Modèles choisis sur des échanges réels :
+    # docs/features/F-311/CADRAGE-F-311-decisions-dans-la-fiche.md §5. Coupe-circuit : faux ⇒ rien n'est relevé ni
+    # écrit, ce qui attend reste en attente.
+    decision-notes:
+      enabled: ${APP_ATELIER_DECISION_NOTES_ENABLED:true}
+      detect-model: ${APP_ATELIER_DECISION_NOTES_DETECT_MODEL:claude-opus-5-5}
+      reconcile-model: ${APP_ATELIER_DECISION_NOTES_RECONCILE_MODEL:claude-sonnet-5-5}
     # Recherche SÉMANTIQUE du `recall` (F-162 / SF-162-06) : embeddings des messages + similarité
     # pgvector (cosine), pour retrouver un passage PAR LE SENS. POSTGRESQL uniquement (la colonne
     # `vector` n'existe qu'en prod) ; le MOT-CLÉ (SF-162-01) reste le repli qui ne casse jamais.
@@ -314,6 +321,8 @@ app:
     message-check:
       enabled: ${APP_ATELIER_MESSAGE_CHECK_ENABLED:true}
       window-minutes: ${APP_ATELIER_MESSAGE_CHECK_WINDOW_MINUTES:60}
+      # Doublons cherches dans tous les terminaux du poste (F-312 / SF-312-01) ; `false` = terminal courant seul.
+      host-wide: ${APP_ATELIER_MESSAGE_CHECK_HOST_WIDE:true}
     # Ecartement des resultats d'outils perimes d'un tour long (F-39 / SF-39-12). Ce qui deborde
     # n'est pas la conversation — deja bornee depuis SF-39-03 — mais l'accumulation des sorties
     # d'outils DANS UN MEME TOUR : une sortie de commande pese jusqu'a 128 Ko, et un tour en compte
@@ -321,6 +330,17 @@ app:
     # si elle etait retiree, chaque tour de l'Atelier echouerait. `false` retablit le service ici,
     # sans livraison.
     context-pruning: ${APP_ATELIER_CONTEXT_PRUNING:true}
+    # Seuils du contexte (F-310 / SF-310-02), a regler ENSEMBLE — mesures et valeurs etudiees dans
+    # docs/ops/F-310-contexte-long-fil.md. Defauts = comportement d'avant.
+    # Nettoyage des anciens resultats d'outils par le fournisseur : au-dela de clear-trigger-tokens, il
+    # garde les clear-keep-tool-results derniers et ne retire rien a moins de clear-at-least-tokens.
+    # summary-trigger-tokens : resume du fil sur la taille REELLE rejouee (rubans et images compris, hors
+    # consigne et outils) ; 0 = regle d'avant (120 000 jetons estimes sur le texte et les trajectoires).
+    context:
+      clear-trigger-tokens: ${APP_ATELIER_CONTEXT_CLEAR_TRIGGER_TOKENS:200000}
+      clear-keep-tool-results: ${APP_ATELIER_CONTEXT_CLEAR_KEEP:3}
+      clear-at-least-tokens: ${APP_ATELIER_CONTEXT_CLEAR_AT_LEAST:20000}
+      summary-trigger-tokens: ${APP_ATELIER_CONTEXT_SUMMARY_TRIGGER_TOKENS:0}
     # Plafond de consommation d'UN MESSAGE (F-39 / SF-39-15), en tokens traites — cache compris,
     # comme le compteur de quota (SF-39-01). Le plafond d'etapes borne le NOMBRE d'allers-retours, le
     # budget de temps borne la DUREE, et jusqu'ici rien ne bornait ce qu'un seul message pouvait

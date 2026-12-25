@@ -226,8 +226,26 @@ public class AtelierCompactionService {
      */
     public CompactionOutcome compactIfOversized(UUID userId, Workspace workspace, String apiKey,
             AtelierProgressListener listener) {
+        return compactIfOversized(userId, workspace, apiKey, listener, 0L, 0L);
+    }
+
+    /**
+     * Comme la surcharge précédente, mais jugé sur la taille <b>réelle</b> du rejeu quand {@code realTrigger} est
+     * positif (F-310 / SF-310-02). L'estimation d'ici ne compte que le texte et les trajectoires coupées : depuis que
+     * les tours repartent depuis leur ruban envoyé (F-276), elle passe à côté de l'essentiel. Les deux seuils ne se
+     * cumulent pas : l'un <b>ou</b> l'autre.
+     *
+     * @param realTokens  taille de la conversation rejouée ({@link ReplaySize}), ignorée si {@code realTrigger <= 0}
+     * @param realTrigger seuil sur cette taille ; {@code 0} = la règle d'avant
+     */
+    public CompactionOutcome compactIfOversized(UUID userId, Workspace workspace, String apiKey,
+            AtelierProgressListener listener, long realTokens, long realTrigger) {
         if (!Boolean.TRUE.equals(properties.enabled())) {
             return CompactionOutcome.NONE;
+        }
+        if (realTrigger > 0) {
+            return realTokens <= realTrigger ? CompactionOutcome.NONE
+                    : doCompact(userId, workspace, apiKey, replayable(userId, workspace), realTokens, listener);
         }
         List<AtelierMessage> replayable = replayable(userId, workspace);
         long estimated =
