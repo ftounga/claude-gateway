@@ -15,6 +15,18 @@ describe('normalizeFactChecks (F-304 / SF-304-03)', () => {
     }]);
   });
 
+  it('SF-312-04 — relance, constat et terminal du doublon ; état inconnu ignoré', () => {
+    const [known, unknown] = normalizeFactChecks({ blocks: [
+      { index: 0, followUp: { state: 'REPONDU', at: 'x', atLabel: '15/12 13:10', terminal: 'accès' },
+        singleFinding: 'Le site est fermé.', alreadySent: { atLabel: '18/12 23:44', terminal: 'accès' } },
+      { index: 1, followUp: { state: 'AUTRE' }, singleFinding: 3 },
+    ] });
+    expect(known.followUp).toEqual({ state: 'REPONDU', atLabel: '15/12 13:10', terminal: 'accès' });
+    expect(known.singleFinding).toBe('Le site est fermé.');
+    expect(known.alreadySent).toEqual({ title: null, atLabel: '18/12 23:44', terminal: 'accès' });
+    expect(unknown).toEqual({ index: 1, unverified: [], verified: [], alreadySent: null });
+  });
+
   it('absent ou mal formé : rien, jamais d’erreur', () => {
     for (const raw of [undefined, null, 'x', 3, [], {}, { blocks: 'x' }, { blocks: [null, 3, {}, { index: '1' }] }]) {
       expect(normalizeFactChecks(raw)).toEqual([]);

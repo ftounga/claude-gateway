@@ -8,7 +8,11 @@ export interface MessageFactCheck {
   index: number;
   unverified: { label: string; text: string }[];
   verified: { text: string; source: string; atLabel: string | null }[];
-  alreadySent: { title: string | null; atLabel: string | null } | null;
+  alreadySent: { title: string | null; atLabel: string | null; terminal?: string } | null;
+  /** F-312 / SF-312-02 — relance dont la réponse est arrivée, ou n'a pas été cherchée. */
+  followUp?: { state: 'REPONDU' | 'NON_LU'; atLabel: string | null; terminal: string | null };
+  /** F-312 / SF-312-03 — la phrase qui conclut sans seconde voie ni témoin. */
+  singleFinding?: string;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -29,6 +33,10 @@ export function normalizeFactChecks(raw: unknown): MessageFactCheck[] {
     .filter((block) => typeof block['index'] === 'number')
     .map((block) => {
       const sent = record(block['alreadySent']);
+      const sentTerminal = text(sent?.['terminal']);
+      const followUp = record(block['followUp']);
+      const state = followUp?.['state'];
+      const singleFinding = text(block['singleFinding']);
       return {
         index: block['index'] as number,
         unverified: records(block['unverified'])
@@ -38,10 +46,20 @@ export function normalizeFactChecks(raw: unknown): MessageFactCheck[] {
           .filter((fact) => text(fact['text']))
           .map((fact) => ({
             text: fact['text'] as string,
-            source: text(fact['source']) ?? 'relu',
+            source: text(fact['source']) ?? 'présent dans l’échange',
             atLabel: text(fact['atLabel']),
           })),
-        alreadySent: sent ? { title: text(sent['title']), atLabel: text(sent['atLabel']) } : null,
+        alreadySent: sent
+          ? {
+              title: text(sent['title']),
+              atLabel: text(sent['atLabel']),
+              ...(sentTerminal ? { terminal: sentTerminal } : {}),
+            }
+          : null,
+        ...(followUp && (state === 'REPONDU' || state === 'NON_LU')
+          ? { followUp: { state, atLabel: text(followUp['atLabel']), terminal: text(followUp['terminal']) } }
+          : {}),
+        ...(singleFinding ? { singleFinding } : {}),
       };
     });
 }
