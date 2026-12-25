@@ -168,4 +168,19 @@ class AtelierThreadContextServiceTest {
                 .findByUserIdAndWorkspaceIdOrderByOccurredAtAsc(userId, workspaceId);
         verify(workspaceRepository, never()).findByIdAndUserId(workspaceId, userId);
     }
+
+    @Test
+    void laJaugeSuitLeSeuilSurLaTailleReelleQuandIlEstRegle() {
+        when(threadService.resumeState(userId, workspaceId)).thenReturn(resume(null, 1, 0));
+        when(usageTurnRepository.findByUserIdAndWorkspaceIdOrderByOccurredAtAsc(userId, workspaceId))
+                .thenReturn(List.of(turn(threadStart, 300_000)));
+        AtelierThreadContextService service = service(new AtelierCompactionProperties(true, 120_000, 6));
+
+        service.setContextProperties(new AtelierContextProperties(null, null, null, null));
+        assertThat(service.summary(userId, workspaceId).triggerTokens()).isEqualTo(120_000);
+
+        service.setContextProperties(new AtelierContextProperties(null, null, null, 600_000));
+        assertThat(service.summary(userId, workspaceId).triggerTokens()).isEqualTo(600_000);
+        assertThat(service.summary(userId, workspaceId).fillPercent()).isEqualTo(50);
+    }
 }

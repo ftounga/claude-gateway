@@ -5,11 +5,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,8 +20,6 @@ import fr.claudegateway.atelier.AtelierMessage;
 import fr.claudegateway.atelier.AtelierMessageRepository;
 import fr.claudegateway.atelier.AtelierToolTrace;
 import fr.claudegateway.atelier.Workspace;
-import fr.claudegateway.atelier.sends.MessageBlockSend;
-import fr.claudegateway.atelier.sends.MessageBlockSendRepository;
 import fr.claudegateway.atelier.sends.MessageBlocks;
 
 /**
@@ -30,7 +31,7 @@ import fr.claudegateway.atelier.sends.MessageBlocks;
  * réduit les sources au tour en cours.</p>
  *
  * <p><b>Isolation</b> : le terminal est celui du tour (déjà possédé) ; l'historique est relu par
- * {@code (workspace_id, user_id)}.</p>
+ * {@code (workspace_id, user_id)}, les échanges du poste par {@link HostExchanges}.</p>
  *
  * <p><b>Coupe-circuit</b> : {@code app.atelier.message-check.enabled=false} ⇒ {@link #isActiveFor} faux, la boucle
  * se comporte comme avant F-304.</p>
@@ -41,9 +42,6 @@ public class MessageFactGate {
     private static final Logger log = LoggerFactory.getLogger(MessageFactGate.class);
     private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
     static final String USER_LABEL = "dit par vous";
-    /** Les envois comparés aux blocs de la réponse (F-304 / SF-304-02) : 14 jours, 50 au plus. */
-    static final long SENT_WINDOW_DAYS = 14;
-    static final int MAX_SENT = 50;
     /**
      * Les outils dont le résultat n'est PAS une lecture de la source : {@code recall} rend d'anciens échanges (la parole
      * de l'agent elle-même), les autres renvoient ce que l'agent vient d'écrire.
@@ -52,19 +50,29 @@ public class MessageFactGate {
             "edit_file", "multi_edit");
 
     private final AtelierMessageRepository messages;
-    private final MessageBlockSendRepository sends;
+    private final HostExchanges exchanges;
     private final Clock clock;
     private final boolean enabled;
     private final int windowMinutes;
+    private final boolean followUp;
+    private fr.claudegateway.teamsuia.TeamsUiaService teams;
 
-    public MessageFactGate(AtelierMessageRepository messages, MessageBlockSendRepository sends, Clock clock,
+    public MessageFactGate(AtelierMessageRepository messages, HostExchanges exchanges, Clock clock,
             @Value("${app.atelier.message-check.enabled:true}") boolean enabled,
-            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes) {
+            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes,
+            @Value("${app.atelier.message-check.follow-up:true}") boolean followUp) {
         this.messages = messages;
-        this.sends = sends;
+        this.exchanges = exchanges;
         this.clock = clock;
         this.enabled = enabled;
         this.windowMinutes = Math.max(5, Math.min(1440, windowMinutes));
+        this.followUp = followUp;
+    }
+
+    /** Dit si Teams est lisible sur le poste (F-312 / SF-312-02) ; absent ⇒ jamais lisible. */
+    @Autowired(required = false)
+    void setTeams(fr.claudegateway.teamsuia.TeamsUiaService teams) {
+        this.teams = teams;
     }
 
     /** Vrai si la porte s'applique à ce terminal (hors terminal Teams, coupe-circuit levé). */
@@ -87,6 +95,10 @@ public class MessageFactGate {
         if (!isActiveFor(workspace) || reply == null || !reply.contains("```")) {
             return MessageFacts.Verdict.EMPTY;
         }
+        List<MessageBlocks.Block> blocks = MessageBlocks.parse(reply);
+        if (blocks.isEmpty()) {
+            return MessageFacts.Verdict.EMPTY;
+        }
         Instant now = clock.instant();
         List<MessageFacts.Source> sources = new ArrayList<>();
         for (String text : turnUserTexts == null ? List.<String>of() : turnUserTexts) {
@@ -104,49 +116,44 @@ public class MessageFactGate {
         }
         sources.addAll(historySources(userId, workspace, now));
         int offset = PARIS.getRules().getOffset(now).getTotalSeconds() / 3600;
-        return MessageFacts.check(reply, sources, alreadySent(userId, workspace, now), offset);
+        HostExchanges.Exchanges known = exchanges == null ? HostExchanges.Exchanges.EMPTY
+                : exchanges.of(userId, workspace, now);
+        return MessageFacts.check(reply, sources, known.sent(), offset)
+                .withFollowUps(followUps(userId, workspace, blocks, sources, known, now));
     }
 
-    /**
-     * Les messages déjà ENVOYÉS du terminal (F-302 et F-211, non annulés, {@value #SENT_WINDOW_DAYS} jours), avec leur
-     * corps relu dans la réponse d'origine (l'extrait sinon). Jamais d'exception.
-     */
-    private List<MessageFacts.Sent> alreadySent(UUID userId, Workspace workspace, Instant now) {
-        if (sends == null) {
-            return List.of();
+    /** Ce qui manque à chaque relance de la réponse (F-312 / SF-312-02), par rang de bloc. */
+    private Map<Integer, FollowUps.FollowUp> followUps(UUID userId, Workspace workspace,
+            List<MessageBlocks.Block> blocks, List<MessageFacts.Source> sources, HostExchanges.Exchanges known,
+            Instant now) {
+        if (!followUp || blocks.stream().noneMatch(b -> FollowUps.isFollowUp(b.body()))) {
+            return Map.of();
+        }
+        List<TeamsExcerpts.Conversation> conversations = new ArrayList<>(known.conversations());
+        for (MessageFacts.Source source : sources) { // lues par l'agent, ou collées dans la demande du tour
+            conversations.addAll(TeamsExcerpts.parse(source.text(), source.at(), null));
+        }
+        boolean readable = teamsReadable(userId, workspace);
+        Map<Integer, FollowUps.FollowUp> out = new HashMap<>();
+        for (MessageBlocks.Block block : blocks) {
+            FollowUps.FollowUp missing = FollowUps.check(block, conversations, sources, known.sent(),
+                    now.minusSeconds(60L * windowMinutes), readable);
+            if (missing != null) {
+                out.put(block.index(), missing);
+            }
+        }
+        return out;
+    }
+
+    /** Teams est lisible maintenant sur le poste du terminal. Sans appel au poste ; dans le doute, non. */
+    private boolean teamsReadable(UUID userId, Workspace workspace) {
+        if (teams == null || !workspace.isRunnerTarget() || workspace.getHostId() == null) {
+            return false;
         }
         try {
-            List<MessageBlockSend> active = sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(
-                    userId, workspace.getId(), OffsetDateTime.ofInstant(now.minus(java.time.Duration.ofDays(
-                            SENT_WINDOW_DAYS)), PARIS));
-            if (active.isEmpty()) {
-                return List.of();
-            }
-            List<MessageBlockSend> recent = active.size() > MAX_SENT
-                    ? active.subList(active.size() - MAX_SENT, active.size()) : active;
-            java.util.Map<UUID, String> contents = new java.util.HashMap<>();
-            List<UUID> ids = recent.stream().map(MessageBlockSend::getMessageId).distinct().toList();
-            for (AtelierMessage m : messages.findByWorkspaceIdAndUserIdAndIdIn(workspace.getId(), userId, ids)) {
-                contents.put(m.getId(), m.getContent());
-            }
-            List<MessageFacts.Sent> out = new ArrayList<>();
-            for (MessageBlockSend send : recent) {
-                String body = send.getExcerpt();
-                List<MessageBlocks.Block> blocks = MessageBlocks.parse(contents.get(send.getMessageId()));
-                if (send.getBlockIndex() >= 0 && send.getBlockIndex() < blocks.size()) {
-                    body = blocks.get(send.getBlockIndex()).body();
-                }
-                if (body != null && !body.isBlank()) {
-                    String title = send.getSubject() != null ? "« " + send.getSubject() + " »"
-                            : send.getRecipient() != null ? "à " + send.getRecipient() : null;
-                    out.add(new MessageFacts.Sent(title,
-                            send.getSentAt() == null ? null : send.getSentAt().toInstant(), body));
-                }
-            }
-            return out;
+            return teams.availability(userId, workspace.getHostId()).ready();
         } catch (RuntimeException ex) {
-            log.debug("Contrôle des faits : envois non relus ({})", ex.getClass().getSimpleName());
-            return List.of();
+            return false;
         }
     }
 
