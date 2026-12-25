@@ -219,4 +219,89 @@ class AtelierChatServiceSubjectStateTest {
         assertThat(message())
                 .doesNotContain("--- État courant du sujet (STATE.md / PLAN-ACTION.md) ---");
     }
+
+    // ------------------------------------------------- F-315 / SF-315-02 : bloc inchangé non rejoint
+
+    /** Un fil qui se souvient : messages et rubans envoyés rangés en mémoire. */
+    private void rememberingThread() {
+        List<AtelierMessage> rows = new java.util.ArrayList<>();
+        java.util.Map<UUID, String> ribbons = new java.util.HashMap<>();
+        when(messageRepository.save(any(AtelierMessage.class))).thenAnswer(invocation -> {
+            AtelierMessage saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(UUID.randomUUID());
+                rows.add(saved);
+            }
+            return saved;
+        });
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenAnswer(invocation -> List.copyOf(rows));
+        service.setSentRibbonStore(new SentRibbonStore() {
+            @Override
+            public boolean replayEnabled() {
+                return true;
+            }
+
+            @Override
+            public void save(UUID owner, UUID messageId, String json) {
+                ribbons.put(messageId, json);
+            }
+
+            @Override
+            public java.util.Map<UUID, String> load(UUID owner, java.util.Collection<UUID> ids) {
+                java.util.Map<UUID, String> found = new java.util.HashMap<>(ribbons);
+                found.keySet().retainAll(ids);
+                return found;
+            }
+
+            @Override
+            public int purgeBefore(UUID owner, UUID workspace, java.time.OffsetDateTime frontier) {
+                return 0;
+            }
+        });
+    }
+
+    private void state(String body) {
+        org.mockito.Mockito.doReturn(body).when(workspaceService).readFile(userId, workspaceId, "STATE.md");
+        org.mockito.Mockito.doThrow(new InvalidFilePathException("absent")).when(workspaceService)
+                .readFile(userId, workspaceId, "PLAN-ACTION.md");
+    }
+
+    private static int copies(String message) {
+        return message.split("--- État courant du sujet", -1).length - 1;
+    }
+
+    @Test
+    @DisplayName("F-315 : réglage actif, l'état inchangé n'est envoyé qu'une fois ; changé, il repart entier")
+    void anUnchangedStateIsReferencedAndAChangedOneIsSentWhole() {
+        rememberingThread();
+        service.setStateBlocksOnce(true);
+        state("Étape 3. " + "détail ".repeat(300));
+
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(message()).doesNotContain("inchangé, au caractère près");
+
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(message()).contains("inchangé, au caractère près").contains("Étape 3.");
+
+        state("Étape 4. " + "détail ".repeat(300));
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(2);
+        assertThat(message()).contains("Étape 4.");
+    }
+
+    @Test
+    @DisplayName("F-315 : réglage coupé (défaut), l'état est rejoint à chaque tour, comme avant")
+    void byDefaultTheStateIsJoinedToEveryTurn() {
+        rememberingThread();
+        state("Étape 3. " + "détail ".repeat(300));
+
+        systemPrompt();
+        systemPrompt();
+
+        assertThat(copies(message())).isEqualTo(2);
+        assertThat(message()).doesNotContain("inchangé, au caractère près");
+    }
 }

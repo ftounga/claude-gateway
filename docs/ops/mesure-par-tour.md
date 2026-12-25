@@ -260,3 +260,18 @@ Référence : 12 sur 192 (30/11), 24 sur 409 (07/12), 19 sur 278 (14/12), 15 sur
 
 **Décision.** Si le gain net d'une semaine pleine est nul ou négatif, revenir à 1 heure : `APP_AGENT_MESSAGE_CACHE_TTL=1h`.
 Si `ecrit_5min` reste à 0, le fournisseur ne ventile pas ou le réglage n'est pas pris : lire le journal du backend.
+
+## Blocs d'état inchangés (F-315 / SF-315-02) — essai avant décision
+
+Coupé par défaut. Actif, un bloc d'état inchangé dont la copie complète est encore dans les messages envoyés est remplacé
+par un renvoi court.
+
+1. Relever la semaine de référence avec les deux requêtes de la section précédente (coût et erreurs reconnues).
+2. Activer pour 7 jours : `APP_ATELIER_STATE_BLOCKS_ONCE=true`.
+3. Relancer les mêmes requêtes, puis compter les renvois et les rétablissements dans le journal du backend :
+   « Blocs d'état inchangés non rejoints » et « bloc entier rétabli ».
+4. Relire quelques réponses de tours concernés : l'agent rouvre-t-il STATE.md, ou se trompe-t-il d'étape ?
+
+**Garder** seulement si la part d'erreurs reconnues ne monte pas (référence 4,8 à 6,8 %) et si `eur_par_m_contexte` ou le
+coût par tour baisse à volume égal. Le gain attendu est faible (5 à 10 € par semaine) : **au moindre doute, couper**.
+Ne pas activer pendant la semaine de mesure de SF-315-01 : les deux effets se mélangeraient.

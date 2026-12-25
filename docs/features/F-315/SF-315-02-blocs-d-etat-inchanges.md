@@ -37,6 +37,7 @@ Gain estimé avec les blocs retenus ici : **5 à 10 € par semaine**, soit 2 à
 | Situation | Pourquoi |
 |---|---|
 | Le bloc a changé, même d'un caractère | la copie n'est plus la même |
+| Une autre version du bloc a été jointe après la copie | le renvoi désignerait la mauvaise |
 | Fil résumé, avant ou pendant le tour | la copie n'est plus dans les messages |
 | Ruban absent, coupé, ou tour sorti de la fenêtre rejouée | idem |
 | Contexte neuf (routine), autre chantier | idem |

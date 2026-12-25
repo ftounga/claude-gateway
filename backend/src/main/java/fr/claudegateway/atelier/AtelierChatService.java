@@ -3986,7 +3986,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // patron que F-137/F-148/F-171 : la consigne ENVOYÉE est augmentée, le message PERSISTÉ reste
         // la parole de l'utilisateur. Seulement là où les outils d'attente sont donnés. Vide sans
         // attente ouverte : consigne inchangée à l'octet près. Best-effort.
+        String beforePendingActions = consigne;
         consigne = withPendingActions(userId, workspace, consigne);
+        String pendingActionsNote = consigne.substring(0, consigne.length() - beforePendingActions.length());
         // F-211 / SF-211-01 — LES MESSAGES MARQUÉS ENVOYÉS depuis le dernier tour, joints à la CONSIGNE
         // du tour (jamais au système, même patron). Vide sans envoi : consigne inchangée. Best-effort.
         consigne = withSentMessages(userId, workspace, consigne);
@@ -3996,6 +3998,18 @@ public class AtelierChatService implements RelayInterruptTarget {
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
         List<AgentMessage> messages = freshContext ? new ArrayList<>()
                 : buildReplayMessages(userId, workspace, replayFacts);
+        // F-315 / SF-315-02 — un bloc d'état inchangé dont la copie COMPLÈTE est dans les messages rejoués cède la
+        // place à un renvoi court. Coupé par défaut : consigne inchangée à l'octet près.
+        UnchangedStateBlocks unchangedBlocks = stateBlocksOnce ? new UnchangedStateBlocks() : null;
+        if (unchangedBlocks != null) {
+            consigne = unchangedBlocks.reference("État courant du sujet et skills", prompt.subjectContext(), consigne,
+                    messages);
+            consigne = unchangedBlocks.reference("Attentes ouvertes", pendingActionsNote, consigne, messages);
+            if (unchangedBlocks.referenced() > 0) {
+                log.info("Blocs d'état inchangés non rejoints : {} (workspace={}).", unchangedBlocks.referenced(),
+                        workspaceId);
+            }
+        }
         consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
@@ -4481,6 +4495,11 @@ public class AtelierChatService implements RelayInterruptTarget {
                 if (perMessageEffort) {
                     // À la racine, l'effort reste CONSTANT : c'est ce qui fait tenir le cache.
                     sent = reasoning;
+                }
+                // F-315 / SF-315-02 : la copie est-elle encore dans CE qui part ? Sinon le bloc entier revient.
+                if (unchangedBlocks != null && unchangedBlocks.restoreMissing(messages) > 0) {
+                    log.info("Copie d'un bloc d'état absente du contexte : bloc entier rétabli (workspace={}).",
+                            workspaceId);
                 }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
@@ -10416,6 +10435,17 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Value("${app.atelier.shared-system-prefix:true}")
     public void setSharedSystemPrefix(boolean sharedSystemPrefix) {
         this.sharedSystemPrefix = sharedSystemPrefix;
+    }
+
+    /**
+     * F-315 / SF-315-02 : un bloc d'état inchangé, dont la copie complète est dans les messages envoyés, n'est pas
+     * rejoint. <b>Coupé par défaut</b> — la présence est prouvée, pas l'absence d'effet sur le raisonnement.
+     */
+    private boolean stateBlocksOnce;
+
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.state-blocks-once:false}")
+    public void setStateBlocksOnce(boolean stateBlocksOnce) {
+        this.stateBlocksOnce = stateBlocksOnce;
     }
 
     @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
