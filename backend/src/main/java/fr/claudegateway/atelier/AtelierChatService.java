@@ -291,6 +291,11 @@ public class AtelierChatService implements RelayInterruptTarget {
             "Je n'ai pas pu envoyer cette conversation au modèle : sa structure était invalide, et la "
                     + "réparation automatique n'a pas suffi. Relance-moi — si le problème persiste, un "
                     + "« nouveau départ » repart sur une base saine, la conversation reste affichée.";
+    /** Réponse rendue quand le fournisseur refuse encore une image après la relance sans images (F-310 / SF-310-01). */
+    static final String IMAGE_REJECTED_REPLY =
+            "Le modèle a refusé une image de cette conversation, même après l'avoir retirée une première fois. "
+                    + "Relance-moi en me demandant de travailler sans cette image, ou après l'avoir convertie en "
+                    + "PNG ou JPEG plus petit.";
     /**
      * Garde-fou : longueur max de la consigne système.
      *
@@ -2071,6 +2076,14 @@ public class AtelierChatService implements RelayInterruptTarget {
             log.debug("Liste des attentes ignorée (best-effort) : {}", ex.getMessage());
             return consigne;
         }
+    }
+
+    /** Le relevé des décisions (F-311 / SF-311-01) ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer decisionNotes;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDecisionNotes(fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer enqueuer) {
+        this.decisionNotes = enqueuer;
     }
 
     /** Les messages marqués envoyés (F-211 / SF-211-01) ; {@code null} pour les formes historiques. */
@@ -4274,6 +4287,8 @@ public class AtelierChatService implements RelayInterruptTarget {
          * plutôt que de boucler, et sans jamais empiler un USER orphelin (anti-cascade).
          */
         boolean malformedHandled = false;
+        // F-310 / SF-310-01 : une seule relance sans images par message.
+        boolean imageRejectionHandled = false;
         /** Explorations déjà déléguées dans ce message (F-39 / SF-39-14). */
         int delegations = 0;
         /**
@@ -4443,6 +4458,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // en provider_error, on rebâtit la conversation depuis la base (réassainie par le provider)
             // et on relance UNE fois ; si ça échoue encore, message clair, sans empiler d'USER orphelin.
             boolean malformedSequence = false;
+            boolean imageRejected = false;
             while (turn == null) {
                 boolean[] streamed = {false};
                 AgentReasoning wanted = reasoningForIteration(iteration, escalateNextTurn);
@@ -4517,6 +4533,17 @@ public class AtelierChatService implements RelayInterruptTarget {
                     ribbonBroken = true;
                     log.info("Contexte débordé : fil compacté puis tour relancé une fois (workspace={}).",
                             workspaceId);
+                } catch (fr.claudegateway.agent.AgentImageRejectedException ex) {
+                    // F-310 / SF-310-01 : la séquence est bonne, une image ne l'est pas. Relancer à l'identique
+                    // redonnerait le refus : une relance, les images remplacées par une note qui le dit.
+                    if (imageRejectionHandled) {
+                        imageRejected = true;
+                        break;
+                    }
+                    imageRejectionHandled = true;
+                    messages = withoutImages(messages);
+                    log.warn("Image refusée par le fournisseur : tour relancé une fois sans images (workspace={}).",
+                            workspaceId);
                 } catch (fr.claudegateway.agent.AgentMalformedRequestException ex) {
                     // Séquence de messages invalide (F-117 / SF-117-08). Une seule réparation + relance
                     // par message : rebâtir depuis la base (le message utilisateur et les précisions y
@@ -4553,6 +4580,10 @@ public class AtelierChatService implements RelayInterruptTarget {
             }
             if (promptOverflow) {
                 finalText = PROMPT_TOO_LONG_REPLY;
+                break;
+            }
+            if (imageRejected) {
+                finalText = IMAGE_REJECTED_REPLY;
                 break;
             }
             if (malformedSequence) {
@@ -5582,6 +5613,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (jarvis != null) {
             jarvis.afterTurn(userId, workspaceId, assistant);
         }
+        // F-311 / SF-311-01 — l'échange part au relevé des décisions : une soumission en mémoire, jamais bloquante.
+        if (decisionNotes != null && assistant != null) {
+            decisionNotes.afterTurn(userId, workspaceId, assistant.getId());
+        }
         // F-245 / SF-245-03 (D5) — la ligne-lien du fil Jarvis passe à « fait » (ligne 🎙 de la réponse) ou
         // « interrompu », et pointe la réponse. Best-effort, jamais bloquant.
         if (jarvis != null && jarvisLinkId != null) {
@@ -5799,6 +5834,33 @@ public class AtelierChatService implements RelayInterruptTarget {
             } else if (!blocks.isEmpty()) {
                 kept.add(new AgentMessage(message.role(), blocks, message.effort()));
             }
+        }
+        return kept;
+    }
+
+    /**
+     * La conversation, chaque image remplacée par une note (F-310 / SF-310-01). Même nombre de messages et de blocs :
+     * les appels d'outils gardent leur résultat, la légende reste.
+     */
+    static List<AgentMessage> withoutImages(List<AgentMessage> messages) {
+        List<AgentMessage> kept = new ArrayList<>(messages.size());
+        for (AgentMessage message : messages) {
+            kept.add(new AgentMessage(message.role(), withoutImageBlocks(message.content()), message.effort()));
+        }
+        return kept;
+    }
+
+    private static List<AgentContentBlock> withoutImageBlocks(List<AgentContentBlock> blocks) {
+        List<AgentContentBlock> kept = new ArrayList<>(blocks.size());
+        for (AgentContentBlock block : blocks) {
+            kept.add(switch (block) {
+                case AgentContentBlock.Image image ->
+                        fr.claudegateway.agent.AgentImageFitter.omittedNote("le modèle l'a refusée");
+                case AgentContentBlock.ToolResult result when result.blocks() != null ->
+                        new AgentContentBlock.ToolResult(result.toolUseId(), result.content(), result.isError(),
+                                withoutImageBlocks(result.blocks()));
+                default -> block;
+            });
         }
         return kept;
     }
@@ -6309,6 +6371,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         if (PROMPT_TOO_LONG_REPLY.equals(finalText)) {
             return "contexte débordé malgré compaction";
+        }
+        if (IMAGE_REJECTED_REPLY.equals(finalText)) {
+            return "image refusée par le fournisseur";
         }
         if (MALFORMED_SEQUENCE_REPLY.equals(finalText)) {
             return "séquence de messages invalide malgré réassainissement";
@@ -11259,7 +11324,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         String base64 = java.util.Base64.getEncoder().encodeToString(all);
         AgentContentBlock mediaBlock = kind.isDocument()
                 ? new AgentContentBlock.Document(kind.mediaType(), base64)
-                : new AgentContentBlock.Image(kind.mediaType(), base64);
+                // F-310 / SF-310-01 : aux limites du fournisseur dès l'entrée — le ruban range la version réduite.
+                : fr.claudegateway.agent.AgentImageFitter.fit(new AgentContentBlock.Image(kind.mediaType(), base64));
         String caption = (kind.isDocument() ? "Document " : "Image ") + kind.mediaType()
                 + " lu (" + path + ", " + humanBytes(all.length) + "). Contenu joint pour lecture.";
         return recordedMediaOutcome(userId, target, callId, auditTarget, path, all.length, caption,
