@@ -102,6 +102,19 @@ final class FicheText {
         }
     }
 
+    /**
+     * Le texte tel que ce fichier pourra le porter : Windows-1252 n'a ni flèche ni « ≥ ». Relire la fiche doit rendre
+     * exactement ce qu'on y a écrit, sinon une note déjà écrite ne se reconnaît plus.
+     */
+    String writable(String text) {
+        if (charset.equals(StandardCharsets.UTF_8)) {
+            return text;
+        }
+        String plain = text.replace("→", "->").replace("≥", ">=").replace("≤", "<=").replace("≠", "!=")
+                .replace('\u202F', '\u00A0').replace('\u2011', '-');
+        return new String(plain.getBytes(charset), charset);
+    }
+
     /** La ligne porte-t-elle déjà une marque de correction ? */
     static boolean marked(String line) {
         return line.contains("voir « " + SECTION + " »");

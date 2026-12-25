@@ -144,7 +144,7 @@ public class DecisionNoteWriter {
 
     /** Un passage sur tous les sujets en attente ; l'échec d'un sujet n'arrête pas les autres. */
     void sweep() {
-        for (DecisionNoteRepository.Waiting w : notes.waiting(OffsetDateTime.now(), PageRequest.of(0, 100))) {
+        for (DecisionNoteRepository.Waiting w : notes.waiting(OffsetDateTime.now(), PageRequest.of(0, 500))) {
             try {
                 write(w.getUserId(), w.getTargetWorkspaceId());
             } catch (RuntimeException e) {
@@ -157,7 +157,7 @@ public class DecisionNoteWriter {
     /** Écrit ce qui attend pour un sujet. */
     void write(UUID userId, UUID subjectId) {
         OffsetDateTime now = OffsetDateTime.now();
-        List<DecisionNote> waiting = notes.toWrite(userId, subjectId, now, PageRequest.of(0, BATCH));
+        List<DecisionNote> waiting = notes.toWrite(userId, subjectId, now, PageRequest.of(0, 100));
         if (waiting.isEmpty()) {
             return;
         }
@@ -185,7 +185,7 @@ public class DecisionNoteWriter {
         List<DecisionNote> held = waiting.stream().filter(n -> readOnly(sources.get(n.getSourceWorkspaceId())))
                 .toList();
         say(held, READ_ONLY);
-        List<DecisionNote> batch = waiting.stream().filter(n -> !held.contains(n)).toList();
+        List<DecisionNote> batch = waiting.stream().filter(n -> !held.contains(n)).limit(BATCH).toList();
         if (batch.isEmpty() || notes.lease(batch.stream().map(DecisionNote::getId).toList(), now.plus(LEASE), now)
                 != batch.size()) {
             return; // Un autre pod s'en occupe ; un bail partiel expire de lui-même.
@@ -280,7 +280,7 @@ public class DecisionNoteWriter {
                 already.add(note);
                 continue;
             }
-            added.put(note, line(note, sources));
+            added.put(note, fiche.writable(line(note, sources)));
             for (int number : verdicts.get(i).stale()) {
                 if (number <= stateLines.size()) {
                     stale.add(number - 1);
@@ -368,8 +368,8 @@ public class DecisionNoteWriter {
 
     /** La fiche porte-t-elle déjà ce texte ? Notre propre ligne : une réponse perdue après une écriture réussie. */
     private static DecisionNote.Status alreadyThere(FicheText fiche, DecisionNote note, Map<UUID, Workspace> sources) {
-        String ours = line(note, sources);
-        String body = DecisionDetection.normalize(note.getBody());
+        String ours = fiche.writable(line(note, sources));
+        String body = DecisionDetection.normalize(fiche.writable(note.getBody()));
         DecisionNote.Status found = null;
         for (FicheText.Line l : fiche.lines()) {
             if (l.text().startsWith(ours)) {

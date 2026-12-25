@@ -76,6 +76,16 @@ class FicheTextTest {
     }
 
     @Test
+    @DisplayName("Windows-1252 : les signes absents du jeu sont écrits autrement, et relus à l'identique")
+    void writable() {
+        FicheText ansi = FicheText.of("é\n".getBytes(Charset.forName("windows-1252")));
+        String line = ansi.writable("- 10 → 20 ≥ 5");
+        assertThat(line).isEqualTo("- 10 -> 20 >= 5");
+        assertThat(ansi.after(ansi.insertions(List.of(line), List.of(), MARK))).contains(line);
+        assertThat(FicheText.of("é\n".getBytes(StandardCharsets.UTF_8)).writable("→")).isEqualTo("→");
+    }
+
+    @Test
     @DisplayName("UTF-16 ou binaire : refusé")
     void refusesUtf16() {
         assertThatThrownBy(() -> FicheText.of("## A".getBytes(StandardCharsets.UTF_16)))
