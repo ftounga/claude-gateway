@@ -113,4 +113,15 @@ class AtelierChatServiceContextTest {
 
         assertThat(agentProvider.lastRequest.contextPolicy()).isEqualTo(AgentContextPolicy.none());
     }
+
+    @Test
+    void theCircuitBreakerWinsOverTheConfiguredThresholds() {
+        buildService(false);
+        service.setContextProperties(new AtelierContextProperties(700_000, 20, 100_000, 600_000));
+        agentProvider.enqueueFinal("Bonjour.");
+
+        service.chat(userId, workspaceId, "bonjour");
+
+        assertThat(agentProvider.lastRequest.contextPolicy()).isEqualTo(AgentContextPolicy.none());
+    }
 }
