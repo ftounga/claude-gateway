@@ -1452,9 +1452,11 @@ app:
       # Service headless résolvant les autres pods backend (diffusion, SF-38-13).
       peers-host: ${APP_RUNNER_RELAY_PEERS_HOST:claude-gateway-backend-internal}
       connect-timeout-ms: ${APP_RUNNER_RELAY_CONNECT_TIMEOUT_MS:2000}
-      # Strictement supérieur au plus grand `timeoutMs + grâce` possible (bash : 120 000 + 5 000) :
-      # le pod propriétaire doit toujours gagner la course et écrire son `result`.
+      # Délai entre deux lignes d'un pair, pas durée de la commande : au-delà, le pair est tenu pour mort.
       read-timeout-ms: ${APP_RUNNER_RELAY_READ_TIMEOUT_MS:135000}
+      # SF-161-06 : signe de vie écrit pendant un appel relayé, pour qu'une commande muette (bash va
+      # jusqu'à 600 s) ne soit pas prise pour un pair mort. Doit rester bien inférieur au délai ci-dessus.
+      keep-alive-ms: ${APP_RUNNER_RELAY_KEEP_ALIVE_MS:30000}
       # F-38 / SF-38-13 : délai de lecture d'un geste DIFFUSÉ (annulation, décision d'autorisation,
       # interruption). Court par nature — un utilisateur attend derrière, et un pod muet ne doit pas
       # retarder les autres pairs.

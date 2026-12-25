@@ -29,9 +29,21 @@ public final class WebSocketRunnerOutbound implements RunnerOutbound {
         return session;
     }
 
+    /**
+     * Émet une trame, <b>drapeau d'interruption baissé</b> puis rétabli (F-161 / SF-161-06). Tomcat
+     * attend l'envoi de façon interruptible et <b>ferme la socket</b> si le thread est interrompu :
+     * l'annulation d'un seul appel faisait tomber la liaison du poste entier, tous terminaux compris.
+     */
     @Override
     public void send(String frame) throws IOException {
-        session.sendMessage(new TextMessage(frame));
+        boolean interrupted = Thread.interrupted();
+        try {
+            session.sendMessage(new TextMessage(frame));
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
     }
 
     @Override

@@ -35,9 +35,9 @@ public class RunnerRelayProperties {
     private long connectTimeoutMs = 2_000L;
 
     /**
-     * Délai de lecture d'une réponse de pair, en millisecondes. Strictement supérieur au plus grand
-     * {@code timeoutMs + grâce} possible ({@code bash} : 120 000 + 5 000) pour que le pod
-     * propriétaire gagne toujours la course et écrive son {@code result}.
+     * Délai de lecture entre deux lignes d'un pair, en millisecondes : au-delà, il est tenu pour mort.
+     * Il ne borne pas la durée de la commande ({@code bash} va jusqu'à 600 000) : le pod propriétaire
+     * écrit un signe de vie toutes les {@link #keepAliveMs}.
      */
     private long readTimeoutMs = 135_000L;
 
@@ -47,6 +47,13 @@ public class RunnerRelayProperties {
      * retarder les autres pairs (F-38 / SF-38-13).
      */
     private long broadcastTimeoutMs = 3_000L;
+
+    /**
+     * Intervalle des signes de vie écrits pendant un appel relayé (F-161 / SF-161-06). Nettement
+     * inférieur à {@link #readTimeoutMs} : sans eux, une commande muette plus longue que ce délai
+     * était abandonnée alors qu'elle tournait normalement.
+     */
+    private long keepAliveMs = 30_000L;
 
     public int getPort() {
         return port;
@@ -86,6 +93,14 @@ public class RunnerRelayProperties {
 
     public void setConnectTimeoutMs(long connectTimeoutMs) {
         this.connectTimeoutMs = connectTimeoutMs;
+    }
+
+    public long getKeepAliveMs() {
+        return keepAliveMs;
+    }
+
+    public void setKeepAliveMs(long keepAliveMs) {
+        this.keepAliveMs = keepAliveMs;
     }
 
     public long getReadTimeoutMs() {
