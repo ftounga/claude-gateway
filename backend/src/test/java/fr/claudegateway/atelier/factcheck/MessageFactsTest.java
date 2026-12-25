@@ -159,7 +159,8 @@ class MessageFactsTest {
         assertThat(MessageFacts.banner(v)).contains("**Non vérifié — contrôle des faits**").contains("« 14:00 »");
         assertThat(MessageFacts.banner(Verdict.EMPTY)).isEmpty();
         assertThat(MessageFacts.logLine(v, true)).isEqualTo(
-                "Contrôle des faits : 1 bloc(s), 1 fait(s) non relu(s), 0 doublon(s), relance=oui");
+                "Contrôle des faits : 1 bloc(s), 1 fait(s) non relu(s), 0 doublon(s), "
+                        + "0 relance(s) sans réponse vérifiée, relance=oui");
     }
 
     @Test
