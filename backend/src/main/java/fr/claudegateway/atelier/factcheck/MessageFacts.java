@@ -98,17 +98,18 @@ public final class MessageFacts {
 
     /**
      * Le verdict d'un bloc : ses faits non relus, ses faits relus, le message déjà ENVOYÉ qu'il repropose
-     * (SF-304-02) et ce qui manque à une relance (F-312 / SF-312-02), {@code null} sinon.
+     * (SF-304-02), ce qui manque à une relance (F-312 / SF-312-02) et le constat posé sans seconde voie ni témoin
+     * (SF-312-03), {@code null} sinon.
      */
     public record BlockVerdict(int index, String title, List<Fact> unverified, List<Checked> verified,
-            Sent alreadySent, FollowUps.FollowUp followUp) {
+            Sent alreadySent, FollowUps.FollowUp followUp, String singleFinding) {
 
         /** Des faits à relire ou un message déjà parti : ce que nomme le bandeau de la réponse. */
         boolean hasFactIssues() {
             return !unverified.isEmpty() || alreadySent != null;
         }
 
-        /** De quoi relancer l'agent. Une relance qu'il ne peut pas vérifier n'en est pas : l'écran le dit. */
+        /** De quoi relancer l'agent. Ni une relance invérifiable ni un constat seul n'en sont : l'écran le dit. */
         public boolean hasIssues() {
             return hasFactIssues() || followUp != null && followUp.actionable();
         }
@@ -131,10 +132,15 @@ public final class MessageFacts {
             return (int) blocks.stream().filter(b -> b.followUp() != null).count();
         }
 
-        /** Le même verdict, chaque bloc complété de ce qui manque à sa relance (par rang de bloc). */
-        Verdict withFollowUps(Map<Integer, FollowUps.FollowUp> byIndex) {
-            return byIndex.isEmpty() ? this : new Verdict(blocks.stream().map(b -> new BlockVerdict(b.index(),
-                    b.title(), b.unverified(), b.verified(), b.alreadySent(), byIndex.get(b.index()))).toList());
+        public int findingCount() {
+            return (int) blocks.stream().filter(b -> b.singleFinding() != null).count();
+        }
+
+        /** Le même verdict, chaque bloc complété (par rang) de ce qui manque à sa relance et de son constat. */
+        Verdict with(Map<Integer, FollowUps.FollowUp> followUps, Map<Integer, String> findings) {
+            return followUps.isEmpty() && findings.isEmpty() ? this : new Verdict(blocks.stream().map(b ->
+                    new BlockVerdict(b.index(), b.title(), b.unverified(), b.verified(), b.alreadySent(),
+                            followUps.get(b.index()), findings.get(b.index()))).toList());
         }
 
         public int duplicateCount() {
@@ -162,7 +168,8 @@ public final class MessageFacts {
 
     /** « 7 sites sur 9 » : le total, quand il n'a qu'un chiffre (à deux chiffres, {@link #NUMBER} le prend). */
     private static final Pattern N_NOM_SUR_M = Pattern.compile(
-            "(?<![\\d.,])\\d+\\s+(\\p{L}{2,})\\s+sur\\s+(\\d)(?![\\d.,/:%])");
+            "(?<![\\d.,])\\d+\\s+(\\p{L}{2,})\\s+sur\\s+(\\d)(?![\\d.,/:%])"
+                    + "(?!\\s+(?:heure|jour|semaine|mois|an|day|hour|week|month|year)s?(?!\\p{L}))");
     /** « 7 sites », « 7 nouveaux sites » : un compte à un chiffre n'est un fait qu'avec ce qu'il compte. */
     private static final Pattern COUNT = Pattern.compile(
             "(?<![\\d\\p{L}.,/:-])([2-9])\\s+(\\p{L}{2,})(?:\\s+(\\p{L}{2,}))?");
@@ -170,7 +177,8 @@ public final class MessageFacts {
             "derniers", "dernieres", "premiers", "premieres", "grands", "grandes", "petits", "petites");
     /** Pas des comptes mesurés : durées, plan du message lui-même, mots-outils finissant par s ou x. */
     private static final java.util.Set<String> NOT_COUNTED = java.util.Set.of("secondes", "minutes", "heures", "jours",
-            "semaines", "mois", "ans", "annees", "mars", "actions", "points", "questions", "options", "choix", "etapes",
+            "semaines", "mois", "ans", "annees", "seconds", "hours", "days", "weeks", "months", "years",
+            "mars", "actions", "points", "questions", "options", "choix", "etapes",
             "propositions", "raisons", "fois", "puis", "sans", "sous", "dans", "des", "les", "aux", "mais", "vers",
             "tres", "plus", "moins", "pas", "alors", "apres", "depuis", "lors", "nous", "vous", "ils", "elles", "deux");
     private static final List<String> DIGIT_WORDS = List.of("zero", "une?", "deux", "trois", "quatre", "cinq", "six",
@@ -384,7 +392,7 @@ public final class MessageFacts {
                 }
             }
             verdicts.add(new BlockVerdict(block.index(), titleOf(block), List.copyOf(unverified),
-                    List.copyOf(verified), duplicateOf(block, safeSent), null));
+                    List.copyOf(verified), duplicateOf(block, safeSent), null, null));
         }
         return new Verdict(List.copyOf(verdicts));
     }
@@ -580,6 +588,10 @@ public final class MessageFacts {
                     + "l'écran, sinon les mails ou le ticket. S'il a répondu, ne le relance pas : tiens compte de sa "
                     + "réponse. Si tu ne trouves rien, rends le message tel quel, l'écran le signalera. ");
         }
+        if (verdict.findingCount() > 0) {
+            text.append("Un constat (ouvert, fermé, protégé, corrigé…) demande deux voies de lecture et un témoin : "
+                    + "refais-le ainsi, ou écris la réserve dans le message. ");
+        }
         text.append("Rends ensuite la réponse complète (pas un complément).\n");
         return text.toString();
     }
@@ -598,7 +610,8 @@ public final class MessageFacts {
     /** @param forAgent la relance dit aussi ce qui manque aux relances ; le bandeau, non (l'encart le porte) */
     private static void appendIssues(StringBuilder text, Verdict verdict, boolean forAgent) {
         for (BlockVerdict block : verdict.blocks()) {
-            if (!block.hasFactIssues() && !(forAgent && block.followUp() != null)) {
+            if (!block.hasFactIssues()
+                    && !(forAgent && (block.followUp() != null || block.singleFinding() != null))) {
                 continue;
             }
             List<String> facts = new ArrayList<>();
@@ -609,6 +622,9 @@ public final class MessageFacts {
             if (forAgent && block.followUp() != null) {
                 facts.add(FollowUps.describe(block.followUp()));
             }
+            if (forAgent && block.singleFinding() != null) {
+                facts.add("constat sans seconde voie ni témoin : « " + block.singleFinding() + " »");
+            }
             text.append("- ").append(block.title()).append(" : ").append(String.join(", ", facts)).append('\n');
         }
     }
@@ -617,7 +633,8 @@ public final class MessageFacts {
     public static String logLine(Verdict verdict, boolean relaunched) {
         return "Contrôle des faits : " + verdict.blocks().size() + " bloc(s), " + verdict.unverifiedCount()
                 + " fait(s) non relu(s), " + verdict.duplicateCount() + " doublon(s), "
-                + verdict.followUpCount() + " relance(s) sans réponse vérifiée, relance="
+                + verdict.followUpCount() + " relance(s) sans réponse vérifiée, "
+                + verdict.findingCount() + " constat(s) à confirmer, relance="
                 + (relaunched ? "oui" : "non");
     }
 
@@ -684,6 +701,9 @@ public final class MessageFacts {
                 if (f.terminal() != null) {
                     followUp.put("terminal", f.terminal());
                 }
+            }
+            if (b.singleFinding() != null) {
+                node.put("singleFinding", b.singleFinding());
             }
             ArrayNode verified = node.putArray("verified");
             for (Checked c : b.verified()) {
