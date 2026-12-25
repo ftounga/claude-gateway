@@ -1273,21 +1273,10 @@ public class AtelierChatService implements RelayInterruptTarget {
     /** Cible d'audit d'une commande (F-38 / SF-38-08) : la ligne du journal, pas un contenu. */
     private static final int AUDIT_TARGET_CHARS = 1_000;
     /**
-     * Contexte d'entrée à partir duquel les résultats d'outils périmés sont écartés
-     * (F-39 / SF-39-12). Large devant un tour ordinaire, très en deçà de la fenêtre du modèle : ce
-     * qui déborde n'est pas la conversation, c'est l'accumulation des sorties d'outils <b>dans un
-     * même tour</b> — une seule sortie de commande pèse jusqu'à {@value #MAX_BASH_OUTPUT_BYTES}
-     * octets, et un tour en compte jusqu'à trente.
+     * Au-delà de cette taille rejouée, une relance après débordement repart sans les rubans envoyés (F-310 /
+     * SF-310-02) : les derniers tours, gardés par le résumé, peuvent à eux seuls dépasser la fenêtre du modèle.
      */
-    private static final int CONTEXT_TRIGGER_INPUT_TOKENS = 200_000;
-    /** Résultats d'outils toujours conservés : ce sur quoi l'agent travaille à l'instant. */
-    private static final int CONTEXT_KEEP_TOOL_RESULTS = 3;
-    /**
-     * Plancher d'écartement (F-39 / SF-39-12, décision D-L6-9). Une édition modifie le préfixe et
-     * invalide donc le cache de prompt à partir du point édité : sans plancher, on paierait une
-     * réécriture complète du cache pour quelques centaines de tokens gagnés.
-     */
-    private static final int CONTEXT_CLEAR_AT_LEAST_INPUT_TOKENS = 20_000;
+    private static final long OVERFLOW_REPLAY_TOKENS = 600_000L;
 
     private final WorkspaceService workspaceService;
     private final AtelierMessageRepository messageRepository;
@@ -1379,7 +1368,9 @@ public class AtelierChatService implements RelayInterruptTarget {
      * intention — écarter les résultats d'outils périmés — que le fournisseur traduit ; le mécanisme
      * lui-même n'existe que dans {@code AnthropicAgentProvider}.
      */
-    private final AgentContextPolicy contextPolicy;
+    private AgentContextPolicy contextPolicy;
+    /** Seuil du résumé sur la taille réelle du rejeu (F-310 / SF-310-02) ; 0 = la règle d'avant. */
+    private int summaryTriggerTokens;
     private final fr.claudegateway.atelier.git.GitWorkspaceService gitWorkspaceService;
     private final RunnerToolGateway runnerToolGateway;
     private final fr.claudegateway.runner.channel.RunnerCallDispatcher runnerCallDispatcher;
@@ -1860,8 +1851,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.perMessageEffort = Boolean.TRUE.equals(atelierProperties.perMessageEffort());
         this.fileStateHints = !Boolean.FALSE.equals(atelierProperties.fileStateHints());
         this.contextPolicy = Boolean.TRUE.equals(atelierProperties.contextPruning())
-                ? new AgentContextPolicy(true, CONTEXT_TRIGGER_INPUT_TOKENS,
-                        CONTEXT_KEEP_TOOL_RESULTS, CONTEXT_CLEAR_AT_LEAST_INPUT_TOKENS)
+                ? contextPolicyOf(new AtelierContextProperties(null, null, null, null))
                 : AgentContextPolicy.none();
     }
 
@@ -3052,6 +3042,23 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.subjectFolderOps = subjectFolderOps;
     }
 
+    private static AgentContextPolicy contextPolicyOf(AtelierContextProperties limits) {
+        return new AgentContextPolicy(true, limits.clearTriggerTokens(), limits.clearKeepToolResults(),
+                limits.clearAtLeastTokens());
+    }
+
+    /**
+     * Seuils du contexte (F-310 / SF-310-02). Le coupe-circuit {@code context-pruning} garde le dernier mot : coupé,
+     * le nettoyage le reste.
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContextProperties(AtelierContextProperties limits) {
+        this.summaryTriggerTokens = limits.summaryTriggerTokens();
+        if (contextPolicy.pruneToolResults()) {
+            this.contextPolicy = contextPolicyOf(limits);
+        }
+    }
+
     /** Branche la compaction automatique du fil (F-117 / SF-117-01). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompactionService(AtelierCompactionService compactionService) {
@@ -3779,7 +3786,11 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-221 / SF-221-01 : deux fils du même sujet peuvent déclencher la compaction ensemble — un
             // résumé et une frontière par sujet, donc un seul à la fois.
             synchronized (compactionLock(userId, workspaceId)) {
-                compaction = compactionService.compactIfOversized(userId, workspace, apiKey, listener);
+                // F-310 / SF-310-02 : seuil sur la taille réelle, si configuré — le même rejeu que plus bas.
+                long realTokens = summaryTriggerTokens <= 0 ? 0L
+                        : ReplaySize.tokensOf(buildReplayMessages(userId, workspace));
+                compaction = compactionService.compactIfOversized(userId, workspace, apiKey, listener, realTokens,
+                        summaryTriggerTokens);
             }
         }
 
@@ -4511,7 +4522,19 @@ public class AtelierChatService implements RelayInterruptTarget {
                     outputTokens += forced.outputTokens();
                     cacheReadTokens += forced.cacheReadTokens();
                     cacheWriteTokens += forced.cacheWriteTokens();
-                    if (!forced.compacted()) {
+                    // F-310 / SF-310-02 : les derniers tours, gardés entiers, peuvent à eux seuls déborder par leurs
+                    // rubans envoyés. Ils repartent alors en trajectoires bornées : moins de détail, mais un fil vivant.
+                    // Seulement avec le seuil sur la taille réelle : sans lui, rien ne change.
+                    List<AgentMessage> rebuilt = buildReplayMessages(userId, workspace);
+                    boolean lighter = false;
+                    long rebuiltTokens = summaryTriggerTokens <= 0 ? 0L : ReplaySize.tokensOf(rebuilt);
+                    if (summaryTriggerTokens > 0
+                            && (!forced.compacted() || rebuiltTokens > OVERFLOW_REPLAY_TOKENS)) {
+                        List<AgentMessage> bounded = buildReplayMessages(userId, workspace, null, false);
+                        lighter = ReplaySize.tokensOf(bounded) < rebuiltTokens / 2;
+                        rebuilt = lighter ? bounded : rebuilt;
+                    }
+                    if (!forced.compacted() && !lighter) {
                         // Rien à réduire (fil déjà court, ou l'appel de résumé a lui-même débordé) :
                         // on ne peut pas relancer utilement, on rend un message clair.
                         promptOverflow = true;
@@ -4521,10 +4544,10 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // précisions sont déjà persistés, donc relus de la base. Les messages en vol de
                     // cette itération (le cas échéant) sont abandonnés — au pire la 1re itération, où
                     // il n'y en a pas ; remplacer toute la liste évite tout tool_use orphelin.
-                    messages = endingWithUser(buildReplayMessages(userId, workspace), consigne);
+                    messages = endingWithUser(rebuilt, consigne);
                     ribbonBroken = true;
-                    log.info("Contexte débordé : fil compacté puis tour relancé une fois (workspace={}).",
-                            workspaceId);
+                    log.info("Contexte débordé : tour relancé une fois (workspace={}, résumé={}, rubans rejoués={}).",
+                            workspaceId, forced.compacted(), !lighter);
                 } catch (fr.claudegateway.agent.AgentImageRejectedException ex) {
                     // F-310 / SF-310-01 : la séquence est bonne, une image ne l'est pas. Relancer à l'identique
                     // redonnerait le refus : une relance, les images remplacées par une note qui le dit.
@@ -5915,6 +5938,12 @@ public class AtelierChatService implements RelayInterruptTarget {
      * {@code facts} ne change rien à la liste rendue ; {@code null} = rien à relever.
      */
     private List<AgentMessage> buildReplayMessages(UUID userId, Workspace workspace, ReplayFacts facts) {
+        return buildReplayMessages(userId, workspace, facts, true);
+    }
+
+    /** {@code withRibbons} faux : chaque tour repart de sa trajectoire bornée (F-310 / SF-310-02). */
+    private List<AgentMessage> buildReplayMessages(UUID userId, Workspace workspace, ReplayFacts facts,
+            boolean withRibbons) {
         List<AgentMessage> messages = new ArrayList<>();
         AgentMessage summary = AtelierCompactionService.summaryPrefix(workspace);
         if (summary != null) {
@@ -5933,7 +5962,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-221 / SF-221-01 : le fil du tour ne relit que le passé commun et le sien, regroupé par tour.
         List<AtelierMessage> thread = threadOf(userId, workspace.getId(), workspace.getTurnChantier(), past);
         int offset = messages.size();
-        java.util.Map<UUID, AtelierSentRibbon> ribbons = sentRibbonsOf(userId, thread);
+        java.util.Map<UUID, AtelierSentRibbon> ribbons = withRibbons ? sentRibbonsOf(userId, thread)
+                : java.util.Map.of();
         messages.addAll(replayableHistory(thread, replayedTraceTurns, facts, ribbons, this::replayLink));
         if (facts != null) {
             facts.summaryPresent = summary != null;

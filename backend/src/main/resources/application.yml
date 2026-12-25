@@ -321,6 +321,17 @@ app:
     # si elle etait retiree, chaque tour de l'Atelier echouerait. `false` retablit le service ici,
     # sans livraison.
     context-pruning: ${APP_ATELIER_CONTEXT_PRUNING:true}
+    # Seuils du contexte (F-310 / SF-310-02), a regler ENSEMBLE — mesures et valeurs etudiees dans
+    # docs/ops/F-310-contexte-long-fil.md. Defauts = comportement d'avant.
+    # Nettoyage des anciens resultats d'outils par le fournisseur : au-dela de clear-trigger-tokens, il
+    # garde les clear-keep-tool-results derniers et ne retire rien a moins de clear-at-least-tokens.
+    # summary-trigger-tokens : resume du fil sur la taille REELLE rejouee (rubans et images compris, hors
+    # consigne et outils) ; 0 = regle d'avant (120 000 jetons estimes sur le texte et les trajectoires).
+    context:
+      clear-trigger-tokens: ${APP_ATELIER_CONTEXT_CLEAR_TRIGGER_TOKENS:200000}
+      clear-keep-tool-results: ${APP_ATELIER_CONTEXT_CLEAR_KEEP:3}
+      clear-at-least-tokens: ${APP_ATELIER_CONTEXT_CLEAR_AT_LEAST:20000}
+      summary-trigger-tokens: ${APP_ATELIER_CONTEXT_SUMMARY_TRIGGER_TOKENS:0}
     # Plafond de consommation d'UN MESSAGE (F-39 / SF-39-15), en tokens traites — cache compris,
     # comme le compteur de quota (SF-39-01). Le plafond d'etapes borne le NOMBRE d'allers-retours, le
     # budget de temps borne la DUREE, et jusqu'ici rien ne bornait ce qu'un seul message pouvait
