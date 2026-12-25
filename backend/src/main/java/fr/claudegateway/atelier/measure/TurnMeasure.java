@@ -89,9 +89,17 @@ public record TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String mod
      *                       coupés, étapes abandonnées) : ce qu'ajouterait un rejeu intégral
      * @param ribbonReplayedTurns tours rejoués depuis leur ruban envoyé au 1er appel (F-276 / SF-276-02)
      * @param ribbonChars    taille du ruban envoyé rangé par ce tour, {@code null} s'il n'est pas rangé
+     * @param systemHash     empreinte de la consigne système envoyée au 1er appel (F-305 / SF-305-01)
+     * @param toolsHash      empreinte de la liste d'outils envoyée au 1er appel (F-305 / SF-305-01)
      */
     public record Ribbon(String fingerprint, RibbonDivergence divergence, Long replayCutChars,
-            Integer ribbonReplayedTurns, Long ribbonChars) {
+            Integer ribbonReplayedTurns, Long ribbonChars, String systemHash, String toolsHash) {
+
+        /** Forme d'avant F-305 / SF-305-01 : consigne et outils non mesurés. */
+        public Ribbon(String fingerprint, RibbonDivergence divergence, Long replayCutChars,
+                Integer ribbonReplayedTurns, Long ribbonChars) {
+            this(fingerprint, divergence, replayCutChars, ribbonReplayedTurns, ribbonChars, null, null);
+        }
 
         /** Forme d'avant F-276 / SF-276-02 : ni ruban rejoué ni ruban rangé connus. */
         public Ribbon(String fingerprint, RibbonDivergence divergence, Long replayCutChars) {
