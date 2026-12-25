@@ -34,7 +34,7 @@ porte de permission et son audit. **Pas de mise à jour du runner.**
 
 ## 4. Ce qui est contrôlé, et ce qui ne l'est pas
 
-Mesuré sur les 146 messages réels du 20 au 25/12 : 65 portent un compte d'au moins 4 éléments à relever.
+Mesuré sur 149 messages réels du 10 au 25/12 : 64 portent un compte d'au moins 4 éléments à relever.
 
 - **Contrôlé** : « N choses » à partir de 4 (« 11 sites », « 75 candidats »), dans un bloc message ou mail seulement ;
   en dessous, seulement si le nombre contredit un relevé du même objet ; une liste annoncée complète.
