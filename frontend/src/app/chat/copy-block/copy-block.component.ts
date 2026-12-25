@@ -9,6 +9,7 @@ import { MarkdownPipe } from '../../shared/markdown.pipe';
 import { MessageFactCheck } from '../../shared/message-fact-check';
 import { ClipboardImage, clipboardHtml, writeMessageWithImages } from '../../shared/message-clipboard';
 import { isMessageBlockType, splitHeaders } from '../../shared/message-segments';
+import { SendGesture } from '../../shared/message-review/message-review-gate';
 
 /**
  * Bloc copiable inline façon ChatGPT (F-26). Affiche l'en-tête (icône + libellé du type/langage),
@@ -82,6 +83,12 @@ export class CopyBlockComponent implements OnDestroy {
    * des faits relus. `null` (défaut) : rien n'est affiché. N'empêche ni la copie ni l'envoi.
    */
   readonly factCheck = input<MessageFactCheck | null>(null);
+
+  /**
+   * F-313 / SF-313-02 — la garde des gestes d'envoi : reçoit le geste et son exécution, et peut demander confirmation
+   * avant. `null` (défaut) : le geste part tout de suite.
+   */
+  readonly guard = input<((gesture: SendGesture, proceed: () => void) => void) | null>(null);
 
   /** « heure « 14:00 », ticket « NEM-12 » », ou `null` si tout est relu. */
   readonly unverifiedLabel = computed(() => {
@@ -196,6 +203,24 @@ export class CopyBlockComponent implements OnDestroy {
    * le message ET les images, en un seul collage.
    */
   copy(): void {
+    this.guarded(() => this.copyNow());
+  }
+
+  /** « Texte seul » : le même geste, sans les captures. */
+  copyTextOnly(): void {
+    this.guarded(() => this.copyText());
+  }
+
+  private guarded(proceed: () => void): void {
+    const guard = this.guard();
+    if (guard) {
+      guard('copy', proceed);
+    } else {
+      proceed();
+    }
+  }
+
+  private copyNow(): void {
     if (this.withImages()) {
       void this.copyWithImages();
       return;

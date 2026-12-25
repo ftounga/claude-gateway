@@ -8,6 +8,7 @@ import { JarvisAbsence } from '../../core/models/jarvis.models';
 import { JarvisService } from '../../core/services/jarvis.service';
 import { MessageSendsService } from '../../core/services/message-sends.service';
 import { MessageSend } from '../../core/models/message-sends.models';
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 
 function absence(overrides: Partial<JarvisAbsence> = {}): JarvisAbsence {
   return {
@@ -30,7 +31,9 @@ describe('Pendant ton absence, via Jarvis (F-231 / SF-231-06)', () => {
     sends = jasmine.createSpyObj<MessageSendsService>('MessageSendsService', ['mark']);
     TestBed.configureTestingModule({
       imports: [TerminalJarvisAbsenceComponent],
-      providers: [provideNoopAnimations(), { provide: JarvisService, useValue: jarvis },
+      providers: [
+        { provide: MessageReviewGate, useValue: { run: (_m: string, _i: number, _g: string, proceed: () => void) => proceed() } },
+        provideNoopAnimations(), { provide: JarvisService, useValue: jarvis },
         { provide: MessageSendsService, useValue: sends }],
     });
   });
