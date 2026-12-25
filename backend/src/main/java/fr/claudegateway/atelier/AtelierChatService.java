@@ -2073,6 +2073,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
     }
 
+    /** Le relevé des décisions (F-311 / SF-311-01) ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer decisionNotes;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDecisionNotes(fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer enqueuer) {
+        this.decisionNotes = enqueuer;
+    }
+
     /** Les messages marqués envoyés (F-211 / SF-211-01) ; {@code null} pour les formes historiques. */
     private fr.claudegateway.atelier.sends.MessageBlockSendService messageBlockSends;
 
@@ -5577,6 +5585,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // mémoire, le travail s'insère dans la file durable sur un fil de remise. Jamais bloquant.
         if (jarvis != null) {
             jarvis.afterTurn(userId, workspaceId, assistant);
+        }
+        // F-311 / SF-311-01 — l'échange part au relevé des décisions : une soumission en mémoire, jamais bloquante.
+        if (decisionNotes != null && assistant != null) {
+            decisionNotes.afterTurn(userId, workspaceId, assistant.getId());
         }
         // F-245 / SF-245-03 (D5) — la ligne-lien du fil Jarvis passe à « fait » (ligne 🎙 de la réponse) ou
         // « interrompu », et pointe la réponse. Best-effort, jamais bloquant.

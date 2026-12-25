@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-311 / SF-311-01 - LES DECISIONS SE RANGENT TOUTES SEULES DANS LA FICHE DU BON SUJET.
+
+      decision_notes : une ligne par decision, correction, responsable ou echeance relevee dans un echange. Nee dans
+      source_workspace_id, elle concerne target_workspace_id. Elle attend (A_ECRIRE) sans expirer, puis devient ECRITE,
+      DEJA_NOTEE ou NON_ECRITE avec sa raison. (message_id, position) unique : rejouer le releve n'ajoute rien.
+      Toute lecture filtre user_id. Un sujet supprime emporte ses notes.
+
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="311-01-decision-notes" author="claude-gateway">
+        <createTable tableName="decision_notes">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="host_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="source_workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_decision_notes_source"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="target_workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_decision_notes_target"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="message_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="position" type="int"><constraints nullable="false"/></column>
+            <column name="kind" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="body" type="varchar(400)"><constraints nullable="false"/></column>
+            <column name="old_value" type="varchar(200)"/>
+            <column name="quote" type="varchar(400)"><constraints nullable="false"/></column>
+            <column name="said_by" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="doubtful" type="boolean" defaultValueBoolean="false"><constraints nullable="false"/></column>
+            <column name="status" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="reason" type="varchar(300)"/>
+            <column name="stale_deliverables" type="varchar(2000)"/>
+            <column name="attempts" type="int" defaultValueNumeric="0"><constraints nullable="false"/></column>
+            <column name="lease_until" type="timestamp with time zone"/>
+            <column name="said_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="created_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+            <column name="settled_at" type="timestamp with time zone"/>
+        </createTable>
+        <addUniqueConstraint tableName="decision_notes" columnNames="message_id, position"
+                             constraintName="uq_decision_notes_message_position"/>
+        <createIndex tableName="decision_notes" indexName="idx_decision_notes_user_source">
+            <column name="user_id"/>
+            <column name="source_workspace_id"/>
+            <column name="said_at"/>
+        </createIndex>
+        <createIndex tableName="decision_notes" indexName="idx_decision_notes_status">
+            <column name="status"/>
+            <column name="target_workspace_id"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="decision_notes"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
