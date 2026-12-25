@@ -86,7 +86,8 @@ les 26 fautifs dont la preuve existait déjà, part des mots de cette preuve pr�
 | **120 000** | **72 h** | **211 / 228** | **14 / 26** |
 | 200 000 | 24 h | 204 / 223 | 11 / 26 |
 
-D'où les défauts retenus. C'est une mesure du dossier, **pas** du relecteur : elle dit que la matière est là, pas que
+D'où les défauts retenus, choisis sur ces mêmes 26 cas : l'écart entre deux lignes voisines tient à quelques messages
+et n'a pas été confirmé sur une autre partie du corpus. C'est une mesure du dossier, **pas** du relecteur : elle dit que la matière est là, pas que
 le modèle conclut juste. Le verdict lui-même n'a **pas** été mesuré hors ligne, faute de voie propre vers le
 fournisseur de la passerelle depuis ce poste ; c'est l'observation qui le mesurera.
 
