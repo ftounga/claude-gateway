@@ -17,8 +17,6 @@ import fr.claudegateway.atelier.AtelierMessage;
 import fr.claudegateway.atelier.AtelierMessageRepository;
 import fr.claudegateway.atelier.AtelierToolTrace;
 import fr.claudegateway.atelier.Workspace;
-import fr.claudegateway.atelier.sends.MessageBlockSend;
-import fr.claudegateway.atelier.sends.MessageBlockSendRepository;
 import fr.claudegateway.atelier.sends.MessageBlocks;
 
 /**
@@ -30,7 +28,7 @@ import fr.claudegateway.atelier.sends.MessageBlocks;
  * réduit les sources au tour en cours.</p>
  *
  * <p><b>Isolation</b> : le terminal est celui du tour (déjà possédé) ; l'historique est relu par
- * {@code (workspace_id, user_id)}.</p>
+ * {@code (workspace_id, user_id)}, les échanges du poste par {@link HostExchanges}.</p>
  *
  * <p><b>Coupe-circuit</b> : {@code app.atelier.message-check.enabled=false} ⇒ {@link #isActiveFor} faux, la boucle
  * se comporte comme avant F-304.</p>
@@ -41,9 +39,6 @@ public class MessageFactGate {
     private static final Logger log = LoggerFactory.getLogger(MessageFactGate.class);
     private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
     static final String USER_LABEL = "dit par vous";
-    /** Les envois comparés aux blocs de la réponse (F-304 / SF-304-02) : 14 jours, 50 au plus. */
-    static final long SENT_WINDOW_DAYS = 14;
-    static final int MAX_SENT = 50;
     /**
      * Les outils dont le résultat n'est PAS une lecture de la source : {@code recall} rend d'anciens échanges (la parole
      * de l'agent elle-même), les autres renvoient ce que l'agent vient d'écrire.
@@ -52,16 +47,16 @@ public class MessageFactGate {
             "edit_file", "multi_edit");
 
     private final AtelierMessageRepository messages;
-    private final MessageBlockSendRepository sends;
+    private final HostExchanges exchanges;
     private final Clock clock;
     private final boolean enabled;
     private final int windowMinutes;
 
-    public MessageFactGate(AtelierMessageRepository messages, MessageBlockSendRepository sends, Clock clock,
+    public MessageFactGate(AtelierMessageRepository messages, HostExchanges exchanges, Clock clock,
             @Value("${app.atelier.message-check.enabled:true}") boolean enabled,
             @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes) {
         this.messages = messages;
-        this.sends = sends;
+        this.exchanges = exchanges;
         this.clock = clock;
         this.enabled = enabled;
         this.windowMinutes = Math.max(5, Math.min(1440, windowMinutes));
@@ -87,6 +82,9 @@ public class MessageFactGate {
         if (!isActiveFor(workspace) || reply == null || !reply.contains("```")) {
             return MessageFacts.Verdict.EMPTY;
         }
+        if (MessageBlocks.parse(reply).isEmpty()) {
+            return MessageFacts.Verdict.EMPTY;
+        }
         Instant now = clock.instant();
         List<MessageFacts.Source> sources = new ArrayList<>();
         for (String text : turnUserTexts == null ? List.<String>of() : turnUserTexts) {
@@ -104,50 +102,9 @@ public class MessageFactGate {
         }
         sources.addAll(historySources(userId, workspace, now));
         int offset = PARIS.getRules().getOffset(now).getTotalSeconds() / 3600;
-        return MessageFacts.check(reply, sources, alreadySent(userId, workspace, now), offset);
-    }
-
-    /**
-     * Les messages déjà ENVOYÉS du terminal (F-302 et F-211, non annulés, {@value #SENT_WINDOW_DAYS} jours), avec leur
-     * corps relu dans la réponse d'origine (l'extrait sinon). Jamais d'exception.
-     */
-    private List<MessageFacts.Sent> alreadySent(UUID userId, Workspace workspace, Instant now) {
-        if (sends == null) {
-            return List.of();
-        }
-        try {
-            List<MessageBlockSend> active = sends.findByUserIdAndWorkspaceIdAndCancelledAtIsNullAndSentAtAfterOrderBySentAtAsc(
-                    userId, workspace.getId(), OffsetDateTime.ofInstant(now.minus(java.time.Duration.ofDays(
-                            SENT_WINDOW_DAYS)), PARIS));
-            if (active.isEmpty()) {
-                return List.of();
-            }
-            List<MessageBlockSend> recent = active.size() > MAX_SENT
-                    ? active.subList(active.size() - MAX_SENT, active.size()) : active;
-            java.util.Map<UUID, String> contents = new java.util.HashMap<>();
-            List<UUID> ids = recent.stream().map(MessageBlockSend::getMessageId).distinct().toList();
-            for (AtelierMessage m : messages.findByWorkspaceIdAndUserIdAndIdIn(workspace.getId(), userId, ids)) {
-                contents.put(m.getId(), m.getContent());
-            }
-            List<MessageFacts.Sent> out = new ArrayList<>();
-            for (MessageBlockSend send : recent) {
-                String body = send.getExcerpt();
-                List<MessageBlocks.Block> blocks = MessageBlocks.parse(contents.get(send.getMessageId()));
-                if (send.getBlockIndex() >= 0 && send.getBlockIndex() < blocks.size()) {
-                    body = blocks.get(send.getBlockIndex()).body();
-                }
-                if (body != null && !body.isBlank()) {
-                    String title = send.getSubject() != null ? "« " + send.getSubject() + " »"
-                            : send.getRecipient() != null ? "à " + send.getRecipient() : null;
-                    out.add(new MessageFacts.Sent(title,
-                            send.getSentAt() == null ? null : send.getSentAt().toInstant(), body));
-                }
-            }
-            return out;
-        } catch (RuntimeException ex) {
-            log.debug("Contrôle des faits : envois non relus ({})", ex.getClass().getSimpleName());
-            return List.of();
-        }
+        HostExchanges.Exchanges known = exchanges == null ? HostExchanges.Exchanges.EMPTY
+                : exchanges.of(userId, workspace, now);
+        return MessageFacts.check(reply, sources, known.sent(), offset);
     }
 
     /** Résultats d'outils et paroles de l'utilisateur de la fenêtre, du plus récent au plus ancien. Jamais d'exception. */
