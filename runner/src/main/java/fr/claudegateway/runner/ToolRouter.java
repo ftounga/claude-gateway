@@ -198,6 +198,9 @@ public final class ToolRouter implements ToolExecutor {
         // F-249 / SF-249-02 : ce poste surveille <racine>/jarvis/mails/ et dépose les mails Outlook. Sans cette
         // annonce (runner ancien), l'écran dit « mettez le poste à jour ».
         capabilities.add(fr.claudegateway.runner.mail.MailDepositWatcher.CAPABILITY);
+        // F-311 / SF-311-02 : insertion dans un fichier avec contrôle d'empreinte. Sans cette annonce, les décisions
+        // relevées attendent et l'écran dit « mettez le poste à jour ».
+        capabilities.add(FileInsertion.CAPABILITY);
         // F-283 / SF-283-02 : `teams-uia` (Windows PowerShell joignable) ou `teams-uia-off` (poste non Windows).
         // Sans aucune des deux (runner ancien), l'écran dit « mettez à jour le runner ».
         if (teamsUia != null) {
