@@ -19,6 +19,8 @@ final class RelayNdjson {
 
     static final String TYPE_STREAM = "stream";
     static final String TYPE_RESULT = "result";
+    /** Signe de vie pendant une commande muette (SF-161-06) : ignoré par le lecteur, il réarme son délai. */
+    static final String PING_LINE = "{\"type\":\"ping\"}";
 
     private RelayNdjson() {
     }
