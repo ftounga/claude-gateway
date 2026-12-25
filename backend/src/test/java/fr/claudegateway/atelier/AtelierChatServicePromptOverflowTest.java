@@ -158,4 +158,140 @@ class AtelierChatServicePromptOverflowTest {
         assertThat(result.reply()).isEqualTo(AtelierChatService.PROMPT_TOO_LONG_REPLY);
         assertThat(agentProvider.messageSnapshots).hasSize(1);
     }
+
+    // ---- F-310 / SF-310-02 : taille réelle du rejeu, rubans envoyés compris ----
+
+    /** Rubans en mémoire : un tour de {@code chars} caractères par message assistant de l'historique. */
+    private SentRibbonStore ribbonsOf(int chars) {
+        java.util.Map<UUID, String> ribbons = new java.util.HashMap<>();
+        for (int i = 1; i < history.size(); i += 2) {
+            ribbons.put(history.get(i).getId(), new AtelierSentRibbon(history.get(i - 1).getId(), List.of(), List.of(
+                    fr.claudegateway.agent.AgentMessage.userText("RUBAN " + "x".repeat(chars)),
+                    new fr.claudegateway.agent.AgentMessage("assistant", List.of(
+                            new fr.claudegateway.agent.AgentContentBlock.Text("réponse du ruban"))))).toJson());
+        }
+        return new SentRibbonStore() {
+            @Override public boolean replayEnabled() {
+                return true;
+            }
+            @Override public void save(UUID user, UUID messageId, String json) { }
+            @Override public java.util.Map<UUID, String> load(UUID user, java.util.Collection<UUID> ids) {
+                assertThat(user).isEqualTo(userId);
+                java.util.Map<UUID, String> found = new java.util.HashMap<>(ribbons);
+                found.keySet().retainAll(ids);
+                return found;
+            }
+            @Override public int purgeBefore(UUID user, UUID workspace, OffsetDateTime frontier) {
+                return 0;
+            }
+        };
+    }
+
+    private OffsetDateTime twoTurns() {
+        OffsetDateTime t0 = OffsetDateTime.now().minusHours(2);
+        for (int i = 0; i < 2; i++) {
+            history.add(msg("USER", "demande " + i, t0.plusMinutes(i * 2L)));
+            history.add(msg("ASSISTANT", "réponse " + i, t0.plusMinutes(i * 2L + 1)));
+        }
+        OffsetDateTime boundary = history.get(2).getCreatedAt();
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenReturn(history);
+        lenient().when(messageRepository.findByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(
+                workspaceId, userId, boundary)).thenReturn(history.subList(2, 4));
+        return boundary;
+    }
+
+    private AtelierChatService service(int ribbonChars, AtelierContextProperties limits) {
+        AtelierChatService service = service();
+        service.setCompactionService(compaction());
+        service.setSentRibbonStore(ribbonsOf(ribbonChars));
+        if (limits != null) {
+            service.setContextProperties(limits);
+        }
+        return service;
+    }
+
+    private static AtelierContextProperties realTrigger(int tokens) {
+        return new AtelierContextProperties(700_000, 20, 100_000, tokens);
+    }
+
+    @Test
+    void withTheDefaultsTheRibbonNeverTriggersTheSummaryAndTheRequestIsUnchanged() {
+        twoTurns();
+        // ~1,2 million de jetons de rubans : la règle d'avant ne les voit pas, et cela ne change pas.
+        for (AtelierContextProperties limits : java.util.Arrays.asList(null,
+                new AtelierContextProperties(null, null, null, null))) {
+            agentProvider.enqueueFinal("Réponse.");
+            assertThat(service(1_500_000, limits).chat(userId, workspaceId, "continue").reply())
+                    .isEqualTo("Réponse.");
+        }
+
+        assertThat(workspace.getChatThreadSummary()).isNull();
+        assertThat(agentProvider.messageSnapshots).hasSize(2);
+        assertThat(agentProvider.messageSnapshots.get(1)).isEqualTo(agentProvider.messageSnapshots.get(0));
+        assertThat(agentProvider.lastRequest.contextPolicy())
+                .isEqualTo(new fr.claudegateway.agent.AgentContextPolicy(true, 200_000, 3, 20_000));
+    }
+
+    @Test
+    void withTheDefaultsAnIrreducibleOverflowWithRibbonsStillRendersTheClearMessage() {
+        history.add(msg("USER", "demande", OffsetDateTime.now().minusMinutes(10)));
+        history.add(msg("ASSISTANT", "réponse", OffsetDateTime.now().minusMinutes(9)));
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenReturn(history);
+        AtelierChatService service = service(2_000_000, new AtelierContextProperties(null, null, null, null));
+        agentProvider.enqueuePromptTooLong(1);
+
+        assertThat(service.chat(userId, workspaceId, "continue").reply())
+                .isEqualTo(AtelierChatService.PROMPT_TOO_LONG_REPLY);
+        assertThat(agentProvider.messageSnapshots).hasSize(1);
+    }
+
+    @Test
+    void theRealSizeTriggersTheSummaryOnlyAboveItsOwnThreshold() {
+        OffsetDateTime boundary = twoTurns();
+
+        agentProvider.enqueueFinal("Réponse.");
+        // 2 × 245 000 caractères ≈ 200 000 jetons : sous 300 000, aucun résumé.
+        service(245_000, realTrigger(300_000)).chat(userId, workspaceId, "continue");
+        assertThat(workspace.getChatThreadSummary()).isNull();
+
+        agentProvider.enqueueFinal("Résumé compact.");
+        agentProvider.enqueueFinal("Réponse.");
+        AtelierChatService.AtelierChatResult result =
+                service(245_000, realTrigger(150_000)).chat(userId, workspaceId, "continue");
+        assertThat(result.reply()).isEqualTo("Réponse.");
+        assertThat(workspace.getChatThreadSummary()).isEqualTo("Résumé compact.");
+        assertThat(workspace.getChatThreadStartedAt()).isEqualTo(boundary);
+        assertThat(agentProvider.lastRequest.contextPolicy())
+                .isEqualTo(new fr.claudegateway.agent.AgentContextPolicy(true, 700_000, 20, 100_000));
+    }
+
+    @Test
+    void anOverflowCausedByRibbonsIsSummarisedThenRelaunched() {
+        twoTurns();
+        AtelierChatService service = service(245_000, realTrigger(500_000));
+        agentProvider.enqueuePromptTooLong(1);
+        agentProvider.enqueueFinal("Résumé compact.");
+        agentProvider.enqueueFinal("Voilà la réponse.");
+
+        assertThat(service.chat(userId, workspaceId, "continue").reply()).isEqualTo("Voilà la réponse.");
+        assertThat(agentProvider.messageSnapshots).hasSize(3);
+        // Le résumé ne reçoit jamais les rubans ; la relance garde celui du dernier tour, qui tient.
+        assertThat(agentProvider.messageSnapshots.get(1)).doesNotContain("RUBAN");
+        assertThat(agentProvider.messageSnapshots.get(2)).contains("RUBAN").contains("Résumé compact.");
+    }
+
+    @Test
+    void whenTheKeptTurnsAloneOverflowTheRelaunchDropsTheirRibbons() {
+        twoTurns();
+        // Un seul tour gardé pèse ~816 000 jetons : le résumé ne suffit pas.
+        AtelierChatService service = service(2_000_000, realTrigger(2_000_000));
+        agentProvider.enqueuePromptTooLong(1);
+        agentProvider.enqueueFinal("Résumé compact.");
+        agentProvider.enqueueFinal("Voilà la réponse.");
+
+        assertThat(service.chat(userId, workspaceId, "continue").reply()).isEqualTo("Voilà la réponse.");
+        assertThat(agentProvider.messageSnapshots.get(2)).doesNotContain("RUBAN").contains("demande 1", "réponse 1");
+    }
 }
