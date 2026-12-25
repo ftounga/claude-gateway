@@ -2310,6 +2310,39 @@ class AnthropicAgentProviderTest {
     }
 
     @Test
+    void anOversizedImageReplayedInAToolResultIsReducedBeforeSending() throws Exception {
+        // F-310 / SF-310-01 : une image rangée dans un ruban avant le correctif est réduite à son rejeu.
+        build(null);
+        java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(3022, 1744,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png);
+        AgentContentBlock image = new AgentContentBlock.Image("image/png",
+                java.util.Base64.getEncoder().encodeToString(png.toByteArray()));
+        JsonNode body = captureBody(AgentReasoning.none(), List.of(AgentMessage.toolResults(List.of(
+                new AgentContentBlock.ToolResult("call-1", "Image lue.", false, List.of(image))))));
+
+        JsonNode source = body.path("messages").get(0).path("content").get(0).path("content").get(0).path("source");
+        java.awt.image.BufferedImage sent = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(
+                java.util.Base64.getDecoder().decode(source.path("data").asText())));
+        assertThat(sent.getWidth()).isLessThanOrEqualTo(3000);
+        assertThat(sent.getHeight()).isLessThanOrEqualTo(3000);
+    }
+
+    @Test
+    void anImageRefusalIsNotAMalformedSequence() {
+        build(null);
+        server.expect(ExpectedCount.once(), requestTo(URL))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatusCode.valueOf(400)).body("""
+                        {"type":"error","error":{"type":"invalid_request_error",
+                         "message":"messages.13.content.0.image.source.base64.data: At least one of the image dimensions exceed max allowed size for many-image requests: 3000 pixels"}}""")
+                        .contentType(MediaType.APPLICATION_JSON));
+
+        assertThatThrownBy(this::call).isInstanceOf(AgentImageRejectedException.class);
+        server.verify();
+    }
+
+    @Test
     void encodesADocumentToolResultAsABase64DocumentBlock() {
         build(null);
         AgentContentBlock pdf = new AgentContentBlock.Document("application/pdf", "JVBERi0=");

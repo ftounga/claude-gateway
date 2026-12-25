@@ -646,6 +646,12 @@ public class AnthropicAgentProvider implements AiAgentProvider {
                 // que la boucle rebâtisse puis relance une fois, au lieu de mourir en provider_error.
                 // Testé APRÈS « prompt too long » : ce cas aussi est un invalid_request_error, mais il
                 // se compacte, il ne se réassainit pas.
+                // F-310 / SF-310-01 : une image refusée n'est pas une séquence malformée — réassainir et
+                // relancer la même image redonnerait le même refus. Testé AVANT.
+                if (status == 400 && isImageRejected(ex)) {
+                    log.warn("Image refusée par le fournisseur (modèle={}) : {}", model, providerErrorMessage(ex));
+                    throw new AgentImageRejectedException("Une image de la requête est refusée.", ex);
+                }
                 if (status == 400 && isMalformedRequest(ex)) {
                     // Le message d'erreur seul, borné (F-117 / SF-117-11) : sans lui, diagnostiquer
                     // un fil bloqué exigeait de le reconstruire à la main depuis la base.
@@ -1380,6 +1386,16 @@ public class AnthropicAgentProvider implements AiAgentProvider {
                 && (lower.contains("role") || lower.contains("messages") || lower.contains("content"));
     }
 
+    /**
+     * Vrai si ce 400 porte sur une <b>image</b> (F-310 / SF-310-01) : dimensions, poids ou contenu. Jugé sur le
+     * message du fournisseur, qui nomme alors l'image ({@code …image.source…}, « image dimensions »…).
+     */
+    private static boolean isImageRejected(RestClientResponseException ex) {
+        String message = providerErrorMessage(ex).toLowerCase(java.util.Locale.ROOT);
+        return message.contains("image.source") || message.contains("image dimensions")
+                || message.contains("image exceeds") || message.contains("process image");
+    }
+
     /** Champ {@code error.message} du corps d'erreur, borné à 300 caractères ; vide s'il manque. */
     private static String providerErrorMessage(RestClientResponseException ex) {
         try {
@@ -1577,10 +1593,15 @@ public class AnthropicAgentProvider implements AiAgentProvider {
                     new com.fasterxml.jackson.core.type.TypeReference<Map<String, Object>>() { });
             // Média « vu » par le fournisseur (SF-121-15) : bloc `image`/`document` à source Base64.
             // Apparaît surtout imbriqué dans un tool_result, mais reste mappable seul (exhaustivité).
-            case AgentContentBlock.Image image -> Map.of(
-                    "type", "image",
-                    "source", Map.of("type", "base64", "media_type", image.mediaType(),
-                            "data", image.base64Data() == null ? "" : image.base64Data()));
+            // F-310 / SF-310-01 : mise aux limites ICI, point de passage unique — une image rangée dans un ruban
+            // avant ce correctif est donc réduite à son rejeu, toujours de la même façon (cache).
+            case AgentContentBlock.Image original -> switch (AgentImageFitter.fit(original)) {
+                case AgentContentBlock.Image image -> Map.of(
+                        "type", "image",
+                        "source", Map.of("type", "base64", "media_type", image.mediaType(),
+                                "data", image.base64Data() == null ? "" : image.base64Data()));
+                case AgentContentBlock note -> toApiBlock(note);
+            };
             case AgentContentBlock.Document document -> Map.of(
                     "type", "document",
                     "source", Map.of("type", "base64", "media_type", document.mediaType(),
