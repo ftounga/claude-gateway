@@ -42,6 +42,8 @@ import { ProjectCostComponent } from '../../shared/project-cost/project-cost.com
 import { ProjectCostService } from '../../core/services/project-cost.service';
 import { TerminalNextStepsComponent } from './terminal-next-steps.component';
 import { TerminalQuestionTracksComponent } from './terminal-question-tracks.component';
+import { DecisionNotesFeed } from './decision-notes-feed';
+import { TerminalDecisionNotesComponent } from './terminal-decision-notes.component';
 import { PlumeView, TerminalPlumeComponent, looksLikeVideoRequest } from './terminal-plume.component';
 import { TerminalBarTier, terminalBarTier } from './terminal-bar-tier';
 import { PlumeService } from '../../core/services/plume.service';
@@ -347,9 +349,10 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     MatButtonToggleModule, MatIconModule, MatMenuModule, MatProgressBarModule, MatProgressSpinnerModule,
     MatTooltipModule, RouterLink,
     WeeklyBudgetComponent, ProviderGaugesComponent, ProjectCostComponent, DictationButtonComponent,
-    TerminalNextStepsComponent, TerminalPlumeComponent, TerminalQuestionTracksComponent,
+    TerminalNextStepsComponent, TerminalPlumeComponent, TerminalQuestionTracksComponent, TerminalDecisionNotesComponent,
     CopyBlockComponent, MessageBlocksPipe,
   ],
+  providers: [DecisionNotesFeed],
   templateUrl: './atelier-terminal.component.html',
   // DEUX FEUILLES, ET C'EST DÉLIBÉRÉ (F-83 / SF-83-02) : la peau « lecture seule » vit à part.
   // Le budget de style par composant (12 kB, `angular.json`) est une limite de build, et la feuille
@@ -472,6 +475,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       this.loadAgents(value);
       // F-211 / SF-211-02 : les encarts déjà marqués envoyés.
       this.loadSentBlocks(value);
+      // F-311 / SF-311-04 : les décisions déjà relevées dans ses échanges.
+      this.decisionNotes.open(value);
       // F-225 / SF-225-02 : revenu après une longue absence, le point de situation s'ouvre de lui-même.
       // SF-225-04 : la pop-up d'un autre sujet ne survit pas au changement de sujet.
       this.situationDialog?.close();
@@ -1891,6 +1896,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
         this.loadJourney(this.projectId);
         // F-183 : l'agent a pu proposer une routine — la carte en tête du fil se relit.
         this.routinesTick.update((tick) => tick + 1);
+        // F-311 / SF-311-04 : le relevé des décisions suit le tour ; la ligne arrive sans recharger.
+        this.decisionNotes.turnEnded();
       }
     }
   }
@@ -3857,6 +3864,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   // ---- F-211 / SF-211-02 : « Marquer envoyé » sur un encart mail/message ----
 
   private readonly messageSends = inject(MessageSendsService);
+  /** Les décisions relevées dans les échanges affichés (F-311 / SF-311-04). */
+  protected readonly decisionNotes = inject(DecisionNotesFeed);
   private readonly teamsUiaApi = inject(TeamsUiaService);
 
   /** Les envois marqués du terminal ouvert, par « messageId#rang ». */
