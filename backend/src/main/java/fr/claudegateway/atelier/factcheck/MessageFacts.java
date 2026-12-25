@@ -97,14 +97,20 @@ public final class MessageFacts {
     public static final double DUPLICATE_FLOOR = 0.75;
 
     /**
-     * Le verdict d'un bloc : ses faits non relus, ses faits relus, et (SF-304-02) le message déjà ENVOYÉ qu'il
-     * repropose, ou {@code null}.
+     * Le verdict d'un bloc : ses faits non relus, ses faits relus, le message déjà ENVOYÉ qu'il repropose
+     * (SF-304-02) et ce qui manque à une relance (F-312 / SF-312-02), {@code null} sinon.
      */
     public record BlockVerdict(int index, String title, List<Fact> unverified, List<Checked> verified,
-            Sent alreadySent) {
+            Sent alreadySent, FollowUps.FollowUp followUp) {
 
-        public boolean hasIssues() {
+        /** Des faits à relire ou un message déjà parti : ce que nomme le bandeau de la réponse. */
+        boolean hasFactIssues() {
             return !unverified.isEmpty() || alreadySent != null;
+        }
+
+        /** De quoi relancer l'agent. Une relance qu'il ne peut pas vérifier n'en est pas : l'écran le dit. */
+        public boolean hasIssues() {
+            return hasFactIssues() || followUp != null && followUp.actionable();
         }
     }
 
@@ -119,6 +125,16 @@ public final class MessageFacts {
 
         public int unverifiedCount() {
             return blocks.stream().mapToInt(b -> b.unverified().size()).sum();
+        }
+
+        public int followUpCount() {
+            return (int) blocks.stream().filter(b -> b.followUp() != null).count();
+        }
+
+        /** Le même verdict, chaque bloc complété de ce qui manque à sa relance (par rang de bloc). */
+        Verdict withFollowUps(Map<Integer, FollowUps.FollowUp> byIndex) {
+            return byIndex.isEmpty() ? this : new Verdict(blocks.stream().map(b -> new BlockVerdict(b.index(),
+                    b.title(), b.unverified(), b.verified(), b.alreadySent(), byIndex.get(b.index()))).toList());
         }
 
         public int duplicateCount() {
@@ -368,25 +384,29 @@ public final class MessageFacts {
                 }
             }
             verdicts.add(new BlockVerdict(block.index(), titleOf(block), List.copyOf(unverified),
-                    List.copyOf(verified), duplicateOf(block, safeSent)));
+                    List.copyOf(verified), duplicateOf(block, safeSent), null));
         }
         return new Verdict(List.copyOf(verdicts));
     }
 
     /**
      * Le message envoyé le plus proche au-delà du seuil, ou {@code null}. Le même texte type adressé à quelqu'un
-     * d'autre n'est pas un doublon (F-312 / SF-312-01).
+     * d'autre n'est pas un doublon (F-312 / SF-312-01), ni le message d'origine que ce bloc relance (SF-312-02).
      */
     static Sent duplicateOf(MessageBlocks.Block block, List<Sent> sent) {
         String body = block.body();
         if (body == null || body.isBlank()) {
             return null;
         }
+        boolean followUp = FollowUps.isFollowUp(body);
         Sent best = null;
         double bestScore = DUPLICATE_FLOOR;
         for (Sent candidate : sent) {
             if (block.recipient() != null && candidate.recipient() != null
                     && !TeamsExcerpts.overlap(block.recipient(), candidate.recipient())) {
+                continue;
+            }
+            if (followUp && !FollowUps.isFollowUp(candidate.body())) {
                 continue;
             }
             double score = fr.claudegateway.atelier.sends.SentDetector.score(body, candidate.body());
@@ -548,28 +568,37 @@ public final class MessageFacts {
                 + "problème. Un fait non relu = rien pendant l'échange (aucun résultat d'outil de moins d'une heure, "
                 + "aucune parole de l'utilisateur) ne le contient ; « déjà ENVOYÉ » = ce message est parti, ce n'est "
                 + "plus un brouillon :\n");
-        appendIssues(text, verdict);
-        text.append("Relis la source de chaque fait (ticket, fichier, commande, API) AVANT de rendre ce message. Si tu "
-                + "ne peux pas le relire, retire le fait du message ou dis-le non vérifié. Ne repropose pas un message "
-                + "déjà envoyé : s'il faut corriger, écris un NOUVEAU message qui le dit. Rends ensuite la réponse "
-                + "complète (pas un complément).\n");
+        appendIssues(text, verdict, true);
+        if (verdict.blocks().stream().anyMatch(BlockVerdict::hasFactIssues)) {
+            text.append("Relis la source de chaque fait (ticket, fichier, commande, API) AVANT de rendre ce message. Si "
+                    + "tu ne peux pas le relire, retire le fait du message ou dis-le non vérifié. Ne repropose pas un "
+                    + "message déjà envoyé : s'il faut corriger, écris un NOUVEAU message qui le dit. ");
+        }
+        if (verdict.followUpCount() > 0) {
+            text.append("Avant de relancer quelqu'un, cherche sa réponse : ").append(
+                    fr.claudegateway.teamsuia.TeamsUiaToolCatalog.TOOL).append(" lit la conversation Teams ouverte à "
+                    + "l'écran, sinon les mails ou le ticket. S'il a répondu, ne le relance pas : tiens compte de sa "
+                    + "réponse. Si tu ne trouves rien, rends le message tel quel, l'écran le signalera. ");
+        }
+        text.append("Rends ensuite la réponse complète (pas un complément).\n");
         return text.toString();
     }
 
     /** Le bandeau joint à la réponse quand des faits restent non relus après la relance. */
     public static String banner(Verdict verdict) {
-        if (!verdict.hasIssues()) {
+        if (verdict.blocks().stream().noneMatch(BlockVerdict::hasFactIssues)) {
             return "";
         }
         StringBuilder text = new StringBuilder("\n\n---\n**Non vérifié — contrôle des faits** : rien n'a relu ces "
                 + "faits pendant l'échange, ou le message est déjà parti. Vérifiez avant d'envoyer :\n");
-        appendIssues(text, verdict);
+        appendIssues(text, verdict, false);
         return text.toString();
     }
 
-    private static void appendIssues(StringBuilder text, Verdict verdict) {
+    /** @param forAgent la relance dit aussi ce qui manque aux relances ; le bandeau, non (l'encart le porte) */
+    private static void appendIssues(StringBuilder text, Verdict verdict, boolean forAgent) {
         for (BlockVerdict block : verdict.blocks()) {
-            if (!block.hasIssues()) {
+            if (!block.hasFactIssues() && !(forAgent && block.followUp() != null)) {
                 continue;
             }
             List<String> facts = new ArrayList<>();
@@ -577,6 +606,9 @@ public final class MessageFacts {
                 facts.add(describe(block.alreadySent()));
             }
             block.unverified().stream().map(MessageFacts::describe).forEach(facts::add);
+            if (forAgent && block.followUp() != null) {
+                facts.add(FollowUps.describe(block.followUp()));
+            }
             text.append("- ").append(block.title()).append(" : ").append(String.join(", ", facts)).append('\n');
         }
     }
@@ -584,7 +616,8 @@ public final class MessageFacts {
     /** Une ligne de journal : des nombres, jamais de contenu. */
     public static String logLine(Verdict verdict, boolean relaunched) {
         return "Contrôle des faits : " + verdict.blocks().size() + " bloc(s), " + verdict.unverifiedCount()
-                + " fait(s) non relu(s), " + verdict.duplicateCount() + " doublon(s), relance="
+                + " fait(s) non relu(s), " + verdict.duplicateCount() + " doublon(s), "
+                + verdict.followUpCount() + " relance(s) sans réponse vérifiée, relance="
                 + (relaunched ? "oui" : "non");
     }
 
@@ -639,6 +672,17 @@ public final class MessageFacts {
                 if (b.alreadySent().sentAt() != null) {
                     sentNode.put("at", b.alreadySent().sentAt().toString());
                     sentNode.put("atLabel", ZonedDateTime.ofInstant(b.alreadySent().sentAt(), PARIS).format(WHEN));
+                }
+            }
+            if (b.followUp() != null) {
+                FollowUps.FollowUp f = b.followUp();
+                ObjectNode followUp = node.putObject("followUp").put("state", f.state().name());
+                if (f.at() != null) {
+                    followUp.put("at", f.at().toString());
+                    followUp.put("atLabel", ZonedDateTime.ofInstant(f.at(), PARIS).format(WHEN));
+                }
+                if (f.terminal() != null) {
+                    followUp.put("terminal", f.terminal());
                 }
             }
             ArrayNode verified = node.putArray("verified");

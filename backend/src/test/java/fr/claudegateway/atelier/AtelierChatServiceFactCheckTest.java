@@ -64,7 +64,7 @@ class AtelierChatServiceFactCheckTest {
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
         service.setSkillCatalog(skills);
         service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository, null,
-                java.time.Clock.systemUTC(), true, 60));
+                java.time.Clock.systemUTC(), true, 60, true));
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         when(quotaService.currentUsage(userId)).thenReturn(
                 new fr.claudegateway.quota.UsageSnapshot(0L, 12_000_000L, 12_000_000L, null, null));
@@ -122,6 +122,19 @@ class AtelierChatServiceFactCheckTest {
         // SF-304-03 : le même verdict part avec la fin du flux.
         assertThat(result.factCheck().at("/blocks/0/unverified/0/text").asText()).isEqualTo("14:00");
         assertThat(AtelierChatController.StreamDone.of(result, false, null).factCheck()).isEqualTo(result.factCheck());
+    }
+
+    /** SF-312-02 : Teams illisible ici (pas de poste) ⇒ la mention part à l'écran, sans un passage de plus. */
+    @Test
+    void anUnverifiableFollowUpIsToldWithoutAnyExtraPass() {
+        String followUp = "```message\nÀ : Paul Durand\nBonjour Paul, je te relance sur les accès.\n```";
+        agentProvider.enqueueFinal(followUp);
+        agentProvider.enqueueFinal("ne doit pas être demandé");
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "prépare la relance");
+
+        assertThat(result.reply()).isEqualTo(followUp);
+        assertThat(result.factCheck().at("/blocks/0/followUp/state").asText()).isEqualTo("NON_LU");
     }
 
     @Test

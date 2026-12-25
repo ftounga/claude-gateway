@@ -5,11 +5,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -51,15 +54,25 @@ public class MessageFactGate {
     private final Clock clock;
     private final boolean enabled;
     private final int windowMinutes;
+    private final boolean followUp;
+    private fr.claudegateway.teamsuia.TeamsUiaService teams;
 
     public MessageFactGate(AtelierMessageRepository messages, HostExchanges exchanges, Clock clock,
             @Value("${app.atelier.message-check.enabled:true}") boolean enabled,
-            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes) {
+            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes,
+            @Value("${app.atelier.message-check.follow-up:true}") boolean followUp) {
         this.messages = messages;
         this.exchanges = exchanges;
         this.clock = clock;
         this.enabled = enabled;
         this.windowMinutes = Math.max(5, Math.min(1440, windowMinutes));
+        this.followUp = followUp;
+    }
+
+    /** Dit si Teams est lisible sur le poste (F-312 / SF-312-02) ; absent ⇒ jamais lisible. */
+    @Autowired(required = false)
+    void setTeams(fr.claudegateway.teamsuia.TeamsUiaService teams) {
+        this.teams = teams;
     }
 
     /** Vrai si la porte s'applique à ce terminal (hors terminal Teams, coupe-circuit levé). */
@@ -82,7 +95,8 @@ public class MessageFactGate {
         if (!isActiveFor(workspace) || reply == null || !reply.contains("```")) {
             return MessageFacts.Verdict.EMPTY;
         }
-        if (MessageBlocks.parse(reply).isEmpty()) {
+        List<MessageBlocks.Block> blocks = MessageBlocks.parse(reply);
+        if (blocks.isEmpty()) {
             return MessageFacts.Verdict.EMPTY;
         }
         Instant now = clock.instant();
@@ -104,7 +118,43 @@ public class MessageFactGate {
         int offset = PARIS.getRules().getOffset(now).getTotalSeconds() / 3600;
         HostExchanges.Exchanges known = exchanges == null ? HostExchanges.Exchanges.EMPTY
                 : exchanges.of(userId, workspace, now);
-        return MessageFacts.check(reply, sources, known.sent(), offset);
+        return MessageFacts.check(reply, sources, known.sent(), offset)
+                .withFollowUps(followUps(userId, workspace, blocks, sources, known, now));
+    }
+
+    /** Ce qui manque à chaque relance de la réponse (F-312 / SF-312-02), par rang de bloc. */
+    private Map<Integer, FollowUps.FollowUp> followUps(UUID userId, Workspace workspace,
+            List<MessageBlocks.Block> blocks, List<MessageFacts.Source> sources, HostExchanges.Exchanges known,
+            Instant now) {
+        if (!followUp || blocks.stream().noneMatch(b -> FollowUps.isFollowUp(b.body()))) {
+            return Map.of();
+        }
+        List<TeamsExcerpts.Conversation> conversations = new ArrayList<>(known.conversations());
+        for (MessageFacts.Source source : sources) { // lues par l'agent, ou collées dans la demande du tour
+            conversations.addAll(TeamsExcerpts.parse(source.text(), source.at(), null));
+        }
+        boolean readable = teamsReadable(userId, workspace);
+        Map<Integer, FollowUps.FollowUp> out = new HashMap<>();
+        for (MessageBlocks.Block block : blocks) {
+            FollowUps.FollowUp missing = FollowUps.check(block, conversations, sources, known.sent(),
+                    now.minusSeconds(60L * windowMinutes), readable);
+            if (missing != null) {
+                out.put(block.index(), missing);
+            }
+        }
+        return out;
+    }
+
+    /** Teams est lisible maintenant sur le poste du terminal. Sans appel au poste ; dans le doute, non. */
+    private boolean teamsReadable(UUID userId, Workspace workspace) {
+        if (teams == null || !workspace.isRunnerTarget() || workspace.getHostId() == null) {
+            return false;
+        }
+        try {
+            return teams.availability(userId, workspace.getHostId()).ready();
+        } catch (RuntimeException ex) {
+            return false;
+        }
     }
 
     /** Résultats d'outils et paroles de l'utilisateur de la fenêtre, du plus récent au plus ancien. Jamais d'exception. */

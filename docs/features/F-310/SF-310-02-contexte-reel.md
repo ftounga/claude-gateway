@@ -7,7 +7,7 @@
 `F-310` — Un long fil reste fiable
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-25
