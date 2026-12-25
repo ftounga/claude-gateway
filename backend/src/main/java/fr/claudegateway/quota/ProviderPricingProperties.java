@@ -181,14 +181,22 @@ public record ProviderPricingProperties(
      * @param input      entrée au plein tarif (hors cache)
      * @param output     sortie
      * @param cacheRead  lecture de cache
-     * @param cacheWrite écriture de cache. <b>Au TTL réellement posé par la boucle</b> : depuis
-     *                   F-130 c'est le TTL d'une heure, soit 2× l'entrée, et non 1,25×
+     * @param cacheWrite écriture de cache <b>à la durée d'une heure</b> (F-130), soit 2× l'entrée. L'écriture
+     *                   à 5 minutes se lit dans {@link #cacheWriteShort()}
      */
     public record ModelPricing(
             BigDecimal input,
             BigDecimal output,
             BigDecimal cacheRead,
             BigDecimal cacheWrite) {
+
+        /** Écriture à 5 minutes / entrée : le même rapport pour tous les modèles, chez Anthropic et sur Bedrock. */
+        private static final BigDecimal SHORT_WRITE_RATIO = new BigDecimal("1.25");
+
+        /** Tarif de l'écriture de cache <b>à 5 minutes</b> (F-315 / SF-315-01) : 1,25× l'entrée. */
+        public BigDecimal cacheWriteShort() {
+            return input.multiply(SHORT_WRITE_RATIO);
+        }
 
         static ModelPricing of(String input, String output, String cacheRead, String cacheWrite) {
             return new ModelPricing(new BigDecimal(input), new BigDecimal(output),

@@ -16,20 +16,29 @@ public class AgentRunawayException extends AIProviderException {
     private final int outputTokens;
     private final int cacheReadTokens;
     private final int cacheWriteTokens;
+    private final int cacheWriteShortTokens;
 
     /**
      * @param inputTokens      entrée totale traitée (cache compris), comme {@link AgentTurn#inputTokens()}
      * @param outputTokens     sortie produite (rapportée ou estimée)
      * @param cacheReadTokens  part de l'entrée lue en cache
      * @param cacheWriteTokens part de l'entrée écrite en cache
+     * @param cacheWriteShortTokens part de cette écriture à durée courte (F-315 / SF-315-01)
      */
     public AgentRunawayException(String message, int inputTokens, int outputTokens, int cacheReadTokens,
-            int cacheWriteTokens) {
+            int cacheWriteTokens, int cacheWriteShortTokens) {
         super(message);
         this.inputTokens = Math.max(0, inputTokens);
         this.outputTokens = Math.max(0, outputTokens);
         this.cacheReadTokens = Math.max(0, cacheReadTokens);
         this.cacheWriteTokens = Math.max(0, cacheWriteTokens);
+        this.cacheWriteShortTokens = Math.max(0, cacheWriteShortTokens);
+    }
+
+    /** Forme d'avant F-315 / SF-315-01 : toute l'écriture est à durée longue. */
+    public AgentRunawayException(String message, int inputTokens, int outputTokens, int cacheReadTokens,
+            int cacheWriteTokens) {
+        this(message, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, 0);
     }
 
     public int inputTokens() {
@@ -46,5 +55,9 @@ public class AgentRunawayException extends AIProviderException {
 
     public int cacheWriteTokens() {
         return cacheWriteTokens;
+    }
+
+    public int cacheWriteShortTokens() {
+        return cacheWriteShortTokens;
     }
 }

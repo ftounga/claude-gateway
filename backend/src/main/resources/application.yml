@@ -621,6 +621,10 @@ app:
       # le cache a casse (`messages_changed`, `system_changed`...). Ne bloque ni ne facture rien.
       # Coupe-circuit sans livraison : APP_AGENT_CACHE_DIAGNOSTICS=false.
       cache-diagnostics: ${APP_AGENT_CACHE_DIAGNOSTICS:true}
+      # Duree de cache des MESSAGES de la boucle du terminal (F-315 / SF-315-01) : 5m (ecriture a 1,25x l'entree)
+      # ou 1h (2x). Outils et consigne restent en 1 h. Le contenu envoye est identique. Retour arriere sans
+      # livraison : APP_AGENT_MESSAGE_CACHE_TTL=1h.
+      message-cache-ttl: ${APP_AGENT_MESSAGE_CACHE_TTL:5m}
   stt:
     # SERVICE DE TRANSCRIPTION (F-128 / SF-128-04), relais compatible Whisper/OpenAI. BRANCHÉ SUR OPENAI
     # (SF-128-18) : base-url + model fournis par backend-config (https://api.openai.com/v1, whisper-1).

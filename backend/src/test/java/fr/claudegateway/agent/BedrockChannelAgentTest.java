@@ -212,4 +212,29 @@ class BedrockChannelAgentTest {
 
         assertThatThrownBy(() -> provider.nextTurn(request())).isInstanceOf(AIProviderException.class);
     }
+
+    /** F-315 / SF-315-01 : même ordre des durées sur Bedrock, et la durée facturée est lue. */
+    @Test
+    void sendsTheMessagesWithTheShortDurationAndReadsWhatWasBilled() {
+        build();
+        server.expect(requestTo(INVOKE))
+                .andExpect(jsonPath("$.tools[0].cache_control.ttl").value("1h"))
+                .andExpect(jsonPath("$.system[0].cache_control.ttl").value("1h"))
+                .andExpect(jsonPath("$.messages[0].content[0].cache_control.type").value("ephemeral"))
+                .andExpect(jsonPath("$.messages[0].content[0].cache_control.ttl").doesNotExist())
+                .andRespond(withSuccess("""
+                        {"model":"claude-opus-5-5","id":"msg_bdrk_1","content":[{"type":"text","text":"ok"}],
+                         "stop_reason":"end_turn",
+                         "usage":{"input_tokens":1,"output_tokens":1,"cache_creation_input_tokens":20,
+                                  "cache_creation":{"ephemeral_5m_input_tokens":15,"ephemeral_1h_input_tokens":5}}}
+                        """, MediaType.APPLICATION_JSON));
+        AgentTurnRequest base = request();
+
+        AgentTurn turn = provider.nextTurn(new AgentTurnRequest(base.model(), base.system(), base.messages(),
+                base.tools(), null, base.reasoning(), base.contextPolicy(), base.mode(),
+                AgentCallShape.conversation()));
+
+        assertThat(turn.cacheWriteShortTokens()).isEqualTo(15);
+        server.verify();
+    }
 }

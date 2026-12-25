@@ -188,3 +188,75 @@ GROUP BY 1 ORDER BY 1;
 ```
 
 Coupe-circuit : `APP_ATELIER_REPLAY_SENT_RIBBON=false` rétablit le rejeu d'avant. Le rangement continue, ce qui permet de rallumer sans perte.
+
+## La durée du cache des messages (F-315 / SF-315-01)
+
+Depuis F-315, les messages du terminal sont écrits en cache pour 5 minutes, les outils et la consigne pour 1 heure.
+`cache_write_short_tokens` est la part de `cache_write_tokens` facturée à 5 minutes (`NULL` avant F-315).
+
+**Mesure à J+7** — comparer les 7 jours d'après la livraison aux semaines d'avant. `eur_par_m_contexte` est le coût d'un
+million de tokens de contexte traités : c'est la comparaison **à volume constant**. La ligne « 5-60 min » porte les
+reprises que l'heure de cache couvrait. Tarifs Opus 5.5, 1 $ = 0,92 €.
+
+```sql
+WITH t AS (
+  SELECT m.*, occurred_at - duration_ms * interval '1 millisecond' AS debut,
+         coalesce(cache_write_short_tokens, 0) AS court,
+         lag(occurred_at) OVER (PARTITION BY user_id, workspace_id, chantier_number ORDER BY occurred_at) AS prec
+  FROM atelier_turn_measures m
+  WHERE occurred_at > now() - interval '35 days' AND model = 'claude-opus-5-5'
+), c AS (
+  SELECT *, CASE WHEN prec IS NULL OR debut - prec > interval '60 minutes' THEN '3. > 60 min'
+                 WHEN debut - prec > interval '5 minutes' THEN '2. 5-60 min' ELSE '1. < 5 min' END AS delai,
+         0.92 / 1e6 * (greatest(0, input_tokens - cache_read_tokens - cache_write_tokens) * 4 + output_tokens * 20
+           + cache_read_tokens * 0.2 + (cache_write_tokens - court) * 8 + court * 5) AS eur
+  FROM t)
+SELECT date_trunc('week', occurred_at)::date AS semaine, delai, count(*) AS tours, sum(iterations) AS appels,
+       round(sum(eur)::numeric, 2) AS cout_eur, round((sum(eur) / count(*))::numeric, 3) AS eur_par_tour,
+       round((sum(eur) / nullif(sum(iterations), 0))::numeric, 4) AS eur_par_appel,
+       round((sum(eur) * 1e6 / nullif(sum(total_context_tokens), 0))::numeric, 3) AS eur_par_m_contexte,
+       round(avg(first_pass_cache_write)) AS ecrit_1er_appel,
+       sum(cache_read_tokens) AS lu, sum(cache_write_tokens) AS ecrit, sum(court) AS ecrit_5min
+FROM c GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+Référence avant F-315, en euros par million de tokens de contexte :
+
+| Semaine du | < 5 min | 5-60 min | > 60 min |
+|---|---|---|---|
+| 30/11 | 0,736 | 0,733 | 1,194 |
+| 07/12 | 0,626 | 0,678 | 1,305 |
+| 14/12 | 0,687 | 0,809 | 1,343 |
+| 21/12 (5 jours) | 0,572 | 0,663 | 1,107 |
+
+**Le gain net, semaine par semaine.** Gain = écriture à 5 minutes × 3 $ par million. Perte = ce que les reprises de 5 à
+60 minutes réécrivent en plus de leur niveau d'avant (moyenne pondérée des quatre semaines : 34 600 tokens au 1er appel).
+
+```sql
+WITH t AS (
+  SELECT *, occurred_at - duration_ms * interval '1 millisecond' AS debut,
+         lag(occurred_at) OVER (PARTITION BY user_id, workspace_id, chantier_number ORDER BY occurred_at) AS prec
+  FROM atelier_turn_measures WHERE occurred_at > now() - interval '35 days'
+)
+SELECT date_trunc('week', occurred_at)::date AS semaine,
+       round((sum(cache_write_short_tokens) * 3 * 0.92 / 1e6)::numeric, 2) AS gain_eur,
+       round((sum(first_pass_cache_write - 34600) FILTER (WHERE debut - prec > interval '5 minutes'
+              AND debut - prec <= interval '60 minutes') * 4.8 * 0.92 / 1e6)::numeric, 2) AS perte_reprises_eur,
+       sum(cache_write_tokens) AS ecrit, sum(cache_write_short_tokens) AS ecrit_5min
+FROM t WHERE cache_write_short_tokens IS NOT NULL GROUP BY 1 ORDER BY 1;
+```
+
+**La justesse n'a pas bougé** — part des réponses qui reconnaissent une erreur (des nombres, aucun texte) :
+
+```sql
+SELECT date_trunc('week', created_at)::date AS semaine, count(*) AS reponses,
+       count(*) FILTER (WHERE content ~* '(je me suis tromp|mon erreur|erreur de ma part|j.ai fait une erreur|tu as raison|au temps pour moi|j.avais tort|je corrige ce que)') AS erreurs_reconnues
+FROM atelier_messages
+WHERE role ILIKE 'assistant' AND created_at > now() - interval '35 days'
+GROUP BY 1 ORDER BY 1;
+```
+
+Référence : 12 sur 192 (30/11), 24 sur 409 (07/12), 19 sur 278 (14/12), 15 sur 312 (21/12), soit 4,8 à 6,8 %.
+
+**Décision.** Si le gain net d'une semaine pleine est nul ou négatif, revenir à 1 heure : `APP_AGENT_MESSAGE_CACHE_TTL=1h`.
+Si `ecrit_5min` reste à 0, le fournisseur ne ventile pas ou le réglage n'est pas pris : lire le journal du backend.

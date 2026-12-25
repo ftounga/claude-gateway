@@ -190,9 +190,17 @@ public record AgentTurn(String text, List<AgentToolCall> toolCalls, boolean fini
      *
      * @param model                modèle qui a servi cette part, ou {@code null} s'il est inconnu
      * @param fullPriceInputTokens entrée hors cache
+     * @param cacheWriteShortTokens part de {@code cacheWriteTokens} écrite pour une durée <b>courte</b>, au tarif
+     *                             réduit (F-315 / SF-315-01), telle que le fournisseur la rapporte
      */
     public record ModelUsage(String model, int fullPriceInputTokens, int outputTokens,
-            int cacheReadTokens, int cacheWriteTokens) {
+            int cacheReadTokens, int cacheWriteTokens, int cacheWriteShortTokens) {
+
+        /** Forme d'avant F-315 / SF-315-01 : toute l'écriture est à durée longue. */
+        public ModelUsage(String model, int fullPriceInputTokens, int outputTokens, int cacheReadTokens,
+                int cacheWriteTokens) {
+            this(model, fullPriceInputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, 0);
+        }
 
         public ModelUsage {
             model = model == null || model.isBlank() ? null : model;
@@ -200,6 +208,7 @@ public record AgentTurn(String text, List<AgentToolCall> toolCalls, boolean fini
             outputTokens = Math.max(0, outputTokens);
             cacheReadTokens = Math.max(0, cacheReadTokens);
             cacheWriteTokens = Math.max(0, cacheWriteTokens);
+            cacheWriteShortTokens = Math.min(cacheWriteTokens, Math.max(0, cacheWriteShortTokens));
         }
     }
 
@@ -270,6 +279,15 @@ public record AgentTurn(String text, List<AgentToolCall> toolCalls, boolean fini
      */
     public int fullPriceInputTokens() {
         return Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens);
+    }
+
+    /**
+     * Part de {@code cacheWriteTokens} écrite pour une durée courte, au tarif réduit (F-315 / SF-315-01) : la somme
+     * des parts de {@link #usageByModel()}. Zéro quand le fournisseur ne ventile pas — l'écriture est alors comptée au
+     * tarif long, jamais sous-évaluée.
+     */
+    public int cacheWriteShortTokens() {
+        return usageByModel.stream().mapToInt(ModelUsage::cacheWriteShortTokens).sum();
     }
 
     /** Tour sans raisonnement — forme conservée pour les appelants qui l'attendent. */

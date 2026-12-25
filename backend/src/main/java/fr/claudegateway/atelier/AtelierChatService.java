@@ -163,18 +163,19 @@ public class AtelierChatService implements RelayInterruptTarget {
             if (part.model() == null || part.model().equals(requestedModel)) {
                 continue;
             }
-            long[] acc = shares.computeIfAbsent(part.model(), k -> new long[4]);
+            long[] acc = shares.computeIfAbsent(part.model(), k -> new long[5]);
             acc[0] += part.fullPriceInputTokens();
             acc[1] += part.outputTokens();
             acc[2] += part.cacheReadTokens();
             acc[3] += part.cacheWriteTokens();
+            acc[4] += part.cacheWriteShortTokens();
         }
     }
 
     /** Parts cumulées, en tokens par nature (F-172 / SF-172-03). */
     static java.util.Map<String, TurnTokens> toTurnTokens(java.util.Map<String, long[]> shares) {
         java.util.Map<String, TurnTokens> tokens = new java.util.LinkedHashMap<>();
-        shares.forEach((m, acc) -> tokens.put(m, new TurnTokens(acc[0], acc[1], acc[2], acc[3])));
+        shares.forEach((m, acc) -> tokens.put(m, new TurnTokens(acc[0], acc[1], acc[2], acc[3], acc[4])));
         return tokens;
     }
 
@@ -4202,6 +4203,8 @@ public class AtelierChatService implements RelayInterruptTarget {
          */
         int cacheReadTokens = compaction.cacheReadTokens();
         int cacheWriteTokens = compaction.cacheWriteTokens();
+        /** Part de {@code cacheWriteTokens} écrite pour 5 minutes, au tarif réduit (F-315 / SF-315-01). */
+        int cacheWriteShortTokens = 0;
         /**
          * Recherches web du tour (F-133 / SF-133-08). Facturées <b>à la requête</b> — 10 $ les
          * mille — en plus des tokens qu'elles rapportent : aucun compteur de tokens ne les révèle,
@@ -4406,7 +4409,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             // projection, première itération toujours permise. Coupe nette : le tour est INCOMPLET, le
             // travail fait est conservé. Un chiffrage en échec ne coupe rien (le plafond de tokens reste).
             if (spendCap != null && spendCap.exceededBy(
-                    spentUsd(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, webSearchRequests),
+                    spentUsd(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens,
+                            webSearchRequests),
                     largestIterationUsd)) {
                 finalText = spendCap.reply();
                 spendCapReached = true;
@@ -4480,7 +4484,9 @@ public class AtelierChatService implements RelayInterruptTarget {
                 }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
-                                contextPolicy, turnMode).withPreviousResponseId(previousResponseId)
+                                // F-315 / SF-315-01 : les étapes d'un tour se suivent de près — messages en cache court.
+                                contextPolicy, turnMode, fr.claudegateway.agent.AgentCallShape.conversation())
+                                .withPreviousResponseId(previousResponseId)
                                 // F-301 / SF-301-01 : partie commune et partie propre au terminal, deux blocs de cache.
                                 .withSystemCacheSplit(sharedSystemPrefix ? prompt.sharedPrefixChars() : 0);
                 if (turnMeasureWriter != null) {
@@ -4561,6 +4567,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     outputTokens += ex.outputTokens();
                     cacheReadTokens += ex.cacheReadTokens();
                     cacheWriteTokens += ex.cacheWriteTokens();
+                    cacheWriteShortTokens += ex.cacheWriteShortTokens();
                     listener.onProgress((long) inputTokens + outputTokens);
                     runawayStop = true;
                     break;
@@ -4589,6 +4596,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             outputTokens += turn.outputTokens();
             cacheReadTokens += turn.cacheReadTokens();
             cacheWriteTokens += turn.cacheWriteTokens();
+            cacheWriteShortTokens += turn.cacheWriteShortTokens();
             webSearchRequests += turn.webSearchRequests();
             contextEditedInTurn |= turn.contextEdited();
             collectOtherModelShares(turn, model, otherModelShares, lastServedModel);
@@ -4601,7 +4609,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             maxContextTokens = Math.max(maxContextTokens, turn.inputTokens());
             if (spendCap != null) {
                 java.math.BigDecimal iterationUsd = spentUsd(turn.inputTokens(), turn.outputTokens(),
-                        turn.cacheReadTokens(), turn.cacheWriteTokens(), turn.webSearchRequests());
+                        turn.cacheReadTokens(), turn.cacheWriteTokens(), turn.cacheWriteShortTokens(),
+                        turn.webSearchRequests());
                 if (iterationUsd != null && iterationUsd.compareTo(largestIterationUsd) > 0) {
                     largestIterationUsd = iterationUsd;
                 }
@@ -4818,6 +4827,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                 outputTokens += synthesis.outputTokens();
                 cacheReadTokens += synthesis.cacheReadTokens();
                 cacheWriteTokens += synthesis.cacheWriteTokens();
+                cacheWriteShortTokens += synthesis.cacheWriteShortTokens();
                 webSearchRequests += synthesis.webSearchRequests();
                 collectOtherModelShares(synthesis, model, otherModelShares, lastServedModel);
                 largestIterationTokens = Math.max(largestIterationTokens,
@@ -5351,7 +5361,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         } catch (RuntimeException | Error cut) {
             recordCutTurn(userId, workspace, hosted, model, inputTokens, outputTokens, cacheReadTokens,
-                    cacheWriteTokens, webSearchRequests, otherModelShares, lastServedModel[0], startedAt,
+                    cacheWriteTokens, cacheWriteShortTokens, webSearchRequests, otherModelShares,
+                    lastServedModel[0], startedAt,
                     iterationsUsed, cut, jarvisOrigin);
             // F-245 / SF-245-03 — le tour délégué a échoué : sa ligne-lien passe à « échec » (best-effort).
             if (jarvis != null && jarvisLinkId != null) {
@@ -5387,7 +5398,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // deux ne diffèrent que si le fournisseur substitue, ce qu'il ne fait pas ici.
             TurnTokens recorded =
                     new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                            outputTokens, cacheReadTokens, cacheWriteTokens);
+                            outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
             // Pas de temps de session ici : la boucle maison n'a pas de bac à sable
             // facturé, seuls les Managed Agents en ont un (F-133 / SF-133-08).
             TurnExtras recordedExtras = new TurnExtras(webSearchRequests, 0L);
@@ -5458,7 +5469,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                             thinkingDroppedTotal, previousResponseId),
                     readDelegationTally == null ? null
                             : new fr.claudegateway.atelier.measure.TurnMeasure.Delegations(readDelegationTally.calls(),
-                                    readDelegationTally.failures(), readDelegationTally.accessDenied())));
+                                    readDelegationTally.failures(), readDelegationTally.accessDenied()),
+                    (long) cacheWriteShortTokens));
         }
         // F-125 / SF-125-01 : le marqueur de fin de tour parle au produit, pas au lecteur. Les
         // contrôles de fin de tour l'ont déjà lu sur `finalText` (plus haut, et en rejeu sur un
@@ -5550,7 +5562,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         // que le change bouge.
         TurnTokens turnTokens =
                 new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                        outputTokens, cacheReadTokens, cacheWriteTokens);
+                        outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
         java.math.BigDecimal costUsd = otherModelShares.isEmpty()
                 ? quotaService.costOf(turnTokens, new TurnExtras(webSearchRequests, 0L), model)
                 : quotaService.costOf(turnTokens, new TurnExtras(webSearchRequests, 0L), model,
@@ -6414,7 +6426,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         List<AgentMessage> synthMessages = new ArrayList<>(messages);
         synthMessages.add(AgentMessage.userText(SYNTHESIS_PROMPT));
         AgentTurnRequest request = new AgentTurnRequest(model, system, synthMessages,
-                List.of(), apiKey, AgentReasoning.none(), contextPolicy, turnMode);
+                List.of(), apiKey, AgentReasoning.none(), contextPolicy, turnMode,
+                fr.claudegateway.agent.AgentCallShape.conversation());
         try {
             return agentProvider.nextTurn(request);
         } catch (RuntimeException ex) {
@@ -8176,15 +8189,15 @@ public class AtelierChatService implements RelayInterruptTarget {
      * mesure (cause « coupé »). Best-effort : une inscription qui échoue ne masque jamais la cause de la coupure.
      */
     private void recordCutTurn(UUID userId, Workspace workspace, boolean hosted, String model, int inputTokens,
-            int outputTokens, int cacheReadTokens, int cacheWriteTokens, int webSearchRequests,
-            java.util.Map<String, long[]> otherModelShares, String lastServedModel, long startedAt, int iterationsUsed,
+            int outputTokens, int cacheReadTokens, int cacheWriteTokens, int cacheWriteShortTokens,
+            int webSearchRequests, java.util.Map<String, long[]> otherModelShares, String lastServedModel, long startedAt, int iterationsUsed,
             Throwable cut, boolean viaJarvis) {
         if (inputTokens + outputTokens <= 0) {
             return;
         }
         try {
             TurnTokens recorded = new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                    outputTokens, cacheReadTokens, cacheWriteTokens);
+                    outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
             TurnExtras extras = new TurnExtras(webSearchRequests, 0L);
             // F-244 / SF-244-01 (D3) — un tour Jarvis coupé compte aussi à la journée de Jarvis (il manquait).
             if (viaJarvis && jarvis != null) {
@@ -8216,7 +8229,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                         Math.max(0L, System.currentTimeMillis() - startedAt), iterationsUsed,
                         "coupé (" + cut.getClass().getSimpleName() + ")", 0L, 0L, 0L, 0L,
                         inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, webSearchRequests, 0, 0,
-                        workspace.getTurnChantier(), null));
+                        workspace.getTurnChantier(), null, null, null, (long) cacheWriteShortTokens));
             }
             log.info("Tour d'atelier coupé : {} étape(s), {} tokens inscrits ({})", iterationsUsed,
                     inputTokens + outputTokens, cut.getClass().getSimpleName());
@@ -8723,7 +8736,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (subModel == null || subModel.isBlank() || subModel.equals(turnModel)) {
             return;
         }
-        long[] acc = shares.computeIfAbsent(subModel, k -> new long[4]);
+        long[] acc = shares.computeIfAbsent(subModel, k -> new long[5]);
         acc[0] += Math.max(0L, inputTokens - cacheReadTokens - cacheWriteTokens);
         acc[1] += outputTokens;
         acc[2] += cacheReadTokens;
@@ -10369,11 +10382,11 @@ public class AtelierChatService implements RelayInterruptTarget {
      * que le relevé du tour. {@code null} si le chiffrage échoue : on ne coupe pas sur un chiffre inconnu.
      */
     private java.math.BigDecimal spentUsd(long inputTokens, long outputTokens, long cacheReadTokens,
-            long cacheWriteTokens, long webSearchRequests) {
+            long cacheWriteTokens, long cacheWriteShortTokens, long webSearchRequests) {
         try {
             return quotaService.costOf(
                     new TurnTokens(Math.max(0L, inputTokens - cacheReadTokens - cacheWriteTokens), outputTokens,
-                            cacheReadTokens, cacheWriteTokens),
+                            cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens),
                     new TurnExtras(webSearchRequests, 0L), model);
         } catch (RuntimeException e) {
             return null;

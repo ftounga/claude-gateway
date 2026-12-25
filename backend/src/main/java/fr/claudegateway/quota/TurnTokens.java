@@ -16,10 +16,17 @@ package fr.claudegateway.quota;
  * @param inputTokens      tokens d'entrée facturés au plein tarif (hors cache)
  * @param outputTokens     tokens de sortie
  * @param cacheReadTokens  tokens servis depuis le cache
- * @param cacheWriteTokens tokens écrits dans le cache
+ * @param cacheWriteTokens tokens écrits dans le cache, toutes durées confondues
+ * @param cacheWriteShortTokens part de {@code cacheWriteTokens} écrite pour 5 minutes, à 1,25× l'entrée au
+ *                         lieu de 2× (F-315 / SF-315-01) ; déjà comprise dans le total
  */
 public record TurnTokens(long inputTokens, long outputTokens, long cacheReadTokens,
-        long cacheWriteTokens) {
+        long cacheWriteTokens, long cacheWriteShortTokens) {
+
+    /** Forme d'avant F-315 / SF-315-01 : toute l'écriture est à la durée d'une heure. */
+    public TurnTokens(long inputTokens, long outputTokens, long cacheReadTokens, long cacheWriteTokens) {
+        this(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, 0L);
+    }
 
     /** Tour sans cache — forme des chemins qui n'en rapportent pas ({@code /chat}, {@code /ask}). */
     public static TurnTokens of(long inputTokens, long outputTokens) {
@@ -33,6 +40,7 @@ public record TurnTokens(long inputTokens, long outputTokens, long cacheReadToke
         outputTokens = Math.max(0L, outputTokens);
         cacheReadTokens = Math.max(0L, cacheReadTokens);
         cacheWriteTokens = Math.max(0L, cacheWriteTokens);
+        cacheWriteShortTokens = Math.min(cacheWriteTokens, Math.max(0L, cacheWriteShortTokens));
     }
 
     /**

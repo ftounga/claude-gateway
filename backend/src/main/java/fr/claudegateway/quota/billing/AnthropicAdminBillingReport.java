@@ -81,13 +81,13 @@ public class AnthropicAdminBillingReport implements ProviderBillingReport {
             LocalDate day = dayOf(bucket);
             for (JsonNode r : bucket.path("results")) {
                 JsonNode creation = r.path("cache_creation");
-                long write = creation.path("ephemeral_5m_input_tokens").asLong(0L)
-                        + creation.path("ephemeral_1h_input_tokens").asLong(0L);
+                long shortWrite = creation.path("ephemeral_5m_input_tokens").asLong(0L);
+                long write = shortWrite + creation.path("ephemeral_1h_input_tokens").asLong(0L);
                 String key = r.path("api_key_id").asText("");
                 usage.add(new KeyUsage(day, key.isBlank() ? "(sans clé)" : key,
                         r.path("model").isMissingNode() || r.path("model").isNull() ? null : r.path("model").asText(),
                         r.path("uncached_input_tokens").asLong(0L), r.path("output_tokens").asLong(0L),
-                        r.path("cache_read_input_tokens").asLong(0L), write));
+                        r.path("cache_read_input_tokens").asLong(0L), write, shortWrite));
             }
         }
         return usage;

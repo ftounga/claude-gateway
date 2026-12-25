@@ -262,7 +262,7 @@ public class ProviderCostReconciliationService {
         for (ProviderBillingReport.KeyUsage u : billing.usageByKey(from, to)) {
             String k = u.day() + "|" + u.apiKeyId();
             BigDecimal cost = calculator.calculate(new TurnTokens(u.inputTokens(), u.outputTokens(),
-                    u.cacheReadTokens(), u.cacheWriteTokens()), u.model()).amountUsd();
+                    u.cacheReadTokens(), u.cacheWriteTokens(), u.cacheWriteShortTokens()), u.model()).amountUsd();
             amountByDayKey.merge(k, cost, BigDecimal::add);
             long[] acc = tokensByDayKey.computeIfAbsent(k, x -> new long[2]);
             acc[0] += u.inputTokens() + u.cacheReadTokens() + u.cacheWriteTokens();

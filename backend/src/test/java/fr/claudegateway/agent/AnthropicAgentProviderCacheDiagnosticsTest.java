@@ -36,7 +36,7 @@ class AnthropicAgentProviderCacheDiagnosticsTest {
         RestClient.Builder builder = RestClient.builder();
         server = MockRestServiceServer.bindTo(builder).build();
         AgentApiFeaturesProperties features = new AgentApiFeaturesProperties(null, null, null, null, null, null,
-                null, null, null, null, null, null, null, cacheDiagnostics);
+                null, null, null, null, null, null, null, cacheDiagnostics, null);
         provider = new AnthropicAgentProvider(properties, features, builder, null, w -> { });
     }
 

@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
  * {@link ProviderPricingProperties} pour l'écart assumé sur l'écriture de cache.</p>
  *
  * <pre>
- * coût ($) = (entrée×Pe + sortie×Ps + lecture_cache×Pc + écriture_cache×Pw) ÷ 1 000 000
+ * coût ($) = (entrée×Pe + sortie×Ps + lecture_cache×Pc + écriture_1h×Pw + écriture_5min×1,25×Pe) ÷ 1 000 000
  * </pre>
  *
  * <p>Chaque nature à son tarif, et le tarif du <b>modèle servi</b> : à volume égal, un tour d'Opus 5
@@ -80,7 +80,8 @@ public class ProviderCostCalculator {
         BigDecimal amount = cost(tokens.inputTokens(), rates.input())
                 .add(cost(tokens.outputTokens(), rates.output()))
                 .add(cost(tokens.cacheReadTokens(), rates.cacheRead()))
-                .add(cost(tokens.cacheWriteTokens(), rates.cacheWrite()))
+                .add(cost(tokens.cacheWriteTokens() - tokens.cacheWriteShortTokens(), rates.cacheWrite()))
+                .add(cost(tokens.cacheWriteShortTokens(), rates.cacheWriteShort()))
                 .add(extrasCost(extras))
                 .setScale(COST_SCALE, RoundingMode.HALF_UP);
         return new TurnCost(amount, TurnCost.Source.CALCULATED, model, pricing.pricingVersion(),
@@ -145,6 +146,7 @@ public class ProviderCostCalculator {
         long output = total.outputTokens();
         long read = total.cacheReadTokens();
         long write = total.cacheWriteTokens();
+        long shortWrite = total.cacheWriteShortTokens();
         BigDecimal amount = BigDecimal.ZERO;
         boolean fallback = false;
         for (Map.Entry<String, TurnTokens> other : otherModels.entrySet()) {
@@ -153,12 +155,13 @@ public class ProviderCostCalculator {
             output -= share.outputTokens();
             read -= share.cacheReadTokens();
             write -= share.cacheWriteTokens();
+            shortWrite -= share.cacheWriteShortTokens();
             TurnCost part = calculate(share, TurnExtras.NONE, other.getKey());
             amount = amount.add(part.amountUsd());
             fallback |= part.pricingFallback();
         }
         // La part du modèle demandé porte les dépenses hors tokens, une seule fois.
-        TurnCost own = calculate(new TurnTokens(input, output, read, write), extras, requestedModel);
+        TurnCost own = calculate(new TurnTokens(input, output, read, write, shortWrite), extras, requestedModel);
         amount = amount.add(own.amountUsd()).setScale(COST_SCALE, RoundingMode.HALF_UP);
         return new TurnCost(amount, TurnCost.Source.CALCULATED, recorded, pricing.pricingVersion(),
                 fallback || own.pricingFallback());
