@@ -121,6 +121,7 @@ public final class FileTools implements ToolExecutor {
                 case "glob" -> glob(input);
                 case "read_file_bytes" -> readFileBytes(requiredText(input, "path"), input);
                 case "write_file_bytes" -> writeFileBytes(requiredText(input, "path"), input);
+                case FileInsertion.TOOL -> FileInsertion.run(paths, requiredText(input, "path"), input);
                 default -> ToolOutcome.error("unsupported_tool",
                         "Outil non supporté par ce runner : " + tool);
             };
