@@ -114,7 +114,13 @@ export class CopyBlockComponent implements OnDestroy {
 
   /** Vrai si au moins un motif d'alerte est à montrer. */
   readonly hasAlert = computed(() => this.unverifiedLabel() !== null || this.alreadySentLabel() !== null
-    || !!this.factCheck()?.followUp || !!this.factCheck()?.singleFinding);
+    || !!this.factCheck()?.followUp || !!this.factCheck()?.singleFinding || this.unbackedCounts().length > 0);
+
+  /** Les totaux sans relevé valable (F-314 / SF-314-03), chacun avec sa raison. */
+  readonly unbackedCounts = computed(() => (this.factCheck()?.counts ?? []).filter((count) => !count.backed));
+
+  /** Les totaux adossés, dépliables sur leur relevé. */
+  readonly backedCounts = computed(() => (this.factCheck()?.counts ?? []).filter((count) => count.backed && count.releve));
 
   /** Les valeurs retrouvées dans une source, et lesquelles : une présence, pas une exactitude (SF-312-04). */
   readonly verifiedFacts = computed(() => {

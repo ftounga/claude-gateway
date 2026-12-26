@@ -116,6 +116,7 @@ class DatedCountServiceTest {
         String note = service(true).record(userId, workspace, input("./autre.sh", SUBJECT, "hors redirections"),
                 output("a.fr\nd.fr\n", 0, false));
 
+        assertThat(saved().getChangeNote()).startsWith("relevé du 21/12/2026 à 06:40 (1) : + ").contains("critères changés");
         assertThat(note).contains("+ 1 ajouté (d.fr)").contains("critères changés").contains("commande changée")
                 .contains("Commande précédente : ./liste.sh");
         assertThat(saved().getChangeKind()).isEqualTo(CountDelta.Kind.METHOD);

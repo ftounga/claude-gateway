@@ -34,4 +34,19 @@ describe('normalizeFactChecks (F-304 / SF-304-03)', () => {
     expect(normalizeFactChecks({ blocks: [{ index: 0, unverified: [{}, null], verified: 'x' }] }))
       .toEqual([{ index: 0, unverified: [], verified: [], alreadySent: null }]);
   });
+
+  it('lit les totaux et leur relevé, sauf ceux donnés par l’utilisateur (F-314)', () => {
+    const [block] = normalizeFactChecks({ blocks: [{ index: 0, counts: [
+      { text: '14 sites', status: 'BACKED', detail: 'd', releve: { subject: 'sites ouverts', total: 14, criteria: 'code 200',
+        command: './l.sh', atLabel: '23/12/2026 à 10:39', change: '+ 4 ajoutés', elements: ['a.fr', 3], moreElements: 12 } },
+      { text: '9 comptes', status: 'MISSING', detail: 'aucun relevé' },
+      { text: '5 tickets', status: 'SAID' }, {}, null,
+    ] }] });
+
+    expect(block.counts).toEqual([
+      { text: '14 sites', backed: true, detail: 'd', releve: { subject: 'sites ouverts', criteria: 'code 200', command: './l.sh',
+        atLabel: '23/12/2026 à 10:39', change: '+ 4 ajoutés', group: null, elements: ['a.fr'], moreElements: 12 } },
+      { text: '9 comptes', backed: false, detail: 'aucun relevé', releve: null },
+    ]);
+  });
 });

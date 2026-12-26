@@ -348,9 +348,14 @@ public final class CountCheck {
             if (f.group() != null) {
                 source.put("group", f.group());
             }
+            if (c.getChangeNote() != null) {
+                source.put("change", c.getChangeNote());
+            }
+            List<String> counted = CountListing.fromJson(c.getElements()).stream()
+                    .filter(e -> f.group() == null || f.group().equals(e.group())).map(CountListing.Element::text).toList();
             ArrayNode elements = source.putArray("elements");
-            CountListing.fromJson(c.getElements()).stream().filter(e -> f.group() == null || f.group().equals(e.group()))
-                    .limit(SHOWN_ELEMENTS).forEach(e -> elements.add(e.text()));
+            counted.stream().limit(SHOWN_ELEMENTS).forEach(elements::add);
+            source.put("moreElements", Math.max(0, counted.size() - SHOWN_ELEMENTS));
         }
         return node;
     }

@@ -146,7 +146,22 @@ class CountCheckTest {
         assertThat(source.path("total").asInt()).isEqualTo(9);
         assertThat(source.path("command").asText()).isEqualTo("./liste.sh");
         assertThat(source.path("elements")).hasSize(9);
+        assertThat(source.path("moreElements").asInt()).isZero();
+        assertThat(source.has("change")).isFalse();
         assertThat(CountCheck.attachTo("{\"x\":1}", CountCheck.Verdict.EMPTY)).isEqualTo("{\"x\":1}");
         assertThat(CountCheck.mergeInto(null, CountCheck.Verdict.EMPTY)).isNull();
+    }
+
+    @Test
+    void theReportSaysTheChangeAndHowManyElementsAreNotShown() {
+        DatedCount large = count(SUBJECT, "2026-12-23T09:30:00Z", sites(203));
+        large.setChangeNote("relevé du 21/12/2026 à 06:40 (200) : + 3 ajoutés");
+
+        JsonNode source = CountCheck.mergeInto(null, check("Il reste 203 sites joignables en direct.", List.of(large)))
+                .at("/blocks/0/counts/0/releve");
+
+        assertThat(source.path("change").asText()).endsWith("+ 3 ajoutés");
+        assertThat(source.path("elements")).hasSize(200);
+        assertThat(source.path("moreElements").asInt()).isEqualTo(3);
     }
 }

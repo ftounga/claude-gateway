@@ -116,7 +116,9 @@ public class DatedCountService {
             DatedCount saved = counts.save(DatedCount.builder().userId(userId).workspaceId(workspace.getId())
                     .hostId(workspace.getHostId()).subject(subject).criteria(criteria).command(command)
                     .total(reading.elements().size()).elements(CountListing.toJson(elements))
-                    .changeKind(delta.kind()).takenAt(OffsetDateTime.ofInstant(now, PARIS)).build());
+                    .changeKind(delta.kind()).changeNote(previous == null ? null : "relevé du "
+                            + CountCheck.when(previous.getTakenAt()) + " (" + previous.getTotal() + ") : " + delta.describe())
+                    .takenAt(OffsetDateTime.ofInstant(now, PARIS)).build());
             log.info("Relevé enregistré : total={}, écart={} (workspace={})", saved.getTotal(), delta.kind(),
                     workspace.getId());
             return note(saved, previous, delta, reading, neighbours(recent, subject));

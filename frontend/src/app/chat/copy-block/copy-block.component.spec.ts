@@ -308,6 +308,27 @@ describe('CopyBlockComponent', () => {
       expect(host().querySelector('.copy-block-already-sent')).toBeNull();
     });
 
+    it('total adossé : son relevé se déplie, avec critères, écart, commande et éléments (F-314)', () => {
+      show({ ...clean, counts: [{ text: '14 sites', backed: true, detail: null, releve: {
+        subject: 'sites ouverts', criteria: 'code 200', command: './l.sh', atLabel: '23/12/2026 à 10:39',
+        change: '+ 4 ajoutés (a.fr)', group: null, elements: ['a.fr', 'b.fr'], moreElements: 12 } }] });
+      const count = host().querySelector('.copy-block-count') as HTMLDetailsElement;
+      expect(count.open).toBeFalse();
+      expect(count.querySelector('summary')?.textContent).toBe('14 sites : relevé du 23/12/2026 à 10:39');
+      for (const part of ['sites ouverts', 'code 200', '+ 4 ajoutés (a.fr)', './l.sh', 'a.fr, b.fr et 12 autres']) {
+        expect(count.textContent).toContain(part);
+      }
+      expect(host().querySelector('.copy-block-unverified')).toBeNull();
+    });
+
+    it('total sans relevé : averti avec sa raison, la copie reste possible (F-314)', () => {
+      show({ ...clean, counts: [{ text: '9 comptes', backed: false, detail: '« 9 comptes » — aucun relevé ne porte ce total', releve: null }] });
+      expect(host().querySelector('.copy-block-unbacked-count')?.textContent)
+        .toBe('Total sans relevé : « 9 comptes » — aucun relevé ne porte ce total');
+      expect(host().querySelector('.copy-block-count')).toBeNull();
+      expect((host().querySelector('.copy-button') as HTMLButtonElement).disabled).toBeFalse();
+    });
+
     it('doublon : « Déjà envoyé », avec ou sans date', () => {
       show({ ...clean, alreadySent: { title: 'à Paul', atLabel: '18/12 23:44' } });
       expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé le 18/12 23:44 (à Paul)');

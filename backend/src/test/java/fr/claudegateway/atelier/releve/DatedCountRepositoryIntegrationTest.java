@@ -50,6 +50,11 @@ class DatedCountRepositoryIntegrationTest {
                     assertThat(c.getTotal()).isEqualTo(3);
                     assertThat(CountListing.fromJson(c.getElements())).extracting(CountListing.Element::text).contains("été.fr");
                 });
+        // SF-314-03 : l'écart en clair est écrit avec le relevé suivant, et relu.
+        service.record(ada.getUserId(), ada, input,
+                new RunnerCallResult(true, "", false, 0, 1L, null, null, null, "a.fr\nb.fr\n", false));
+        assertThat(counts.findTop200ByUserIdAndHostIdAndTakenAtAfterOrderByTakenAtDesc(ada.getUserId(), host,
+                java.time.OffsetDateTime.now().minusDays(1)).get(0).getChangeNote()).contains("(3) : − 1 retiré (été.fr)");
         assertThat(service.check(ada.getUserId(), ada, CONTRADICTED, List.of()).blocks().get(0).findings().get(0).status())
                 .isEqualTo(CountCheck.Status.CONTRADICTED);
         assertThat(service.check(bob.getUserId(), bob, CONTRADICTED, List.of()).blocks().get(0).findings().get(0).status())
