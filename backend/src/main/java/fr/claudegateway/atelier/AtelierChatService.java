@@ -5624,6 +5624,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (sentRibbonStore != null && sentRibbonJson != null && assistant != null && assistant.getId() != null) {
             sentRibbonStore.save(userId, assistant.getId(), sentRibbonJson);
         }
+        // F-313 / SF-313-01 : le relecteur indépendant, sur ses propres fils. Rend la main aussitôt, ne lève jamais.
+        if (messageReviewService != null && !workspace.isTeamsTerminal()) {
+            messageReviewService.reviewAfterTurn(userId, workspaceId, assistant, trace);
+        }
         // F-162 / SF-162-06 : embed la réponse de l'assistant pour le rappel sémantique — asynchrone,
         // best-effort (NONE par défaut ⇒ ne fait rien).
         embedForRecall(assistant);
@@ -10472,6 +10476,14 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setMessageFactGate(fr.claudegateway.atelier.factcheck.MessageFactGate gate) {
         this.messageFactGate = gate;
+    }
+
+    /** Le relecteur indépendant des messages prêts à partir (F-313 / SF-313-01) ; {@code null} = aucune relecture. */
+    private fr.claudegateway.atelier.review.MessageReviewService messageReviewService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMessageReviewService(fr.claudegateway.atelier.review.MessageReviewService service) {
+        this.messageReviewService = service;
     }
 
     /** Les appels d'outils du tour, pour la porte des faits (F-304 / SF-304-01). */

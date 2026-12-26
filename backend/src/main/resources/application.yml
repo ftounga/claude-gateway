@@ -315,6 +315,17 @@ app:
     # pas sur de son contenu » — incitation a la lecture-avant-edition, JAMAIS un refus (le disque
     # evite deja la corruption). COUPE-CIRCUIT : `false`.
     file-state-hints: ${APP_ATELIER_FILE_STATE_HINTS:true}
+    # Relecteur independant (F-313) : apres la reponse, un appel separe relit chaque bloc ```message/```mail sur les
+    # preuves de l'instant. OBSERVATION : enregistre sans rien montrer ; ACTIF : avertit avant l'envoi. Ne passer en
+    # ACTIF qu'apres la mesure de docs/ops/F-313-mesure-relecteur.md. COUPE-CIRCUIT : enabled=false.
+    message-review:
+      enabled: ${APP_MESSAGE_REVIEW_ENABLED:true}
+      mode: ${APP_MESSAGE_REVIEW_MODE:OBSERVATION}
+      # Vide => le modele de la Forge (app.atelier.model) : la justesse passe avant le cout.
+      model: ${APP_MESSAGE_REVIEW_MODEL:}
+      max-tokens: ${APP_MESSAGE_REVIEW_MAX_TOKENS:8000}
+      max-evidence-chars: ${APP_MESSAGE_REVIEW_MAX_EVIDENCE_CHARS:120000}
+      evidence-hours: ${APP_MESSAGE_REVIEW_EVIDENCE_HOURS:72}
     # Controle des faits d'un message pret a partir (F-304 / SF-304-01) : chaque heure, date, nombre, cle de
     # ticket ou etat d'un bloc ```message/```mail doit avoir ete relu (resultat d'outil ou parole de l'utilisateur)
     # dans la fenetre ; sinon une relance unique, puis le bandeau « Non verifie ». COUPE-CIRCUIT : `false`.
