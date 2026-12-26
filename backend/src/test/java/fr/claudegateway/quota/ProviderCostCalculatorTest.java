@@ -280,4 +280,31 @@ class ProviderCostCalculatorTest {
         assertThat(calculator.calculate(TurnTokens.of(0L, 0L), new TurnExtras(1L, 0L),
                 "claude-opus-5").amountUsd()).isEqualByComparingTo("0.010000");
     }
+
+    // ------------------------------------------------- F-315 / SF-315-01 : la durée réellement facturée
+
+    @Test
+    void aFiveMinuteWriteIsChargedAtItsOwnRate() {
+        // 1 M écrit, dont 750 k à 5 min : 250 k × 8 $ + 750 k × 5 $ = 5,75 $ (tarifs Opus 5.5, Anthropic et Bedrock).
+        assertThat(calculator.calculate(new TurnTokens(0L, 0L, 0L, 1_000_000L, 750_000L), "claude-opus-5-5")
+                .amountUsd()).isEqualByComparingTo("5.750000");
+        assertThat(calculator.calculate(new TurnTokens(0L, 0L, 0L, 1_000_000L), "claude-opus-5-5").amountUsd())
+                .isEqualByComparingTo("8.000000");
+    }
+
+    @Test
+    void theShortShareOfAnotherModelIsNotChargedTwice() {
+        // Total : 2 M écrits dont 1,5 M courts. Repli (Opus 4.8) : 1 M dont 1 M court => 6,25 $.
+        // Reste au modèle demandé : 1 M dont 0,5 M court => 4 $ + 2,5 $.
+        TurnCost cost = calculator.calculate(new TurnTokens(0L, 0L, 0L, 2_000_000L, 1_500_000L), TurnExtras.NONE,
+                "claude-opus-5-5", Map.of("claude-opus-4-8", new TurnTokens(0L, 0L, 0L, 1_000_000L, 1_000_000L)),
+                null);
+        assertThat(cost.amountUsd()).isEqualByComparingTo("12.750000");
+    }
+
+    @Test
+    void theShortShareNeverExceedsTheWrite() {
+        assertThat(new TurnTokens(0L, 0L, 0L, 10L, 50L).cacheWriteShortTokens()).isEqualTo(10L);
+        assertThat(new TurnTokens(0L, 0L, 0L, 10L, -1L).cacheWriteShortTokens()).isZero();
+    }
 }

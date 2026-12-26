@@ -26,7 +26,21 @@ public record TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String mod
         long maxContextTokens, long totalContextTokens, long firstPassCacheWrite,
         long laterCacheWrite, long inputTokens, long outputTokens, long cacheReadTokens,
         long cacheWriteTokens, int webSearchRequests, int runnerRefusals, int runnerBusyWaits,
-        Integer chantierNumber, Ribbon ribbon, Provider provider, Delegations delegations) {
+        Integer chantierNumber, Ribbon ribbon, Provider provider, Delegations delegations,
+        Long cacheWriteShortTokens) {
+
+    /** Forme d'avant F-315 / SF-315-01 : durée des écritures de cache non connue. */
+    public TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String model,
+            Instant occurredAt, long durationMs, int iterations, String stopCause,
+            long maxContextTokens, long totalContextTokens, long firstPassCacheWrite,
+            long laterCacheWrite, long inputTokens, long outputTokens, long cacheReadTokens,
+            long cacheWriteTokens, int webSearchRequests, int runnerRefusals, int runnerBusyWaits,
+            Integer chantierNumber, Ribbon ribbon, Provider provider, Delegations delegations) {
+        this(userId, workspaceId, hostId, model, occurredAt, durationMs, iterations, stopCause, maxContextTokens,
+                totalContextTokens, firstPassCacheWrite, laterCacheWrite, inputTokens, outputTokens, cacheReadTokens,
+                cacheWriteTokens, webSearchRequests, runnerRefusals, runnerBusyWaits, chantierNumber, ribbon, provider,
+                delegations, null);
+    }
 
     /** Forme d'avant F-296 / SF-296-03 : aucune délégation de lecture connue. */
     public TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String model,
@@ -38,7 +52,7 @@ public record TurnMeasure(UUID userId, UUID workspaceId, UUID hostId, String mod
         this(userId, workspaceId, hostId, model, occurredAt, durationMs, iterations, stopCause, maxContextTokens,
                 totalContextTokens, firstPassCacheWrite, laterCacheWrite, inputTokens, outputTokens, cacheReadTokens,
                 cacheWriteTokens, webSearchRequests, runnerRefusals, runnerBusyWaits, chantierNumber, ribbon, provider,
-                null);
+                (Delegations) null);
     }
 
     /**

@@ -21,11 +21,11 @@ Simulation, hypothèses et tableaux : `docs/features/F-310/SF-310-02-contexte-re
 
 À lire avant et après tout changement, sur deux périodes de même durée postérieures au 18/12/2026 : avant cette date, les rubans n'étaient presque pas rangés et la comparaison serait fausse. L'écriture du cache seule ne suffit pas : elle peut baisser pendant que la lecture et les reprises à froid augmentent.
 
-**Coût, cache, durée** (tarif Opus 5.5, en dollars par million de jetons : entrée 4, sortie 20, écriture 8, lecture 0,20)
+**Coût, cache, durée** (tarif Opus 5.5, en dollars par million de jetons : entrée 4, sortie 20, écriture 8 à 1 h et 5 à 5 min depuis F-315, lecture 0,20)
 
 ```sql
 SELECT date_trunc('day', occurred_at) AS jour, count(*) AS tours,
-       round(avg(input_tokens * 4 + output_tokens * 20 + cache_write_tokens * 8 + cache_read_tokens * 0.2) / 1e6, 2)
+       round(avg(input_tokens * 4 + output_tokens * 20 + cache_write_tokens * 8 - coalesce(cache_write_short_tokens, 0) * 3 + cache_read_tokens * 0.2) / 1e6, 2)
            AS cout_par_tour_usd,
        round(avg(cache_write_tokens)) AS ecriture_par_tour,
        round(avg(cache_read_tokens)) AS lecture_par_tour,

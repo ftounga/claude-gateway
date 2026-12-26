@@ -203,4 +203,15 @@ class UsageTurnCostIntegrationTest {
         assertThat(turns).hasSize(1);
         return turns.get(0);
     }
+
+    @Test
+    void theShortCacheWriteIsRecordedAndChargedAtItsRate() {
+        // F-315 / SF-315-01 : 1 M écrit, dont 800 k à 5 min : 200 k × 8 $ + 800 k × 5 $.
+        quotaService.recordUsage(userId, new TurnTokens(0L, 0L, 0L, 1_000_000L, 800_000L),
+                null, "claude-opus-5-5", null, null);
+
+        assertThat(onlyTurn().getCacheWriteTokens()).isEqualTo(1_000_000L);
+        assertThat(onlyTurn().getCacheWriteShortTokens()).isEqualTo(800_000L);
+        assertThat(onlyTurn().getProviderCostUsd()).isEqualByComparingTo("5.600000");
+    }
 }
