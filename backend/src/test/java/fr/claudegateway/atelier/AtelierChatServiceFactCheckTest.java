@@ -64,7 +64,7 @@ class AtelierChatServiceFactCheckTest {
                 new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true));
         service.setSkillCatalog(skills);
         service.setMessageFactGate(new fr.claudegateway.atelier.factcheck.MessageFactGate(messageRepository, null,
-                java.time.Clock.systemUTC(), true, 60, true));
+                java.time.Clock.systemUTC(), true, 60, true, true));
         when(byokKeyService.resolveActiveApiKey(userId)).thenReturn(Optional.empty());
         when(quotaService.currentUsage(userId)).thenReturn(
                 new fr.claudegateway.quota.UsageSnapshot(0L, 12_000_000L, 12_000_000L, null, null));
@@ -135,6 +135,20 @@ class AtelierChatServiceFactCheckTest {
 
         assertThat(result.reply()).isEqualTo(followUp);
         assertThat(result.factCheck().at("/blocks/0/followUp/state").asText()).isEqualTo("NON_LU");
+    }
+
+    /** SF-312-03 : un constat seul porte sa réserve à l'écran, sans un passage de plus. */
+    @Test
+    void aSingleFindingIsToldWithoutAnyExtraPass() {
+        String finding = "```message\nÀ : Paul Durand\nBonjour Paul, le site est bien fermé.\n```";
+        agentProvider.enqueueFinal(finding);
+        agentProvider.enqueueFinal("ne doit pas être demandé");
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "écris à Paul que c'est fermé");
+
+        assertThat(result.reply()).isEqualTo(finding);
+        assertThat(result.factCheck().at("/blocks/0/singleFinding").asText())
+                .isEqualTo("Bonjour Paul, le site est bien fermé.");
     }
 
     @Test
