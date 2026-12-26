@@ -10527,7 +10527,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             }
             for (AtelierToolTrace.Call call : step.calls()) {
                 calls.add(new fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall(call.name(), call.result(),
-                        call.error()));
+                        call.error(), call.input() == null ? null : call.input().toString()));
             }
         }
         return calls;

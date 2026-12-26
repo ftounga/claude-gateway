@@ -31,6 +31,13 @@ class MessageFactsTest {
     }
 
     @Test
+    @DisplayName("SF-312-03 : une durée n'est pas un compte (« sur 7 jours », « 7 days »)")
+    void durationsAreNotCounts() {
+        assertThat(MessageFacts.factsOf("0 requête sur 7 jours, 0 requests in 7 days")).isEmpty();
+        assertThat(MessageFacts.factsOf("5 sites sur 7")).isNotEmpty();
+    }
+
+    @Test
     @DisplayName("extraction : heures, dates, clés, nombres, états")
     void extractsEachKind() {
         List<Fact> facts = MessageFacts.factsOf("La bascule NEM-123 est prévue le 18/12 à 14h, puis 9h05 et 16:30:00. "
@@ -160,7 +167,7 @@ class MessageFactsTest {
         assertThat(MessageFacts.banner(Verdict.EMPTY)).isEmpty();
         assertThat(MessageFacts.logLine(v, true)).isEqualTo(
                 "Contrôle des faits : 1 bloc(s), 1 fait(s) non relu(s), 0 doublon(s), "
-                        + "0 relance(s) sans réponse vérifiée, relance=oui");
+                        + "0 relance(s) sans réponse vérifiée, 0 constat(s) à confirmer, relance=oui");
     }
 
     @Test

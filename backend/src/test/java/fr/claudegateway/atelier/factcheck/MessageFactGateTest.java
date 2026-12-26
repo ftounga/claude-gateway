@@ -45,7 +45,7 @@ class MessageFactGateTest {
     }
 
     private MessageFactGate gate(boolean enabled) {
-        return new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60, true);
+        return new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), enabled, 60, true, true);
     }
 
     private static AtelierMessage assistantWithResult(String result, Instant at) {
@@ -63,10 +63,10 @@ class MessageFactGateTest {
         when(repo.findTop200ByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtDesc(any(), any(), any()))
                 .thenReturn(List.of());
         assertThat(gate(true).check(userId, workspace, REPLY,
-                List.of(new MessageFactGate.TurnCall("bash", "start 14:00", false)), List.of("vas-y")).hasIssues())
+                List.of(new MessageFactGate.TurnCall("bash", "start 14:00", false, null)), List.of("vas-y")).hasIssues())
                 .isFalse();
         assertThat(gate(true).check(userId, workspace, REPLY,
-                List.of(new MessageFactGate.TurnCall("bash", "erreur 14:00", true)), List.of("vas-y")).hasIssues())
+                List.of(new MessageFactGate.TurnCall("bash", "erreur 14:00", true, null)), List.of("vas-y")).hasIssues())
                 .isTrue();
     }
 
@@ -125,7 +125,7 @@ class MessageFactGateTest {
     void sevenSitesNeverRead() {
         history(List.of(assistantWithResult("port 7 up, 12 lignes", NOW.minusSeconds(600))));
         MessageFacts.Verdict v = gate(true).check(userId, workspace, SEVEN,
-                List.of(new MessageFactGate.TurnCall("bash", "Paris\nLyon\nid=7", false)), List.of("préviens Paul"));
+                List.of(new MessageFactGate.TurnCall("bash", "Paris\nLyon\nid=7", false, null)), List.of("préviens Paul"));
         assertThat(v.hasIssues()).isTrue();
         assertThat(MessageFacts.relaunchMessage(v)).contains("nombre « 7 sites »");
     }
@@ -143,7 +143,7 @@ class MessageFactGateTest {
         history(List.of(recalled, said));
         for (String tool : List.of("recall", "set_plan", "write_file", "edit_file", "multi_edit")) {
             assertThat(gate(true).check(userId, workspace, SEVEN,
-                    List.of(new MessageFactGate.TurnCall(tool, "il reste 7 sites", false)), List.of("préviens Paul"))
+                    List.of(new MessageFactGate.TurnCall(tool, "il reste 7 sites", false, null)), List.of("préviens Paul"))
                     .hasIssues()).as(tool).isTrue();
         }
     }
@@ -153,7 +153,7 @@ class MessageFactGateTest {
     void sevenSitesCounted() {
         history(List.of());
         assertThat(gate(true).check(userId, workspace, SEVEN,
-                List.of(new MessageFactGate.TurnCall("bash", "7\n", false)), List.of("préviens Paul")).hasIssues())
+                List.of(new MessageFactGate.TurnCall("bash", "7\n", false, null)), List.of("préviens Paul")).hasIssues())
                 .isFalse();
     }
 
@@ -218,7 +218,7 @@ class MessageFactGateTest {
         // La conversation lue pendant le tour : plus rien à signaler.
         MessageFacts.Verdict read = gate.check(userId, workspace, FOLLOW_UP,
                 List.of(new MessageFactGate.TurnCall("teams_conversation_ouverte",
-                        "Conversation Teams « DURAND Paul » — 1 message\n— Moi, 17/12 10:00 :\nBonjour", false)), List.of());
+                        "Conversation Teams « DURAND Paul » — 1 message\n— Moi, 17/12 10:00 :\nBonjour", false, null)), List.of());
         assertThat(read.hasIssues()).isFalse();
         assertThat(MessageFacts.toJson(read).at("/blocks/0/followUp").isMissingNode()).isTrue();
     }
@@ -245,7 +245,7 @@ class MessageFactGateTest {
     @DisplayName("SF-312-02 : coupe-circuit follow-up=false ⇒ aucun contrôle de relance")
     void followUpOff() {
         history(List.of());
-        MessageFactGate gate = new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), true, 60, false);
+        MessageFactGate gate = new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), true, 60, false, true);
         assertThat(MessageFacts.toJson(gate.check(userId, workspace, FOLLOW_UP, List.of(), List.of()))
                 .at("/blocks/0/followUp").isMissingNode()).isTrue();
     }
@@ -260,6 +260,40 @@ class MessageFactGateTest {
         known(new MessageFacts.Sent("à Paul", NOW.minusSeconds(86_400),
                 "Bonjour Paul, je reviens vers toi sur mes questions d'accès, tu as pu regarder ?", "Paul Durand", null));
         assertThat(gate(true).check(userId, workspace, FOLLOW_UP, List.of(), List.of()).duplicateCount()).isOne();
+    }
+
+    private static final String FINDING = "```message\nÀ : Paul Durand\nLe site est fermé.\n```";
+
+    private static MessageFactGate.TurnCall ran(String command) {
+        return new MessageFactGate.TurnCall("bash", "503, site fermé", false, "{\"command\":\"" + command + "\"}");
+    }
+
+    @Test
+    @DisplayName("SF-312-03 : un seul curl ⇒ constat à confirmer, sans relance de l'agent ; deux voies et un témoin ⇒ rien")
+    void singleFinding() {
+        history(List.of());
+        MessageFactGate.TurnCall curl = ran("curl -I https://app.example.org");
+        MessageFacts.Verdict v = gate(true).check(userId, workspace, FINDING, List.of(curl), List.of());
+        assertThat(v.hasIssues()).isFalse();
+        assertThat(MessageFacts.banner(v)).isEmpty();
+        assertThat(MessageFacts.toJson(v).at("/blocks/0/singleFinding").asText()).isEqualTo("Le site est fermé.");
+
+        assertThat(gate(true).check(userId, workspace, FINDING, List.of(curl, ran("aws elbv2 describe-rules"),
+                ran("curl -I https://temoin.example.org # témoin")), List.of()).findingCount()).isZero();
+        MessageFactGate off = new MessageFactGate(repo, exchanges, Clock.fixed(NOW, ZoneOffset.UTC), true, 60, true,
+                false);
+        assertThat(off.check(userId, workspace, FINDING, List.of(curl), List.of()).findingCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("SF-312-03 : tour déjà relancé pour un fait ⇒ le constat est joint à la relance")
+    void singleFindingJoinsAnExistingRelaunch() {
+        history(List.of());
+        MessageFacts.Verdict v = gate(true).check(userId, workspace,
+                "```message\nÀ : Paul\nLe site est fermé depuis 14:37.\n```", List.of(), List.of());
+        assertThat(v.hasIssues()).isTrue();
+        assertThat(MessageFacts.relaunchMessage(v)).contains("constat sans seconde voie ni témoin", "14:37",
+                "deux voies de lecture et un témoin");
     }
 
     @Test
