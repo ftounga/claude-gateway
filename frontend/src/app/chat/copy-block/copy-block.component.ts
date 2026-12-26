@@ -79,11 +79,11 @@ export class CopyBlockComponent implements OnDestroy {
 
   /**
    * F-304 / SF-304-03 — le contrôle des faits du bloc : ce que rien n'a relu, ce qui est déjà parti, et la source
-   * des faits relus. `null` (défaut) : rien n'est affiché. N'empêche ni la copie ni l'envoi.
+   * des valeurs retrouvées. `null` (défaut) : rien n'est affiché. N'empêche ni la copie ni l'envoi.
    */
   readonly factCheck = input<MessageFactCheck | null>(null);
 
-  /** « heure « 14:00 », ticket « NEM-12 » », ou `null` si tout est relu. */
+  /** « heure « 14:00 », ticket « NEM-12 » », ou `null` si tout est retrouvé. */
   readonly unverifiedLabel = computed(() => {
     const facts = this.factCheck()?.unverified ?? [];
     return facts.length > 0 ? facts.map((fact) => `${fact.label} « ${fact.text} »`).join(', ') : null;
@@ -95,18 +95,37 @@ export class CopyBlockComponent implements OnDestroy {
     if (!sent) {
       return null;
     }
-    return `${sent.atLabel ? ` le ${sent.atLabel}` : ''}${sent.title ? ` (${sent.title})` : ''}`;
+    return `${sent.atLabel ? ` le ${sent.atLabel}` : ''}${sent.title ? ` (${sent.title})` : ''}${
+      sent.terminal ? `, terminal « ${sent.terminal} »` : ''}`;
   });
 
-  /** « 3 faits relus » et le détail « 14:00 — lu par bash, 18/12 10:32 », ou `null` si aucun. */
+  /** F-312 / SF-312-04 — « le 15/12 13:10 (terminal « accès ») » si la personne relancée a déjà répondu. */
+  readonly repliedLabel = computed(() => {
+    const followUp = this.factCheck()?.followUp;
+    if (followUp?.state !== 'REPONDU') {
+      return null;
+    }
+    return `${followUp.atLabel ? ` le ${followUp.atLabel}` : ''}${
+      followUp.terminal ? ` (terminal « ${followUp.terminal} »)` : ''}`;
+  });
+
+  /** F-312 / SF-312-04 — relance dont personne n'a cherché la réponse. */
+  readonly replyUnchecked = computed(() => this.factCheck()?.followUp?.state === 'NON_LU');
+
+  /** Vrai si au moins un motif d'alerte est à montrer. */
+  readonly hasAlert = computed(() => this.unverifiedLabel() !== null || this.alreadySentLabel() !== null
+    || !!this.factCheck()?.followUp || !!this.factCheck()?.singleFinding);
+
+  /** Les valeurs retrouvées dans une source, et lesquelles : une présence, pas une exactitude (SF-312-04). */
   readonly verifiedFacts = computed(() => {
     const facts = this.factCheck()?.verified ?? [];
     if (facts.length === 0) {
       return null;
     }
     return {
-      label: facts.length === 1 ? '1 fait relu' : `${facts.length} faits relus`,
-      detail: facts.map((fact) => `${fact.text} — ${fact.source}${fact.atLabel ? `, ${fact.atLabel}` : ''}`).join('\n'),
+      label: facts.length === 1 ? '1 valeur retrouvée dans les sources'
+        : `${facts.length} valeurs retrouvées dans les sources`,
+      detail: 'Présence contrôlée, pas l’exactitude.\n' + facts.map((fact) => `${fact.text} — ${fact.source}${fact.atLabel ? `, ${fact.atLabel}` : ''}`).join('\n'),
     };
   });
 
