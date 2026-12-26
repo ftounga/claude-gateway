@@ -34,12 +34,12 @@ présentée comme prête.
 
 ## Critères d'acceptation
 
-- [ ] Relance sans lecture de l'heure, Teams lisible ⇒ une relance de l'agent, qui nomme l'outil de lecture.
-- [ ] Idem, Teams non lisible ⇒ aucun passage de plus, `followUp.state = NON_LU`.
-- [ ] Réponse reçue dans un autre terminal du poste ⇒ `REPONDU` avec sa date.
-- [ ] Conversation lue dans le tour sans réponse ⇒ aucune mention.
-- [ ] Un message qui n'est pas une relance n'est jamais concerné.
-- [ ] Autre poste / autre utilisateur jamais lus.
+- [x] Relance sans lecture de l'heure, Teams lisible ⇒ une relance de l'agent, qui nomme l'outil de lecture.
+- [x] Idem, Teams non lisible ⇒ aucun passage de plus, `followUp.state = NON_LU`.
+- [x] Réponse reçue dans un autre terminal du poste ⇒ `REPONDU` avec sa date.
+- [x] Conversation lue dans le tour sans réponse ⇒ aucune mention.
+- [x] Un message qui n'est pas une relance n'est jamais concerné.
+- [x] Autre poste / autre utilisateur jamais lus.
 
 ## Hors périmètre
 
