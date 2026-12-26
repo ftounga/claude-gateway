@@ -74,7 +74,7 @@
       {{ copied() ? 'Copié' : 'Copier' }}
     </button>
   </header>
-  @if (isMessage() && (unverifiedLabel() !== null || alreadySentLabel() !== null)) {
+  @if (isMessage() && hasAlert()) {
     <!-- F-304 / SF-304-03 : ce que rien n'a relu, ou ce qui est déjà parti. L'utilisateur garde la main. -->
     <div class="copy-block-unverified" role="note">
       <mat-icon aria-hidden="true">warning</mat-icon>
@@ -83,6 +83,19 @@
           <p class="copy-block-already-sent"><strong>Déjà envoyé</strong>{{ label }}</p>
         } @else if (alreadySentLabel() !== null) {
           <p class="copy-block-already-sent"><strong>Déjà envoyé</strong></p>
+        }
+        @if (repliedLabel() !== null) {
+          <p class="copy-block-replied"><strong>A déjà répondu</strong>{{ repliedLabel() }}</p>
+        }
+        @if (replyUnchecked()) {
+          <p class="copy-block-reply-unchecked"><strong>Relance</strong> : réponse éventuelle non vérifiée</p>
+        }
+        @if (factCheck()?.singleFinding; as finding) {
+          <p
+            class="copy-block-single-finding"
+            tabindex="0"
+            matTooltip="Il manque une seconde voie ou un témoin"
+          ><strong>Constat à confirmer</strong> : « {{ finding }} »</p>
         }
         @if (unverifiedLabel(); as label) {
           <p class="copy-block-unverified-facts"><strong>Non vérifié</strong> : {{ label }}</p>

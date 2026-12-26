@@ -315,15 +315,38 @@ describe('CopyBlockComponent', () => {
       expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé');
     });
 
-    it('tout relu : « N faits relus » et leurs sources, sans alerte', () => {
+    it('valeurs retrouvées : une présence dans les sources, jamais une garantie', () => {
       show({ ...clean, verified: [
         { text: '14:00', source: 'lu par bash', atLabel: '18/12 10:32' },
         { text: '68', source: 'dit par vous', atLabel: null },
       ] });
       expect(host().querySelector('.copy-block-unverified')).toBeNull();
       const mention = host().querySelector('.copy-block-verified span');
-      expect(mention?.textContent).toContain('2 faits relus');
+      expect(mention?.textContent).toContain('2 valeurs retrouvées dans les sources');
+      expect(host().querySelector('.copy-block-verified')?.textContent).not.toContain('relu');
+      expect(mention?.getAttribute('aria-label')).toContain('Présence contrôlée, pas l’exactitude.');
       expect(mention?.getAttribute('aria-label')).toContain('14:00 — lu par bash, 18/12 10:32');
+    });
+
+    it('SF-312-04 — relance : déjà répondu, ou réponse non vérifiée', () => {
+      show({ ...clean, followUp: { state: 'REPONDU', atLabel: '15/12 13:10', terminal: 'accès' } });
+      expect(host().querySelector('.copy-block-replied')?.textContent)
+        .toContain('A déjà répondu le 15/12 13:10 (terminal « accès »)');
+      expect(host().querySelector('.copy-block-reply-unchecked')).toBeNull();
+      show({ ...clean, followUp: { state: 'NON_LU', atLabel: null, terminal: null } });
+      expect(host().querySelector('.copy-block-reply-unchecked')?.textContent)
+        .toContain('Relance : réponse éventuelle non vérifiée');
+      expect(host().querySelector('.copy-block-replied')).toBeNull();
+    });
+
+    it('SF-312-04 — constat à confirmer et terminal d’un doublon', () => {
+      show({ ...clean, singleFinding: 'Le site est fermé.' });
+      expect(host().querySelector('.copy-block-single-finding')?.textContent)
+        .toContain('Constat à confirmer : « Le site est fermé. »');
+      show({ ...clean, alreadySent: { title: 'à Paul', atLabel: '18/12 23:44', terminal: 'accès' } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent)
+        .toContain('Déjà envoyé le 18/12 23:44 (à Paul), terminal « accès »');
+      expect(host().querySelector('.copy-block-single-finding')).toBeNull();
     });
 
     it('sans verdict : rien', () => {

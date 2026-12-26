@@ -52,6 +52,14 @@ public class AtelierThreadContextService {
         this.semanticRecall = semanticRecall;
     }
 
+    /** Seuils du contexte (F-310 / SF-310-02), par mutateur ; absents = la règle d'avant. */
+    private AtelierContextProperties contextProperties;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContextProperties(AtelierContextProperties contextProperties) {
+        this.contextProperties = contextProperties;
+    }
+
     /**
      * L'état mémoire du fil courant du projet.
      *
@@ -81,7 +89,9 @@ public class AtelierThreadContextService {
                 .map(summary -> !summary.isBlank())
                 .orElse(false);
 
-        int triggerTokens = compactionProperties.triggerTokens();
+        // F-310 / SF-310-02 : le seuil réellement en vigueur.
+        int realTrigger = contextProperties == null ? 0 : contextProperties.summaryTriggerTokens();
+        int triggerTokens = realTrigger > 0 ? realTrigger : compactionProperties.triggerTokens();
         int fillPercent = triggerTokens <= 0
                 ? 0
                 : (int) Math.min(100L, Math.round(contextTokens * 100.0 / triggerTokens));

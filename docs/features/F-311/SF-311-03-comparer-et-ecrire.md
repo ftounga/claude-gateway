@@ -17,10 +17,10 @@ livrables qu'elle contredit.
    le sujet concerné) : lecture directe de `STATE.md` et `PLAN-ACTION.md`.
 3. Un appel au modèle compare. « Déjà » n'est accepté que si la ligne désignée existe. Une seule écriture dans
    `STATE.md` : les lignes nouvelles en tête de la section « Décisions notées automatiquement », et la marque
-   « ⟶ corrigé le JJ/MM/AAAA, voir « Décisions notées automatiquement » » en fin des lignes contredites (3 par note au plus).
+   « (corrigé le JJ/MM/AAAA, voir « Décisions notées automatiquement ») » en fin des lignes contredites (3 par note au plus).
 4. Section absente ⇒ créée avant la deuxième section du fichier : le statut reste en tête, et la section reste dans la
    partie que l'agent reçoit à chaque tour.
-5. Livrables contredits : pages publiées et fichiers HTML du sujet des 30 derniers jours où l'ancienne valeur est
+5. Livrables contredits : pages publiées des 30 derniers jours et 12 fichiers HTML les plus récents, du sujet et du terminal, où l'ancienne valeur est
    écrite à côté d'au moins deux mots distinctifs de la note ; les PDF et images de même nom sont ajoutés.
 
 Format : `- 22/12/2026 21:12 : <note> — remplace : « <ancienne valeur> » (dit par l'utilisateur, terminal « x ») [sujet à confirmer]`.
@@ -53,11 +53,11 @@ Modifier un livrable ; lire le contenu d'un PDF ou d'une image ; créer une fich
 
 ## Valeurs initiales
 
-`app.atelier.decision-notes.reconcile-model` = `claude-sonnet-5-5` ; `max-wait-minutes` = 120.
+`app.atelier.decision-notes.reconcile-model` = `claude-sonnet-5-5` ; attente maximale de tout le poste : 2 h.
 
 ## Contraintes de validation
 
-40 notes par passage et par sujet ; extrait de fiche ≤ 24 000 caractères ; 8 livrables nommés au plus.
+15 notes par passage et par sujet ; extrait de fiche ≤ 24 000 caractères ; 8 livrables nommés au plus.
 
 ## Technique
 
