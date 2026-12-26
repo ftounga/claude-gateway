@@ -5,11 +5,14 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -51,15 +54,28 @@ public class MessageFactGate {
     private final Clock clock;
     private final boolean enabled;
     private final int windowMinutes;
+    private final boolean followUp;
+    private final boolean secondFinding;
+    private fr.claudegateway.teamsuia.TeamsUiaService teams;
 
     public MessageFactGate(AtelierMessageRepository messages, HostExchanges exchanges, Clock clock,
             @Value("${app.atelier.message-check.enabled:true}") boolean enabled,
-            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes) {
+            @Value("${app.atelier.message-check.window-minutes:60}") int windowMinutes,
+            @Value("${app.atelier.message-check.follow-up:true}") boolean followUp,
+            @Value("${app.atelier.message-check.second-finding:true}") boolean secondFinding) {
         this.messages = messages;
         this.exchanges = exchanges;
         this.clock = clock;
         this.enabled = enabled;
         this.windowMinutes = Math.max(5, Math.min(1440, windowMinutes));
+        this.followUp = followUp;
+        this.secondFinding = secondFinding;
+    }
+
+    /** Dit si Teams est lisible sur le poste (F-312 / SF-312-02) ; absent ⇒ jamais lisible. */
+    @Autowired(required = false)
+    void setTeams(fr.claudegateway.teamsuia.TeamsUiaService teams) {
+        this.teams = teams;
     }
 
     /** Vrai si la porte s'applique à ce terminal (hors terminal Teams, coupe-circuit levé). */
@@ -67,8 +83,8 @@ public class MessageFactGate {
         return enabled && workspace != null && !workspace.isTeamsTerminal();
     }
 
-    /** Un appel d'outil du tour en cours : son nom, son résultat, s'il est en erreur. */
-    public record TurnCall(String name, String result, boolean error) {
+    /** Un appel d'outil du tour en cours : son nom, son résultat, s'il est en erreur, son entrée (JSON). */
+    public record TurnCall(String name, String result, boolean error, String input) {
     }
 
     /**
@@ -82,11 +98,13 @@ public class MessageFactGate {
         if (!isActiveFor(workspace) || reply == null || !reply.contains("```")) {
             return MessageFacts.Verdict.EMPTY;
         }
-        if (MessageBlocks.parse(reply).isEmpty()) {
+        List<MessageBlocks.Block> blocks = MessageBlocks.parse(reply);
+        if (blocks.isEmpty()) {
             return MessageFacts.Verdict.EMPTY;
         }
         Instant now = clock.instant();
         List<MessageFacts.Source> sources = new ArrayList<>();
+        List<String> commands = new ArrayList<>();
         for (String text : turnUserTexts == null ? List.<String>of() : turnUserTexts) {
             if (text != null && !text.isBlank()) {
                 sources.add(new MessageFacts.Source(text, USER_LABEL, now));
@@ -98,17 +116,79 @@ public class MessageFactGate {
             TurnCall call = calls.get(i);
             if (isReading(call.name(), call.result(), call.error())) {
                 sources.add(new MessageFacts.Source(call.result(), readLabel(call.name()), now));
+                addCommand(commands, call.input());
             }
         }
-        sources.addAll(historySources(userId, workspace, now));
+        sources.addAll(historySources(userId, workspace, now, commands));
         int offset = PARIS.getRules().getOffset(now).getTotalSeconds() / 3600;
         HostExchanges.Exchanges known = exchanges == null ? HostExchanges.Exchanges.EMPTY
                 : exchanges.of(userId, workspace, now);
-        return MessageFacts.check(reply, sources, known.sent(), offset);
+        return MessageFacts.check(reply, sources, known.sent(), offset)
+                .with(followUps(userId, workspace, blocks, sources, known, now), findings(blocks, commands));
     }
 
-    /** Résultats d'outils et paroles de l'utilisateur de la fenêtre, du plus récent au plus ancien. Jamais d'exception. */
-    private List<MessageFacts.Source> historySources(UUID userId, Workspace workspace, Instant now) {
+    /** Le constat sans seconde voie ni témoin de chaque bloc (F-312 / SF-312-03), par rang de bloc. */
+    private Map<Integer, String> findings(List<MessageBlocks.Block> blocks, List<String> commands) {
+        Map<Integer, String> out = new HashMap<>();
+        if (secondFinding) {
+            for (MessageBlocks.Block block : blocks) {
+                String finding = Findings.unsupported(block.body(), commands);
+                if (finding != null) {
+                    out.put(block.index(), finding);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addCommand(List<String> commands, String input) {
+        if (input != null) {
+            commands.add(input);
+        }
+    }
+
+    /** Ce qui manque à chaque relance de la réponse (F-312 / SF-312-02), par rang de bloc. */
+    private Map<Integer, FollowUps.FollowUp> followUps(UUID userId, Workspace workspace,
+            List<MessageBlocks.Block> blocks, List<MessageFacts.Source> sources, HostExchanges.Exchanges known,
+            Instant now) {
+        if (!followUp || blocks.stream().noneMatch(b -> FollowUps.isFollowUp(b.body()))) {
+            return Map.of();
+        }
+        List<TeamsExcerpts.Conversation> conversations = new ArrayList<>(known.conversations());
+        for (MessageFacts.Source source : sources) { // lues par l'agent, ou collées dans la demande du tour
+            conversations.addAll(TeamsExcerpts.parse(source.text(), source.at(), null));
+        }
+        boolean readable = teamsReadable(userId, workspace);
+        Map<Integer, FollowUps.FollowUp> out = new HashMap<>();
+        for (MessageBlocks.Block block : blocks) {
+            FollowUps.FollowUp missing = FollowUps.check(block, conversations, sources, known.sent(),
+                    now.minusSeconds(60L * windowMinutes), readable);
+            if (missing != null) {
+                out.put(block.index(), missing);
+            }
+        }
+        return out;
+    }
+
+    /** Teams est lisible maintenant sur le poste du terminal. Sans appel au poste ; dans le doute, non. */
+    private boolean teamsReadable(UUID userId, Workspace workspace) {
+        if (teams == null || !workspace.isRunnerTarget() || workspace.getHostId() == null) {
+            return false;
+        }
+        try {
+            return teams.availability(userId, workspace.getHostId()).ready();
+        } catch (RuntimeException ex) {
+            return false;
+        }
+    }
+
+    /**
+     * Résultats d'outils et paroles de l'utilisateur de la fenêtre, du plus récent au plus ancien. Jamais d'exception.
+     *
+     * @param commands reçoit l'entrée de chaque lecture (SF-312-03)
+     */
+    private List<MessageFacts.Source> historySources(UUID userId, Workspace workspace, Instant now,
+            List<String> commands) {
         List<MessageFacts.Source> out = new ArrayList<>();
         try {
             OffsetDateTime since = OffsetDateTime.ofInstant(now.minusSeconds(60L * windowMinutes), PARIS);
@@ -130,6 +210,7 @@ public class MessageFactGate {
                             AtelierToolTrace.Call call = stepCalls.get(c);
                             if (isReading(call.name(), call.result(), call.error())) {
                                 out.add(new MessageFacts.Source(call.result(), readLabel(call.name()), at));
+                                addCommand(commands, call.input() == null ? null : call.input().toString());
                             }
                         }
                     }
