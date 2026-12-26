@@ -67,7 +67,8 @@ describe('DecisionNotesFeed (F-311 / SF-311-04)', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  it('relit après la fin d’un tour, puis tant qu’une note attend', fakeAsync(() => {
+  it('relit après la fin d’un tour, puis tant qu’une note attend et que l’onglet est visible', fakeAsync(() => {
+    const hidden = spyOnProperty(document, 'hidden', 'get').and.returnValue(false);
     feed.open('w-1');
     http.expectOne(url('w-1')).flush([]);
     feed.turnEnded();
@@ -76,6 +77,10 @@ describe('DecisionNotesFeed (F-311 / SF-311-04)', () => {
     expect(feed.of('m-1').length).toBe(1);
     tick(285_000);
     http.match(url('w-1')).forEach((r) => r.flush([note({ status: 'A_ECRIRE' })]));
+    hidden.and.returnValue(true);
+    tick(DecisionNotesFeed.WAITING_MS);
+    http.expectNone(url('w-1'));
+    hidden.and.returnValue(false);
     tick(DecisionNotesFeed.WAITING_MS);
     http.expectOne(url('w-1')).flush([note()]);
     tick(DecisionNotesFeed.WAITING_MS * 2);
