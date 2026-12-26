@@ -325,6 +325,8 @@ app:
       host-wide: ${APP_ATELIER_MESSAGE_CHECK_HOST_WIDE:true}
       # Relance sans lecture de la conversation dans l'heure, ou deja repondue (F-312 / SF-312-02).
       follow-up: ${APP_ATELIER_MESSAGE_CHECK_FOLLOW_UP:true}
+      # Constat (ouvert, ferme, protege...) sans seconde voie ni temoin : reserve a l'ecran (F-312 / SF-312-03).
+      second-finding: ${APP_ATELIER_MESSAGE_CHECK_SECOND_FINDING:true}
     # Releves dates (F-314 / SF-314-01) : un total ou une liste d'un message vient d'un releve compte par la passerelle
     # (parametre `releve` de bash). min-count : en dessous, un compte n'exige pas de releve. COUPE-CIRCUIT : `false`.
     releve:
