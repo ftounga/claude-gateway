@@ -33,12 +33,12 @@ Les trois gestes sont couverts partout où ils existent : encart du message, poi
 
 ## Critères d'acceptation
 
-- [ ] En observation, l'API ne révèle aucun verdict et l'écran est identique.
-- [ ] En mode actif, un verdict né en observation n'est jamais montré.
-- [ ] Chacun des trois gestes sur un bloc signalé ouvre le dialogue et n'agit pas avant la confirmation.
-- [ ] « Quand même » exécute le geste ; il n'est redemandé pour aucun autre geste du même message.
-- [ ] Un bloc non signalé garde un geste immédiat, sans dialogue.
-- [ ] Bob reçoit 404 sur le terminal d'Alice.
+- [x] En observation, l'API ne révèle aucun verdict et l'écran est identique.
+- [x] En mode actif, un verdict né en observation n'est jamais montré.
+- [x] Chacun des trois gestes sur un bloc signalé ouvre le dialogue et n'agit pas avant la confirmation.
+- [x] « Quand même » exécute le geste ; il n'est redemandé pour aucun autre geste du même message.
+- [x] Un bloc non signalé garde un geste immédiat, sans dialogue.
+- [x] Bob reçoit 404 sur le terminal d'Alice.
 
 ## Technique
 
