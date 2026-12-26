@@ -25,11 +25,11 @@ Un message déjà parti, depuis n'importe quel terminal du même poste, est reco
 
 ## Critères d'acceptation
 
-- [ ] Un bloc identique à un message envoyé depuis un autre terminal du poste est signalé, terminal nommé.
-- [ ] Le terminal d'un autre poste, ou d'un autre utilisateur, n'est jamais lu.
-- [ ] Un message « Moi » vu dans une capture Teams d'un autre terminal suffit à signaler le doublon.
-- [ ] Le même texte adressé à deux personnes différentes n'est pas un doublon.
-- [ ] `host-wide=false` ⇒ comportement F-304.
+- [x] Un bloc identique à un message envoyé depuis un autre terminal du poste est signalé, terminal nommé.
+- [x] Le terminal d'un autre poste, ou d'un autre utilisateur, n'est jamais lu.
+- [x] Un message « Moi » vu dans une capture Teams d'un autre terminal suffit à signaler le doublon.
+- [x] Le même texte adressé à deux personnes différentes n'est pas un doublon.
+- [x] `host-wide=false` ⇒ comportement F-304.
 
 ## Hors périmètre
 
