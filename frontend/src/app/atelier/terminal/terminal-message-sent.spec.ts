@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 import { AtelierTerminalComponent } from './atelier-terminal.component';
 
 /**
@@ -141,5 +142,27 @@ describe('AtelierTerminalComponent — marquer un message envoyé (F-211 / SF-21
     fixture.detectChanges();
     expect(encarts()[1].querySelector('.copy-block-sent')).toBeNull();
     expect(encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.disabled).toBeFalse();
+  });
+
+  it('F-313 : un message signalé n’est ni copié, ni marqué avant la confirmation', () => {
+    const run = spyOn(TestBed.inject(MessageReviewGate), 'run');
+    open();
+    encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();
+    http.expectNone(`/api/workspaces/${workspaceId}/messages/${messageId}/sends/1`);
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 1, 'mark']);
+
+    encarts()[0].querySelector<HTMLButtonElement>('.copy-button')?.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 0, 'copy']);
+
+    component.onDeposit(component.messages[0], 1);
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 1, 'deposit']);
+    expect(component.teamsDepositing()).toBeNull();
+  });
+
+  it('F-313 : l’état du relecteur est lu à l’ouverture ; en observation, le geste est immédiat', () => {
+    open();
+    http.expectOne(`/api/workspaces/${workspaceId}/messages/reviews`).flush({ active: false, reviews: [] });
+    encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();
+    http.expectOne(`/api/workspaces/${workspaceId}/messages/${messageId}/sends/1`);
   });
 });

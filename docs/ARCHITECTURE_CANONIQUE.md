@@ -534,7 +534,8 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `verdict (CONTREDIT|NON_SOUTENU|RESERVE_ABSENTE|RIEN)`, `findings` (constats cités, JSON), `findings_count`,
   `discarded_count`, `mode (OBSERVATION|ACTIF)`, `model`, `prompt_version`, `evidence_*`, jetons, `provider_cost_usd`,
   `duration_ms`, `created_at`, `finished_at`. Unique `(message_id, block_index)`. Le message n'est jamais modifié.
-  Isolation : toute lecture filtre `(user_id, workspace_id)`.
+  Isolation : toute lecture filtre `(user_id, workspace_id)`. Route `GET /workspaces/{id}/messages/reviews`
+  (SF-313-02), après `requireOwned` : `{active, reviews}`, toujours vide en observation.
 
 - **generated_documents** / **generated_document_versions** — **l'espace Documents du sujet** (F-281 / SF-281-01,
   migration `281-01`) : `generated_documents` = `id`, `user_id (FK users ON DELETE CASCADE)`, `workspace_id (FK

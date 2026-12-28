@@ -7,6 +7,7 @@ import { JarvisAbsence, JarvisToSend, toSendLabel } from '../../core/models/jarv
 import { ago } from '../../core/models/routine.models';
 import { JarvisService } from '../../core/services/jarvis.service';
 import { MessageSendsService } from '../../core/services/message-sends.service';
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 
 /**
  * **« Pendant ton absence, via Jarvis »** (F-231 / SF-231-06, D10, D11) — en tête du fil, au retour sur un terminal
@@ -106,6 +107,7 @@ export class TerminalJarvisAbsenceComponent {
   private readonly jarvis = inject(JarvisService);
   private readonly sends = inject(MessageSendsService);
   private readonly snackBar = inject(MatSnackBar);
+  private readonly reviewGate = inject(MessageReviewGate);
 
   /** Le terminal ouvert. */
   readonly workspaceId = input<string | null>(null);
@@ -163,7 +165,11 @@ export class TerminalJarvisAbsenceComponent {
     return ago(iso);
   }
 
-  async copy(item: JarvisToSend): Promise<void> {
+  copy(item: JarvisToSend): void {
+    this.reviewGate.run(item.messageId, item.blockIndex, 'copy', () => void this.copyNow(item));
+  }
+
+  private async copyNow(item: JarvisToSend): Promise<void> {
     const text = [item.subject ? `Objet : ${item.subject}` : null, item.excerpt ?? ''].filter((l) => l !== null)
       .join('\n\n');
     try {
@@ -179,6 +185,10 @@ export class TerminalJarvisAbsenceComponent {
     if (!workspaceId || this.readOnly()) {
       return;
     }
+    this.reviewGate.run(item.messageId, item.blockIndex, 'mark', () => this.markNow(workspaceId, item));
+  }
+
+  private markNow(workspaceId: string, item: JarvisToSend): void {
     const key = this.key(item);
     this.marking.set(key);
     this.sends.mark(workspaceId, item.messageId, item.blockIndex).subscribe({
