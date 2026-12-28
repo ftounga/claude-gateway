@@ -183,6 +183,42 @@
   }
 }
 
+// D'où vient un total (F-314 / SF-314-03).
+.copy-block-count {
+  padding: var(--cg-space-1) var(--cg-space-3);
+  border-bottom: 1px solid var(--cg-divider);
+  font-size: 12px;
+  color: var(--cg-text-secondary);
+
+  summary {
+    cursor: pointer;
+  }
+
+  dl {
+    margin: var(--cg-space-2) 0;
+  }
+
+  dt {
+    font-weight: 600;
+  }
+
+  dd {
+    margin: 0 0 var(--cg-space-2);
+    overflow-wrap: anywhere;
+  }
+}
+
+.copy-block-count-command {
+  font-family: var(--cg-font-mono);
+  white-space: pre-wrap;
+}
+
+.copy-block-count-command,
+.copy-block-count-elements {
+  max-height: 160px;
+  overflow-y: auto;
+}
+
 // ---- Peau sombre (F-160 / SF-160-01, étendue par F-203 / SF-203-02) ----
 // Sous 819 px (maquette mobile validée) ET dans le terminal de l'Atelier (tone="dark"), le bloc
 // prend la peau sombre de charte : fond --cg-navy-2, en-tête --cg-navy, encre claire --cg-divider.
@@ -240,7 +276,8 @@
     color: var(--cg-orange-2);
   }
 
-  .copy-block-verified {
+  .copy-block-verified,
+  .copy-block-count {
     border-bottom-color: color-mix(in srgb, var(--cg-divider) 16%, transparent);
     color: var(--cg-terminal-ink-2);
   }

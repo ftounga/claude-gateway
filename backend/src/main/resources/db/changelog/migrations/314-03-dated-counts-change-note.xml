@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-314 / SF-314-03 — L'ECART EN CLAIR avec le releve precedent, pose une fois a l'ecriture et montre sur l'encart.
+      Isolation : inchangee. Rollback : la colonne se retire.
+    -->
+
+    <changeSet id="314-03-dated-counts-change-note" author="claude-gateway">
+        <addColumn tableName="dated_counts">
+            <column name="change_note" type="varchar(1000000)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="dated_counts" columnName="change_note"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

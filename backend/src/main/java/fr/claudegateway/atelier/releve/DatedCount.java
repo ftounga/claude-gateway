@@ -72,6 +72,10 @@ public class DatedCount {
     @Column(name = "taken_at", nullable = false, updatable = false)
     private OffsetDateTime takenAt;
 
+    /** L'écart en clair avec le relevé précédent (SF-314-03) ; {@code null} pour un premier relevé. */
+    @Column(name = "change_note", columnDefinition = "text", updatable = false)
+    private String changeNote;
+
     /** Les envois déjà signalés pour ce total, séparés par des virgules (SF-314-02). Seule colonne modifiable. */
     @Column(name = "flagged_sends", columnDefinition = "text")
     private String flaggedSends;

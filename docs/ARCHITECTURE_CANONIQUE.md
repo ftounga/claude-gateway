@@ -513,8 +513,9 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `criteria (≤ 1 000)`, `command`, `total` — **calculé par la passerelle** depuis les lignes de la commande —,
   `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`,
   `flagged_sends` — identifiants des envois déjà signalés pour ce total (SF-314-02, migration `314-02`), seule colonne
-  modifiable. Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et `(user_id, workspace_id, taken_at)`. Écrite par
-  `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
+  modifiable —, `change_note` — écart en clair avec le relevé précédent, montré sur l'encart (SF-314-03, migration `314-03`).
+  Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et
+  `(user_id, workspace_id, taken_at)`. Écrite par `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
   `user_id`, puis le poste. Purge : cascade au terminal.
 
 - **message_block_sends** — **les encarts mail/message marqués envoyés** (F-211 / SF-211-01, migration
