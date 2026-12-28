@@ -37,8 +37,10 @@ d'une page, que la gateway range dès la fin du tour pour l'écran `/reunion`.
    (« [fiche coupée à 6 000 caractères] »). Best-effort : un échec ne touche jamais au tour. Peu importe l'origine du
    tour (routine, clavier) : une fiche demandée à la main est captée pareil.
 3. `GET /api/reunion/subjects` : les sujets sur poste de l'utilisateur, non archivés, chacun avec sa routine « Fiche
-   réunion » (programmée ou non, heure) et sa dernière fiche (heure de production, taille).
-4. `GET /api/reunion/briefs` : la dernière fiche de chaque sujet de l'utilisateur (sujet, nom, heure, contenu).
+   réunion » (programmée ou non, heure), sa dernière fiche (heure de production, du jour ou non, taille) et sa dernière
+   préparation (statut, heures, coût **en euros**).
+4. `GET /api/reunion/briefs` : la dernière fiche de chaque sujet de l'utilisateur (sujet, nom, heure, du jour ou non à
+   l'heure de Paris, contenu).
 5. `PUT /api/reunion/schedule` `{workspaceIds, runTime}` : chaque sujet coché reçoit (ou garde) la routine « Fiche
    réunion » active, jours ouvrés, à l'heure donnée (défaut 07:30), fuseau Europe/Paris, plafond 3 $ par exécution,
    consigne remise à jour ; la routine d'un sujet décoché passe en pause (son historique reste). Rend la liste des sujets.
@@ -63,16 +65,16 @@ d'une page, que la gateway range dès la fin du tour pour l'écran `/reunion`.
 ---
 
 ## Critères d'acceptation
-- [ ] Une réponse contenant un bloc ```fiche-reunion dans un sujet sur poste crée une ligne `meeting_briefs` avec le
+- [x] Une réponse contenant un bloc ```fiche-reunion dans un sujet sur poste crée une ligne `meeting_briefs` avec le
       contenu du dernier bloc, le message source et l'heure.
-- [ ] Une réponse sans bloc, avec un bloc vide, ou dans le terminal du poste, ne crée rien.
-- [ ] Une fiche de plus de 6 000 caractères est coupée et la coupe se dit.
-- [ ] `GET /api/reunion/briefs` rend la fiche la plus récente de chaque sujet, jamais celle d'un autre utilisateur.
-- [ ] `PUT /api/reunion/schedule` crée la routine « Fiche réunion » (WEEKDAYS, heure, 3 $, consigne fixe) sur un sujet
+- [x] Une réponse sans bloc, avec un bloc vide, ou dans le terminal du poste, ne crée rien.
+- [x] Une fiche de plus de 6 000 caractères est coupée et la coupe se dit.
+- [x] `GET /api/reunion/briefs` rend la fiche la plus récente de chaque sujet, jamais celle d'un autre utilisateur.
+- [x] `PUT /api/reunion/schedule` crée la routine « Fiche réunion » (WEEKDAYS, heure, 3 $, consigne fixe) sur un sujet
       coché, la réactive si elle existe, la met en pause sur un sujet décoché.
-- [ ] `POST /api/reunion/briefs/prepare` lance la routine (créée en pause si besoin) et rend le refus par sujet.
-- [ ] Un `workspaceId` d'un autre utilisateur ⇒ 404, aucune routine créée.
-- [ ] La consigne de la fiche demande la date et la source de chaque fait, « Ce que la fiche ne sait pas », 6 000
+- [x] `POST /api/reunion/briefs/prepare` lance la routine (créée en pause si besoin) et rend le refus par sujet.
+- [x] Un `workspaceId` d'un autre utilisateur ⇒ 404, aucune routine créée.
+- [x] La consigne de la fiche demande la date et la source de chaque fait, « Ce que la fiche ne sait pas », 6 000
       caractères, aucun envoi.
 
 ---
@@ -145,17 +147,17 @@ d'une page, que la gateway range dès la fin du tour pour l'écran `/reunion`.
 ## Plan de test
 
 ### Tests unitaires
-- [ ] `MeetingBriefsTest` : dernier bloc retenu, bloc vide ignoré, texte sans bloc, autre fence ignorée, coupe à 6 000.
-- [ ] `MeetingBriefCaptureTest` : sujet sur poste ⇒ rangé ; terminal du poste / fil Jarvis ⇒ rien ; erreur du dépôt
+- [x] `MeetingBriefsTest` : dernier bloc retenu, bloc vide ignoré, texte sans bloc, autre fence ignorée, coupe à 6 000.
+- [x] `MeetingBriefCaptureTest` : sujet sur poste ⇒ rangé ; terminal du poste / fil Jarvis ⇒ rien ; erreur du dépôt
       avalée.
-- [ ] `MeetingBriefServiceTest` : programmer crée / réactive / met en pause ; préparer crée en pause puis lance, refus
+- [x] `MeetingBriefServiceTest` : programmer crée / réactive / met en pause ; préparer crée en pause puis lance, refus
       par sujet rendu ; sujet étranger ⇒ 404 ; sujet non capable ⇒ 400 ; plus de 30 ⇒ 400.
-- [ ] `MeetingBriefInstructionTest` : la consigne contient date + source, « Ce que la fiche ne sait pas », la fence,
+- [x] `MeetingBriefInstructionTest` : la consigne contient date + source, « Ce que la fiche ne sait pas », la fence,
       ≤ 4 000 caractères (limite d'une consigne de routine).
 
 ### Tests d'intégration
-- [ ] `ReunionControllerIT` (MockMvc + H2) : `GET /subjects`, `PUT /schedule`, `GET /briefs` ; 401 sans jeton ; 404 sur
-      un sujet d'un autre utilisateur.
+- [x] `ReunionApiIntegrationTest` (MockMvc + H2) : `GET /subjects`, `PUT /schedule`, `GET /briefs` ; 401 sans jeton ; 404 sur
+      un sujet d'un autre utilisateur ; purge à la suppression du compte.
 
 ### Isolation utilisateur
 - [x] Applicable — les fiches et sujets d'un utilisateur B ne sont jamais rendus à A ; un `workspaceId` de B dans la
@@ -184,4 +186,11 @@ d'une page, que la gateway range dès la fin du tour pour l'écran `/reunion`.
 ## Notes et décisions
 - Le crochet de capture vit dans un composant séparé (`MeetingBriefCapture`) : `MeetingBriefService` dépend des
   routines, qui dépendent de `AtelierChatService` ; l'injecter dans le service de chat formerait un cycle.
+- Reprise du 28/12 (relecture complète) : reprogrammer ne réécrit plus un budget réglé à la main ; « Préparer
+  maintenant » remet la consigne à jour ; une routine de ce nom proposée par l'agent est acceptée quand le PO coche le
+  sujet (sinon elle n'aurait jamais tourné) ; dernière préparation rendue, pour que l'écran dise « en cours » ou l'échec.
+- Contrôles des messages sortants (F-304, F-312, F-313, F-314) : ils ne lisent que les blocs ```message / ```mail ; le
+  bloc ```fiche-reunion n'en est pas un (test dans la boucle de l'Atelier). Relevé des décisions (F-311) : les tours de
+  routine en sont exclus par construction, la fiche ne crée pas de décision.
+- **Aucune routine n'est programmée d'office** : rien au démarrage, `prepare` crée une routine en pause.
 - Coût attendu : ≈ 1,2 € par fiche (passage F-301 mesuré), plafond 3 $.

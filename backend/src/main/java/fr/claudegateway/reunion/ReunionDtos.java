@@ -1,5 +1,6 @@
 package fr.claudegateway.reunion;
 
+import java.math.BigDecimal;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -18,8 +19,12 @@ public final class ReunionDtos {
     public record PrepareRequest(List<UUID> workspaceIds) {
     }
 
-    /** La dernière fiche d'un sujet, sans son contenu. */
-    public record BriefStamp(UUID id, OffsetDateTime producedAt, int chars) {
+    /** La dernière fiche d'un sujet, sans son contenu. {@code ofToday} : produite aujourd'hui, heure de Paris. */
+    public record BriefStamp(UUID id, OffsetDateTime producedAt, boolean ofToday, int chars) {
+    }
+
+    /** La dernière préparation d'une fiche : un statut de routine, ses instants, son coût en euros. */
+    public record RunStamp(String status, OffsetDateTime startedAt, OffsetDateTime finishedAt, BigDecimal costEur) {
     }
 
     /**
@@ -29,14 +34,15 @@ public final class ReunionDtos {
      * @param scheduled vrai si cette routine est active (programmée)
      * @param runTime   l'heure de la routine, ou {@code null}
      * @param lastBrief sa dernière fiche, ou {@code null}
+     * @param lastRun   sa dernière préparation (en cours, faite, échouée, manquée), ou {@code null}
      */
     public record SubjectView(UUID workspaceId, String name, UUID hostId, UUID routineId, boolean scheduled,
-            String runTime, BriefStamp lastBrief) {
+            String runTime, BriefStamp lastBrief, RunStamp lastRun) {
     }
 
     /** Une fiche, telle que l'écran la lit. */
     public record BriefView(UUID id, UUID workspaceId, String subjectName, OffsetDateTime producedAt,
-            String content) {
+            boolean ofToday, String content) {
     }
 
     /** Le résultat de « Préparer maintenant » pour un sujet : parti, ou le refus et son motif. */

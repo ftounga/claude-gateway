@@ -51,6 +51,7 @@ class ReunionApiIntegrationTest {
     @Autowired private SubjectRoutineRepository routineRepository;
     @Autowired private MeetingBriefRepository briefRepository;
     @Autowired private MeetingBriefCapture capture;
+    @Autowired private fr.claudegateway.account.AccountService accountService;
 
     private User alice;
     private String aliceToken;
@@ -188,5 +189,16 @@ class ReunionApiIntegrationTest {
         mockMvc.perform(as(post("/api/reunion/briefs/prepare"), aliceToken).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"workspaceIds\":[]}"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void deletingAnAccountErasesItsBriefsOnly() {
+        capture.capture(alice.getId(), paiement, null, "```fiche-reunion\n# paiement\n```");
+        capture.capture(bob.getId(), bobSubject, null, "```fiche-reunion\n# secret\n```");
+
+        accountService.deleteAccount(alice.getId());
+
+        assertThat(briefRepository.findLatestOfEachSubject(alice.getId())).isEmpty();
+        assertThat(briefRepository.findLatestOfEachSubject(bob.getId())).hasSize(1);
     }
 }

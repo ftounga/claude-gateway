@@ -1,6 +1,7 @@
 package fr.claudegateway.reunion;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceService;
 import fr.claudegateway.atelier.routine.RoutineDtos.RoutineRequest;
+import fr.claudegateway.atelier.routine.RoutineDtos.RoutineRunView;
 import fr.claudegateway.atelier.routine.RoutineDtos.RoutineView;
 import fr.claudegateway.atelier.routine.RoutineExceptions.RoutineException;
 import fr.claudegateway.atelier.routine.RoutineExceptions.RoutineUnsupportedException;
@@ -26,6 +28,7 @@ import fr.claudegateway.atelier.routine.RoutineSlots;
 import fr.claudegateway.reunion.ReunionDtos.BriefStamp;
 import fr.claudegateway.reunion.ReunionDtos.BriefView;
 import fr.claudegateway.reunion.ReunionDtos.PrepareResult;
+import fr.claudegateway.reunion.ReunionDtos.RunStamp;
 import fr.claudegateway.reunion.ReunionDtos.SubjectView;
 import fr.claudegateway.reunion.ReunionExceptions.InvalidReunionRequestException;
 
@@ -52,13 +55,15 @@ public class MeetingBriefService {
     private final RoutineService routines;
     private final RoutinePlanner planner;
     private final MeetingBriefRepository briefs;
+    private final Clock clock;
 
     public MeetingBriefService(WorkspaceService workspaces, RoutineService routines, RoutinePlanner planner,
-            MeetingBriefRepository briefs) {
+            MeetingBriefRepository briefs, Clock clock) {
         this.workspaces = workspaces;
         this.routines = routines;
         this.planner = planner;
         this.briefs = briefs;
+        this.clock = clock;
     }
 
     /** Les sujets sur poste du compte, non archivés, avec leur routine de fiche et leur dernière fiche. */
@@ -73,7 +78,8 @@ public class MeetingBriefService {
                     routine.map(RoutineView::id).orElse(null), routine.map(RoutineView::active).orElse(false),
                     routine.map(RoutineView::runTime).orElse(null),
                     brief == null ? null : new BriefStamp(brief.getId(), brief.getProducedAt(),
-                            brief.getContent().length())));
+                            ofToday(brief), brief.getContent().length()),
+                    routine.map(RoutineView::lastRun).map(MeetingBriefService::runStamp).orElse(null)));
         }
         return out;
     }
@@ -89,13 +95,14 @@ public class MeetingBriefService {
                 .filter(brief -> names.containsKey(brief.getWorkspaceId()))
                 .sorted(Comparator.comparing(MeetingBrief::getProducedAt).reversed())
                 .map(brief -> new BriefView(brief.getId(), brief.getWorkspaceId(), names.get(brief.getWorkspaceId()),
-                        brief.getProducedAt(), brief.getContent()))
+                        brief.getProducedAt(), ofToday(brief), brief.getContent()))
                 .toList();
     }
 
     /**
      * Programme la fiche du matin : chaque sujet coché a sa routine « Fiche réunion » active à {@code runTime}
-     * (consigne remise à jour), celle d'un sujet décoché passe en pause. Tout ou rien.
+     * (consigne remise à jour), celle d'un sujet décoché passe en pause. Un budget réglé à la main dans le panneau des
+     * routines est respecté. Tout ou rien.
      */
     @Transactional
     public List<SubjectView> schedule(UUID userId, List<UUID> workspaceIds, String runTime) {
@@ -108,12 +115,12 @@ public class MeetingBriefService {
             UUID id = workspace.getId();
             Optional<RoutineView> routine = briefRoutine(userId, id);
             if (checked.contains(id)) {
-                RoutineRequest request = new RoutineRequest(MeetingBriefInstruction.ROUTINE_NAME,
-                        MeetingBriefInstruction.TEXT, CADENCE, null, time, null, MAX_RUN_USD, true);
                 if (routine.isPresent()) {
-                    routines.update(userId, id, routine.get().id(), request);
+                    UUID routineId = acceptedId(userId, id, routine.get());
+                    routines.update(userId, id, routineId, new RoutineRequest(null, MeetingBriefInstruction.TEXT,
+                            CADENCE, null, time, null, null, true));
                 } else {
-                    routines.create(userId, id, request);
+                    routines.create(userId, id, newRoutine(time, true));
                 }
             } else if (routine.isPresent() && routine.get().active()) {
                 routines.update(userId, id, routine.get().id(),
@@ -137,17 +144,48 @@ public class MeetingBriefService {
         for (UUID id : ids) {
             Workspace workspace = workspaces.requireOwned(userId, id);
             try {
-                UUID routineId = briefRoutine(userId, id).map(RoutineView::id)
-                        .orElseGet(() -> routines.create(userId, id, new RoutineRequest(
-                                MeetingBriefInstruction.ROUTINE_NAME, MeetingBriefInstruction.TEXT, CADENCE, null,
-                                DEFAULT_RUN_TIME, null, MAX_RUN_USD, false)).id());
-                planner.runNow(userId, id, routineId);
+                planner.runNow(userId, id, preparableRoutine(userId, id));
                 out.add(new PrepareResult(id, workspace.getName(), true, null, null));
             } catch (RoutineException e) {
                 out.add(new PrepareResult(id, workspace.getName(), false, e.code(), e.getMessage()));
             }
         }
         return out;
+    }
+
+    /** La routine à lancer, consigne à jour ; créée en pause si elle manque : préparer ne programme jamais rien. */
+    private UUID preparableRoutine(UUID userId, UUID workspaceId) {
+        Optional<RoutineView> existing = briefRoutine(userId, workspaceId);
+        if (existing.isEmpty()) {
+            return routines.create(userId, workspaceId, newRoutine(DEFAULT_RUN_TIME, false)).id();
+        }
+        RoutineView routine = existing.get();
+        if (routine.proposed()) {
+            routines.accept(userId, workspaceId, routine.id());
+        }
+        if (routine.proposed() || !MeetingBriefInstruction.TEXT.equals(routine.instruction())) {
+            routines.update(userId, workspaceId, routine.id(), new RoutineRequest(null, MeetingBriefInstruction.TEXT,
+                    null, null, null, null, null, routine.active() && !routine.proposed()));
+        }
+        return routine.id();
+    }
+
+    /** Une routine de ce nom proposée par l'agent ne partirait jamais : cocher le sujet vaut acceptation. */
+    private UUID acceptedId(UUID userId, UUID workspaceId, RoutineView routine) {
+        return routine.proposed() ? routines.accept(userId, workspaceId, routine.id()).id() : routine.id();
+    }
+
+    private static RoutineRequest newRoutine(String runTime, boolean active) {
+        return new RoutineRequest(MeetingBriefInstruction.ROUTINE_NAME, MeetingBriefInstruction.TEXT, CADENCE, null,
+                runTime, null, MAX_RUN_USD, active);
+    }
+
+    private boolean ofToday(MeetingBrief brief) {
+        return ReunionDay.isToday(brief.getProducedAt(), clock);
+    }
+
+    private static RunStamp runStamp(RoutineRunView run) {
+        return new RunStamp(run.status(), run.startedAt(), run.finishedAt(), run.costEur());
     }
 
     /** Les sujets demandés, dédoublonnés : possédés (sinon 404) et capables de porter une routine (sinon 400). */

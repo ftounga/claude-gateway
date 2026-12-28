@@ -33,4 +33,16 @@ class MeetingBriefsTest {
         String brief = MeetingBriefs.extract("```fiche-reunion\n" + body + "\n```").orElseThrow();
         assertThat(brief).hasSizeLessThanOrEqualTo(MeetingBriefs.MAX_CHARS).endsWith("[fiche coupée à 6 000 caractères]");
     }
+
+    @Test
+    void aBriefIsNeverAnOutgoingMessageAndIgnoresWhatFollowsIt() {
+        String reply = "```fiche-reunion\n# C\n- mail de Paul (18/12, mail)\n```\n\n---\n**Non vérifié — contrôle**";
+        assertThat(fr.claudegateway.atelier.sends.MessageBlocks.parse(reply)).isEmpty();
+        assertThat(MeetingBriefs.extract(reply)).contains("# C\n- mail de Paul (18/12, mail)");
+    }
+
+    @Test
+    void anUnfinishedBlockIsNotABrief() {
+        assertThat(MeetingBriefs.extract("```fiche-reunion\n# D\n## État\n- coupé au milieu")).isEmpty();
+    }
 }
