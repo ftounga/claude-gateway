@@ -85,7 +85,7 @@ public class DeviceEnrollmentController {
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType("text/html;charset=UTF-8");
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        response.setHeader("Referrer-Policy", "no-referrer");
+        response.setHeader("Referrer-Policy", ApprovalPage.REFERRER_POLICY);
         response.setHeader("X-Robots-Tag", "noindex, nofollow");
         response.setContentLength(bytes.length);
         response.getOutputStream().write(bytes);
