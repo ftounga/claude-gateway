@@ -1,6 +1,6 @@
 # Mini-spec — [F-315 / SF-315-02] Ne pas rejoindre un bloc d'état inchangé
 
-**Statut** : ready — **Date** : 2026-12-25 — **Branche** : `feat/SF-315-02-blocs-d-etat-inchanges`
+**Statut** : done (coupée par défaut) — **Date** : 2026-12-25 — **Branche** : `feat/SF-315-02-blocs-d-etat-inchanges`
 **Dépend de** : SF-315-01, F-310 / SF-310-01 (fusionnée)
 
 ## Objectif
@@ -30,13 +30,18 @@ Gain estimé avec les blocs retenus ici : **5 à 10 € par semaine**, soit 2 à
 3. Au montage du message, la gateway cherche le bloc **caractère pour caractère** dans les messages rejoués.
 4. S'il y est, un renvoi court le remplace : il nomme le bloc, dit qu'il est inchangé et complet plus haut, et reste valable.
 5. Juste avant **chaque** appel, la présence de la copie est revérifiée dans la liste réellement envoyée. Si elle a
-   disparu, le bloc entier reprend la place du renvoi.
+   disparu, le bloc entier reprend la place du renvoi. Si le renvoi a disparu lui aussi (fil rebâti depuis la base), le
+   bloc est joint en tête du dernier message de l'utilisateur.
 
 ## Quand le bloc repart entier
 
 | Situation | Pourquoi |
 |---|---|
 | Le bloc a changé, même d'un caractère | la copie n'est plus la même |
+| Une autre version du bloc a été jointe après la copie | le renvoi désignerait la mauvaise |
+| La copie était plus longue (skills, agents ou accès retirés depuis) | le renvoi les dirait toujours là |
+| Le bloc ne commence pas par l'état ou par les attentes (skills seuls, accès seuls) | le renvoi affirmerait un état disparu |
+| Copie présente seulement dans un résultat d'outil ou une réponse du modèle | le fournisseur peut nettoyer un résultat d'outil |
 | Fil résumé, avant ou pendant le tour | la copie n'est plus dans les messages |
 | Ruban absent, coupé, ou tour sorti de la fenêtre rejouée | idem |
 | Contexte neuf (routine), autre chantier | idem |
@@ -45,11 +50,11 @@ Gain estimé avec les blocs retenus ici : **5 à 10 € par semaine**, soit 2 à
 
 ## Critères d'acceptation
 
-- [ ] Réglage coupé (défaut) : message identique à l'octet près.
-- [ ] Bloc identique et copie présente : renvoi court, une seule copie entière dans les messages envoyés.
-- [ ] Chaque ligne du tableau ci-dessus renvoie le bloc entier.
-- [ ] Copie perdue pendant le tour : bloc entier rétabli avant l'appel suivant.
-- [ ] Un renvoi n'est **jamais** pris pour une copie.
+- [x] Réglage coupé (défaut) : message identique à l'octet près.
+- [x] Bloc identique et copie présente : renvoi court, une seule copie entière dans les messages envoyés.
+- [x] Chaque ligne du tableau ci-dessus renvoie le bloc entier.
+- [x] Copie perdue pendant le tour : bloc entier rétabli avant l'appel suivant.
+- [x] Un renvoi n'est **jamais** pris pour une copie.
 
 ## Hors périmètre
 
