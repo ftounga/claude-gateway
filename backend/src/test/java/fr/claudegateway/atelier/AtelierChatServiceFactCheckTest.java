@@ -203,4 +203,22 @@ class AtelierChatServiceFactCheckTest {
                 org.mockito.ArgumentMatchers.argThat(m -> m.getId() != null && FIXED.equals(m.getContent())),
                 org.mockito.ArgumentMatchers.anyList());
     }
+
+    /** F-306 / SF-306-01 — une fiche réunion n'est pas un message sortant : aucun contrôle, aucune relance, captée. */
+    @Test
+    void aMeetingBriefIsCapturedAndNeverCheckedAsAnOutgoingMessage() {
+        fr.claudegateway.reunion.MeetingBriefCapture capture =
+                org.mockito.Mockito.mock(fr.claudegateway.reunion.MeetingBriefCapture.class);
+        service.setMeetingBriefCapture(capture);
+        String brief = "Voici.\n\n```fiche-reunion\n# paiement\n## État\n- La bascule est à 14:00 (18/12, ticket)\n```";
+        agentProvider.enqueueFinal(brief);
+        agentProvider.enqueueFinal("ne doit pas être demandé");
+
+        AtelierChatService.AtelierChatResult result = service.chat(userId, workspaceId, "prépare la fiche");
+
+        assertThat(result.reply()).isEqualTo(brief);
+        assertThat(result.factCheck()).isNull();
+        UUID messageId = persistedAssistant().getId();
+        org.mockito.Mockito.verify(capture).capture(userId, workspace, messageId, brief);
+    }
 }

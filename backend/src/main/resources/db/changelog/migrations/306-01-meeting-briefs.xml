@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-306 / SF-306-01 - la fiche du matin.
+
+      meeting_briefs : une ligne par fiche produite (bloc ```fiche-reunion d'une reponse d'agent), la plus recente d'un
+      sujet fait foi. message_id : la reponse d'ou vient la fiche (sans cle etrangere : la fiche survit a une purge du
+      fil). Toute lecture filtre user_id. La suppression du sujet emporte ses fiches.
+
+      Rollback : la table se retire.
+    -->
+
+    <changeSet id="306-01-meeting-briefs" author="claude-gateway">
+        <createTable tableName="meeting_briefs">
+            <column name="id" type="uuid"><constraints primaryKey="true" nullable="false"/></column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_meeting_briefs_workspace"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="message_id" type="uuid"/>
+            <column name="content" type="varchar(8000)"><constraints nullable="false"/></column>
+            <column name="produced_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="meeting_briefs" indexName="idx_meeting_briefs_owner">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+            <column name="produced_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="meeting_briefs"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>
