@@ -11,6 +11,11 @@ import { RadarDraftDialogComponent } from './radar-draft-dialog.component';
 
 /** Relance ou présentation préparée — le dialogue (F-104 / SF-104-05). */
 describe('RadarDraftDialogComponent', () => {
+  // Rend le vrai presse-papiers (porté par le prototype) : un faux laissé en place casse les suites suivantes.
+  afterEach(() => {
+    delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+  });
+
   let fixture: ComponentFixture<RadarDraftDialogComponent>;
   let radar: jasmine.SpyObj<RadarService>;
   let snackBar: jasmine.SpyObj<MatSnackBar>;

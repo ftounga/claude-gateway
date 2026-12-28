@@ -179,6 +179,37 @@ public class RunnerToolGateway {
         return router.call(target, callId, "write_file_bytes", input, DEPOSIT_TIMEOUT_MS);
     }
 
+    /** Capacité du runner qui sait insérer dans un fichier avec contrôle d'empreinte (F-311 / SF-311-02). */
+    public static final String INSERT_CAPABILITY = "insert_cas";
+    /** Code rendu par le runner quand le fichier a changé depuis sa lecture. */
+    public static final String CONFLICT = "conflict";
+
+    /** Des octets à insérer à une position du fichier tel qu'il a été lu. */
+    public record Insertion(int at, byte[] bytes) {
+    }
+
+    /**
+     * <b>Insère</b> dans un fichier existant du projet, seulement s'il est encore celui qu'on a lu (F-311 /
+     * SF-311-02) : {@code expectedSha256} est l'empreinte de ses octets. Fichier changé ⇒ {@link #CONFLICT}, rien
+     * n'est écrit. Un runner antérieur répond {@code unsupported_tool}.
+     */
+    public RunnerCallResult insertIntoFile(RunnerTarget target, String callId, String path, String expectedSha256,
+            java.util.List<Insertion> insertions) {
+        String rel = normalizePath(path);
+        if (rel == null) {
+            return invalid("Chemin de fichier invalide.");
+        }
+        ObjectNode input = objectMapper.createObjectNode();
+        input.put("path", rel);
+        input.put("expected_sha256", expectedSha256);
+        com.fasterxml.jackson.databind.node.ArrayNode inserts = input.putArray("inserts");
+        for (Insertion insertion : insertions) {
+            inserts.addObject().put("at", insertion.at())
+                    .put("content", java.util.Base64.getEncoder().encodeToString(insertion.bytes()));
+        }
+        return router.call(target, callId, "insert_into_file", input, FILE_TOOL_TIMEOUT_MS);
+    }
+
     /** Écrit un fichier du projet sur la machine. */
     public RunnerCallResult writeFile(RunnerTarget target, String callId, String path, String content) {
         String rel = normalizePath(path);
@@ -585,6 +616,12 @@ public class RunnerToolGateway {
         ObjectNode input = objectMapper.createObjectNode();
         input.put("shell_id", id);
         return unsupportedBash(router.call(target, callId, "kill_shell", input, FILE_TOOL_TIMEOUT_MS, null));
+    }
+
+    /** Arrête TOUTES les commandes de fond du poste, enfants compris (F-308 / SF-308-04). */
+    public RunnerCallResult killAllShells(RunnerTarget target, String callId) {
+        ObjectNode input = objectMapper.createObjectNode();
+        return unsupportedBash(router.call(target, callId, "kill_all_shells", input, FILE_TOOL_TIMEOUT_MS, null));
     }
 
     /** Borne la commande, normalise le {@code cwd}, ou rend une issue {@code invalid_input}. */

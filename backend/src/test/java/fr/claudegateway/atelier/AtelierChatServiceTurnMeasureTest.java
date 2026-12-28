@@ -255,4 +255,35 @@ class AtelierChatServiceTurnMeasureTest {
         assertThat(AtelierChatService.runawayCause("réponse rendue", 1))
                 .isEqualTo(AtelierChatService.RUNAWAY_RELAUNCHED_CAUSE);
     }
+
+    // ------------------------------------------------- F-315 / SF-315-01 : durée du cache des messages
+
+    @Test
+    void theLoopAsksForCloseCallsAndCountsTheShortWritesOfEveryStep() {
+        runnerWorkspace();
+        fr.claudegateway.atelier.measure.TurnMeasureWriter writer =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.measure.TurnMeasureWriter.class);
+        service.setTurnMeasureWriter(writer);
+        when(runnerToolGateway.bash(eq(runnerTarget), anyString(), eq("ls"), any(), anyLong(), any()))
+                .thenReturn(bashOk("ok", 0));
+        fr.claudegateway.agent.AgentTurn first = pass("bash", "{\"command\":\"ls\"}", 100_000, 20_000);
+        agentProvider.enqueueTurn(new fr.claudegateway.agent.AgentTurn("", first.toolCalls(), false, 100_000, 100,
+                false, List.of(), 80_000, 20_000, 0, false, null, null,
+                List.of(new fr.claudegateway.agent.AgentTurn.ModelUsage(null, 0, 100, 80_000, 20_000, 14_000)),
+                null, 0));
+        agentProvider.enqueueTurn(new fr.claudegateway.agent.AgentTurn("Fini.", List.of(), true, 101_000, 50,
+                false, List.of(), 100_000, 1_000, 0, false, null, null,
+                List.of(new fr.claudegateway.agent.AgentTurn.ModelUsage(null, 0, 50, 100_000, 1_000, 1_000)),
+                null, 0));
+
+        service.chat(userId, workspaceId, "mesure");
+
+        assertThat(agentProvider.lastRequest.shape().closeCalls()).isTrue();
+        assertThat(measured(writer).cacheWriteTokens()).isEqualTo(21_000L);
+        assertThat(measured(writer).cacheWriteShortTokens()).isEqualTo(15_000L);
+        ArgumentCaptor<fr.claudegateway.quota.TurnTokens> recorded =
+                ArgumentCaptor.forClass(fr.claudegateway.quota.TurnTokens.class);
+        verify(quotaService).recordUsage(eq(userId), recorded.capture(), any(), any(), any(), any(), any());
+        assertThat(recorded.getValue().cacheWriteShortTokens()).isEqualTo(15_000L);
+    }
 }

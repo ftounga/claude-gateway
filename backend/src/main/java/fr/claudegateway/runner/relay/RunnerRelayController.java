@@ -5,6 +5,10 @@ import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,12 +69,15 @@ public class RunnerRelayController {
     private final RunnerCallDispatcher dispatcher;
     private final RunnerConfirmationGate confirmationGate;
     private final ObjectMapper objectMapper;
+    private final long keepAliveMs;
 
     public RunnerRelayController(RunnerCallDispatcher dispatcher,
-            RunnerConfirmationGate confirmationGate, ObjectMapper objectMapper) {
+            RunnerConfirmationGate confirmationGate, ObjectMapper objectMapper,
+            RunnerRelayProperties properties) {
         this.dispatcher = dispatcher;
         this.confirmationGate = confirmationGate;
         this.objectMapper = objectMapper;
+        this.keepAliveMs = Math.max(1L, properties.getKeepAliveMs());
     }
 
     /**
@@ -103,8 +110,7 @@ public class RunnerRelayController {
         StreamingResponseBody body = output -> {
             NdjsonSink sink = new NdjsonSink(output);
             try {
-                RunnerCallResult result = dispatcher.call(request.target(), request.callId(),
-                        request.tool(), request.input(), request.timeoutMs(), sink::writeChunk);
+                RunnerCallResult result = awaitWithKeepAlive(startCall(request, sink), sink);
                 sink.writeResult(result);
                 log.debug("Relais servi (poste={}, appel={}, ok={}, code={})", request.hostId(),
                         request.callId(), result.ok(), result.errorCode());
@@ -121,12 +127,54 @@ public class RunnerRelayController {
                 sink.writeResultQuietly(RunnerCallResult.backendError(
                         RunnerErrorCodes.RUNNER_PROTOCOL_ERROR,
                         "L'appel relayé n'a pas pu être finalisé."));
+            } finally {
+                // L'appel peut survivre à cette réponse (demandeur parti) : plus rien ne doit
+                // s'écrire sur un flux que le conteneur va recycler.
+                sink.close();
             }
         };
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.APPLICATION_NDJSON)
                 .body(body);
+    }
+
+    /**
+     * Lance l'appel sur <b>son propre thread</b> (F-161 / SF-161-06). Le conteneur interrompt le thread
+     * de la réponse dès que le demandeur est parti ; exécuté dessus, l'appel mourait avec lui et son
+     * annulation, émise par un thread interrompu, fermait la socket du poste. Ici, il va à son terme.
+     */
+    private CompletableFuture<RunnerCallResult> startCall(RelayCallRequest request, NdjsonSink sink) {
+        CompletableFuture<RunnerCallResult> outcome = new CompletableFuture<>();
+        Thread.ofVirtual().name("runner-relay-call").start(() -> {
+            try {
+                outcome.complete(dispatcher.call(request.target(), request.callId(), request.tool(),
+                        request.input(), request.timeoutMs(), sink::writeChunk));
+            } catch (Throwable ex) {
+                outcome.completeExceptionally(ex);
+            }
+        });
+        return outcome;
+    }
+
+    /**
+     * Attend l'issue en écrivant un signe de vie à intervalle régulier : le demandeur ne confond plus
+     * une commande muette avec un pair mort, et garde son délai de lecture court.
+     */
+    private RunnerCallResult awaitWithKeepAlive(CompletableFuture<RunnerCallResult> outcome,
+            NdjsonSink sink) throws IOException {
+        while (true) {
+            try {
+                return outcome.get(keepAliveMs, TimeUnit.MILLISECONDS);
+            } catch (TimeoutException stillRunning) {
+                sink.writePing();
+            } catch (ExecutionException ex) {
+                throw new IllegalStateException("Appel en échec : " + ex.getCause(), ex.getCause());
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Le demandeur est parti : l'appel se poursuit sans lui.", ex);
+            }
+        }
     }
 
     /**
@@ -219,6 +267,7 @@ public class RunnerRelayController {
 
         private final OutputStream output;
         private final Object lock = new Object();
+        private boolean closed;
 
         private NdjsonSink(OutputStream output) {
             this.output = output;
@@ -233,9 +282,23 @@ public class RunnerRelayController {
             write(RelayNdjson.streamLine(objectMapper, chunk));
         }
 
+        private void writePing() throws IOException {
+            writeOrThrow(RelayNdjson.PING_LINE);
+        }
+
         private void writeResult(RunnerCallResult result) throws IOException {
+            writeOrThrow(RelayNdjson.resultLine(objectMapper, result));
+        }
+
+        private void close() {
+            synchronized (lock) {
+                closed = true;
+            }
+        }
+
+        private void writeOrThrow(String line) throws IOException {
             try {
-                write(RelayNdjson.resultLine(objectMapper, result));
+                write(line);
             } catch (UncheckedIOException ex) {
                 throw ex.getCause();
             }
@@ -257,6 +320,9 @@ public class RunnerRelayController {
 
         private void write(String line) {
             synchronized (lock) {
+                if (closed) {
+                    throw new UncheckedIOException(new IOException("Réponse de relais déjà close"));
+                }
                 try {
                     output.write(line.getBytes(StandardCharsets.UTF_8));
                     output.write('\n');

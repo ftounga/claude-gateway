@@ -13,6 +13,12 @@ import java.time.format.DateTimeFormatter;
  */
 public final class ApprovalPage {
 
+    /**
+     * L'origine seule, jamais le chemin (qui porte le jeton ou le code). Surtout pas {@code no-referrer} : le
+     * navigateur enverrait {@code Origin: null} avec le bouton, et le filtre CORS refuserait l'approbation.
+     */
+    static final String REFERRER_POLICY = "strict-origin";
+
     private static final DateTimeFormatter HOUR = DateTimeFormatter.ofPattern("HH:mm");
     private static final ZoneId PARIS = ZoneId.of("Europe/Paris");
 
@@ -33,7 +39,7 @@ public final class ApprovalPage {
         return "<!DOCTYPE html>\n<html lang=\"fr\"><head><meta charset=\"utf-8\">"
                 + "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
                 + "<meta name=\"robots\" content=\"noindex,nofollow\">"
-                + "<meta name=\"referrer\" content=\"no-referrer\">"
+                + "<meta name=\"referrer\" content=\"" + REFERRER_POLICY + "\">"
                 + "<title>Approuver cet appareil</title><style>"
                 + "body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;"
                 + "background:#F5F6FA;color:#0F172A;font-family:Inter,system-ui,-apple-system,'Segoe UI',sans-serif}"

@@ -89,6 +89,14 @@ public class StubAiAgentProvider implements AiAgentProvider {
      */
     private volatile int throwMalformedTimes = 0;
 
+    /** F-310 / SF-310-01 : appels qui lèvent {@link AgentImageRejectedException} avant de servir le script. */
+    private volatile int throwImageRejectedTimes = 0;
+
+    /** Fait lever {@link AgentImageRejectedException} sur les {@code times} prochains appels. */
+    public void enqueueImageRejected(int times) {
+        this.throwImageRejectedTimes = times;
+    }
+
     /** Fait lever {@link AgentMalformedRequestException} sur les {@code times} prochains appels. */
     public void enqueueMalformedRequest(int times) {
         this.throwMalformedTimes = times;
@@ -118,6 +126,7 @@ public class StubAiAgentProvider implements AiAgentProvider {
         emitTextDeltas = false;
         throwPromptTooLongTimes = 0;
         throwMalformedTimes = 0;
+        throwImageRejectedTimes = 0;
         nextRunaway = null;
         idSeq = 0;
         previousResponseIds.clear();
@@ -355,6 +364,10 @@ public class StubAiAgentProvider implements AiAgentProvider {
         if (throwPromptTooLongTimes > 0) {
             throwPromptTooLongTimes--;
             throw new AgentPromptTooLongException("prompt too long (simulé)");
+        }
+        if (throwImageRejectedTimes > 0) {
+            throwImageRejectedTimes--;
+            throw new AgentImageRejectedException("image dimensions (simulé)");
         }
         if (throwMalformedTimes > 0) {
             throwMalformedTimes--;

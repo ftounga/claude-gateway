@@ -15,7 +15,39 @@ public final class ProcessDigest {
     /** Un process en cours qui ne dit rien depuis ce délai est « silencieux ». */
     static final Duration SILENT_AFTER = Duration.ofMinutes(5);
 
+    /** Au plus ce nombre de tâches nommées dans la note de fin de tour (F-308 / SF-308-02). */
+    static final int MAX_TURN_NOTE = 5;
+
     private ProcessDigest() {
+    }
+
+    /**
+     * <b>Note de fin de tour</b> (F-308 / SF-308-02) : ce que le relevé du tour dit des tâches de fond
+     * <b>encore en cours</b>, pour qu'un tour ne se termine pas en silence en en laissant filer une. Chaîne
+     * vide si aucune n'est en cours. Les tâches finies/en échec/arrêtées ne sont pas listées (leur état est
+     * déjà fidèle — F-293). Fonction pure.
+     */
+    public static String turnNote(List<BackgroundProcessView> processes, OffsetDateTime now) {
+        List<BackgroundProcessView> running = processes.stream()
+                .filter(p -> "RUNNING".equals(p.state()))
+                .toList();
+        if (running.isEmpty()) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder("\n\n");
+        out.append(running.size() == 1 ? "1 tâche de fond encore en cours :"
+                : running.size() + " tâches de fond encore en cours :");
+        int shown = 0;
+        for (BackgroundProcessView p : running) {
+            if (shown == MAX_TURN_NOTE) {
+                out.append("\n- … (").append(running.size() - MAX_TURN_NOTE).append(" de plus)");
+                break;
+            }
+            out.append("\n- ").append(p.name()).append(" — ").append(stateLabel(p, now))
+                    .append(" — depuis ").append(duration(Duration.between(p.startedAt(), now)));
+            shown++;
+        }
+        return out.toString();
     }
 
     /** Le texte rendu à l'agent pour une liste de process. */
@@ -38,8 +70,17 @@ public final class ProcessDigest {
             if (p.step() != null) {
                 out.append(" — étape : ").append(p.step());
             }
-            out.append(" — depuis ").append(duration(Duration.between(p.startedAt(),
-                    p.endedAt() != null ? p.endedAt() : now)));
+            if ("RUNNING".equals(p.state()) || p.endedAt() == null) {
+                // En cours : temps écoulé depuis le début, calculé par rapport à maintenant.
+                out.append(" — depuis ").append(duration(Duration.between(p.startedAt(), now)));
+            } else {
+                // Terminée (F-308 / SF-308-03) : l'âge est le temps écoulé DEPUIS LA FIN, recalculé à l'appel —
+                // sinon une tâche de la veille s'affichait encore « depuis 3 min » (son temps d'exécution).
+                // Le temps d'exécution reste lisible entre parenthèses.
+                out.append(" — ").append(sinceEnd(p.endedAt(), now))
+                        .append(" (a tourné ").append(duration(Duration.between(p.startedAt(), p.endedAt())))
+                        .append(')');
+            }
             String eta = "RUNNING".equals(p.state()) ? etaLabel(p, now) : null;
             if (eta != null) {
                 out.append(" — ").append(eta);
@@ -115,6 +156,18 @@ public final class ProcessDigest {
 
     static String number(double value) {
         return value == Math.rint(value) ? Long.toString((long) value) : String.format(Locale.FRANCE, "%.1f", value);
+    }
+
+    /**
+     * Temps écoulé <b>depuis la fin</b> d'une tâche, recalculé à l'appel (F-308 / SF-308-03) : « il y a 17 h »,
+     * ou « à l'instant » sous une minute (et jamais de durée négative si {@code now} précède {@code endedAt}).
+     */
+    static String sinceEnd(OffsetDateTime endedAt, OffsetDateTime now) {
+        Duration since = Duration.between(endedAt, now);
+        if (since.isNegative() || since.toSeconds() < 60) {
+            return "à l'instant";
+        }
+        return "il y a " + duration(since);
     }
 
     /** « 45 s », « 12 min », « 2 h 05 », « 3 j ». */

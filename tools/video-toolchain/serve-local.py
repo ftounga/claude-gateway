@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """F-215 / SF-215-06 — Imite, en local et pour les essais seulement, les routes de la gateway qui servent la chaîne vidéo.
 
-    python3 tools/video-toolchain/serve-local.py <dossier out/<version>> <port> <jeton>
+    python3 tools/video-toolchain/serve-local.py <dossier out> <port> <jeton>
 
+Le dossier contient un sous-dossier par version (chaîne vidéo, navigateur Linux).
 Routes (préfixe /api, comme la gateway) :
     GET /api/runner/toolchain/video/<version>/manifest    -> manifest.json (octets exacts)
     GET /api/runner/toolchain/video/<version>/signature   -> manifest.json.sig
@@ -16,9 +17,8 @@ import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 ROOT, PORT, TOKEN = sys.argv[1], int(sys.argv[2]), sys.argv[3]
-VERSION = os.path.basename(os.path.normpath(ROOT))
 PLATFORMS = {"darwin-arm64", "darwin-x64", "linux-x64", "win-x64"}
-PREFIX = "/api/runner/toolchain/video/" + VERSION + "/"
+ROUTE = re.compile(r"/api/runner/toolchain/video/([0-9A-Za-z][0-9A-Za-z.-]*)/([a-z0-9-]+)")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -36,15 +36,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get("X-Runner-Token", "").strip() != TOKEN:
             return self.send_plain(401, b'{"error":"Jeton runner refus\xc3\xa9."}')
-        if not self.path.startswith(PREFIX):
+        route = ROUTE.fullmatch(self.path)
+        if not route:
             return self.send_plain(404, b'{"error":"video_toolchain_unavailable"}')
-        name = self.path[len(PREFIX):]
+        folder, name = os.path.join(ROOT, route.group(1)), route.group(2)
         if name == "manifest":
-            return self.send_file(os.path.join(ROOT, "manifest.json"), "application/json", ranged=False)
+            return self.send_file(os.path.join(folder, "manifest.json"), "application/json", ranged=False)
         if name == "signature":
-            return self.send_file(os.path.join(ROOT, "manifest.json.sig"), "text/plain", ranged=False)
+            return self.send_file(os.path.join(folder, "manifest.json.sig"), "text/plain", ranged=False)
         if name in PLATFORMS:
-            return self.send_file(os.path.join(ROOT, name + ".tar.gz"), "application/gzip", ranged=True)
+            return self.send_file(os.path.join(folder, name + ".tar.gz"), "application/gzip", ranged=True)
         return self.send_plain(404, b'{"error":"video_toolchain_unavailable"}')
 
     def send_file(self, path, content_type, ranged):
@@ -82,5 +83,5 @@ class Handler(BaseHTTPRequestHandler):
                 remaining -= len(chunk)
 
 
-print("[portail local] chaîne vidéo %s servie depuis %s sur http://127.0.0.1:%d/api" % (VERSION, ROOT, PORT), flush=True)
+print("[portail local] chaîne vidéo servie depuis %s sur http://127.0.0.1:%d/api" % (ROOT, PORT), flush=True)
 ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

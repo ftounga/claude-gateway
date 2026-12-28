@@ -56,7 +56,7 @@
         mat-button
         type="button"
         class="copy-text-only-button"
-        (click)="copyText()"
+        (click)="copyTextOnly()"
         matTooltip="Copier le message sans les captures"
         aria-label="Copier le message sans les captures"
       >Texte seul</button>
@@ -74,6 +74,74 @@
       {{ copied() ? 'Copié' : 'Copier' }}
     </button>
   </header>
+  @if (isMessage() && hasAlert()) {
+    <!-- F-304 / SF-304-03 : ce que rien n'a relu, ou ce qui est déjà parti. L'utilisateur garde la main. -->
+    <div class="copy-block-unverified" role="note">
+      <mat-icon aria-hidden="true">warning</mat-icon>
+      <div>
+        @if (alreadySentLabel(); as label) {
+          <p class="copy-block-already-sent"><strong>Déjà envoyé</strong>{{ label }}</p>
+        } @else if (alreadySentLabel() !== null) {
+          <p class="copy-block-already-sent"><strong>Déjà envoyé</strong></p>
+        }
+        @if (repliedLabel() !== null) {
+          <p class="copy-block-replied"><strong>A déjà répondu</strong>{{ repliedLabel() }}</p>
+        }
+        @if (replyUnchecked()) {
+          <p class="copy-block-reply-unchecked"><strong>Relance</strong> : réponse éventuelle non vérifiée</p>
+        }
+        @if (factCheck()?.singleFinding; as finding) {
+          <p
+            class="copy-block-single-finding"
+            tabindex="0"
+            matTooltip="Il manque une seconde voie ou un témoin"
+          ><strong>Constat à confirmer</strong> : « {{ finding }} »</p>
+        }
+        @if (unverifiedLabel(); as label) {
+          <p class="copy-block-unverified-facts"><strong>Non vérifié</strong> : {{ label }}</p>
+        }
+        @for (count of unbackedCounts(); track $index) {
+          <p class="copy-block-unbacked-count"><strong>Total sans relevé</strong> : {{ count.detail ?? count.text }}</p>
+        }
+      </div>
+    </div>
+  }
+  @if (isMessage() && verifiedFacts(); as facts) {
+    <div class="copy-block-verified">
+      <span
+        tabindex="0"
+        [matTooltip]="facts.detail"
+        matTooltipClass="copy-block-verified-tooltip"
+        [attr.aria-label]="facts.label + ' : ' + facts.detail"
+      >{{ facts.label }}</span>
+    </div>
+  }
+  @if (isMessage()) {
+    <!-- F-314 / SF-314-03 : d'où vient chaque total. Replié, et jamais copié avec le message. -->
+    @for (count of backedCounts(); track $index) {
+      @if (count.releve; as releve) {
+        <details class="copy-block-count">
+          <summary>{{ count.text }} : relevé{{ releve.atLabel ? ' du ' + releve.atLabel : '' }}</summary>
+          <dl>
+            <dt>Compté</dt>
+            <dd>{{ releve.subject }}{{ releve.group ? ' (' + releve.group + ')' : '' }}</dd>
+            <dt>Critères</dt>
+            <dd>{{ releve.criteria }}</dd>
+            @if (releve.change) {
+              <dt>Écart</dt>
+              <dd>{{ releve.change }}</dd>
+            }
+            <dt>Commande</dt>
+            <dd class="copy-block-count-command">{{ releve.command }}</dd>
+            <dt>Éléments</dt>
+            <dd class="copy-block-count-elements">
+              {{ releve.elements.join(', ') }}{{ releve.moreElements > 0 ? ' et ' + releve.moreElements + (releve.moreElements > 1 ? ' autres' : ' autre') : '' }}
+            </dd>
+          </dl>
+        </details>
+      }
+    }
+  }
   @if (parts().recipient; as recipient) {
     <!-- Destinataire (F-211) : présenté à part, jamais copié avec le corps. -->
     <div class="copy-block-subject copy-block-recipient">

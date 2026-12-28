@@ -163,18 +163,19 @@ public class AtelierChatService implements RelayInterruptTarget {
             if (part.model() == null || part.model().equals(requestedModel)) {
                 continue;
             }
-            long[] acc = shares.computeIfAbsent(part.model(), k -> new long[4]);
+            long[] acc = shares.computeIfAbsent(part.model(), k -> new long[5]);
             acc[0] += part.fullPriceInputTokens();
             acc[1] += part.outputTokens();
             acc[2] += part.cacheReadTokens();
             acc[3] += part.cacheWriteTokens();
+            acc[4] += part.cacheWriteShortTokens();
         }
     }
 
     /** Parts cumulées, en tokens par nature (F-172 / SF-172-03). */
     static java.util.Map<String, TurnTokens> toTurnTokens(java.util.Map<String, long[]> shares) {
         java.util.Map<String, TurnTokens> tokens = new java.util.LinkedHashMap<>();
-        shares.forEach((m, acc) -> tokens.put(m, new TurnTokens(acc[0], acc[1], acc[2], acc[3])));
+        shares.forEach((m, acc) -> tokens.put(m, new TurnTokens(acc[0], acc[1], acc[2], acc[3], acc[4])));
         return tokens;
     }
 
@@ -291,6 +292,11 @@ public class AtelierChatService implements RelayInterruptTarget {
             "Je n'ai pas pu envoyer cette conversation au modèle : sa structure était invalide, et la "
                     + "réparation automatique n'a pas suffi. Relance-moi — si le problème persiste, un "
                     + "« nouveau départ » repart sur une base saine, la conversation reste affichée.";
+    /** Réponse rendue quand le fournisseur refuse encore une image après la relance sans images (F-310 / SF-310-01). */
+    static final String IMAGE_REJECTED_REPLY =
+            "Le modèle a refusé une image de cette conversation, même après l'avoir retirée une première fois. "
+                    + "Relance-moi en me demandant de travailler sans cette image, ou après l'avoir convertie en "
+                    + "PNG ou JPEG plus petit.";
     /**
      * Garde-fou : longueur max de la consigne système.
      *
@@ -1042,10 +1048,13 @@ public class AtelierChatService implements RelayInterruptTarget {
     /** Ce qui remplace la fin coupée d'un fichier d'état : une troncature muette serait pire. */
     private static final String SUBJECT_STATE_TRUNCATION = "\n… (état tronqué)\n";
     /** En-tête du bloc « état courant du sujet » (F-148 / SF-148-05). */
-    private static final String SUBJECT_STATE_HEADER =
+    static final String SUBJECT_STATE_HEADER =
             "--- État courant du sujet (STATE.md / PLAN-ACTION.md) ---\n"
                     + "Reprends le fil à partir de cet état ; inutile de rouvrir ces fichiers pour "
                     + "t'orienter, ne les ouvre que si tu dois les modifier.\n\n";
+    /** Première ligne du catalogue des skills, à la suite de l'état du sujet. */
+    static final String SKILLS_HEADER =
+            "--- Skills du projet (lis le fichier pour le mode d'emploi complet) ---\n";
     /**
      * Nombre de skills annoncés dans la consigne (F-39 / SF-39-02, décision D3 ; abaissé de 50 à 15 par
      * F-148 / SF-148-03). Une borne explicite vaut mieux qu'une coupe au caractère près : le point
@@ -1100,6 +1109,8 @@ public class AtelierChatService implements RelayInterruptTarget {
     private static final java.util.Set<String> ANSWER_PLAN_TOOLS =
             java.util.Set.of("read_file", "list_files", "search_files", "grep", "glob", "explore",
                     "set_plan", "recall", "demander", "carte_chercher",
+                    // F-175 / SF-175-08 : relire les attentes ouvertes ne change rien.
+                    fr.claudegateway.atelier.actions.TerminalActionToolCatalog.READ,
                     fr.claudegateway.atelier.video.VideoToolCatalog.IMAGES,
                     fr.claudegateway.atelier.video.VideoToolCatalog.STATUS,
                     // F-214 / SF-214-01 : lire les retours à la seconde d'une vidéo, en lecture seule.
@@ -1268,21 +1279,10 @@ public class AtelierChatService implements RelayInterruptTarget {
     /** Cible d'audit d'une commande (F-38 / SF-38-08) : la ligne du journal, pas un contenu. */
     private static final int AUDIT_TARGET_CHARS = 1_000;
     /**
-     * Contexte d'entrée à partir duquel les résultats d'outils périmés sont écartés
-     * (F-39 / SF-39-12). Large devant un tour ordinaire, très en deçà de la fenêtre du modèle : ce
-     * qui déborde n'est pas la conversation, c'est l'accumulation des sorties d'outils <b>dans un
-     * même tour</b> — une seule sortie de commande pèse jusqu'à {@value #MAX_BASH_OUTPUT_BYTES}
-     * octets, et un tour en compte jusqu'à trente.
+     * Au-delà de cette taille rejouée, une relance après débordement repart sans les rubans envoyés (F-310 /
+     * SF-310-02) : les derniers tours, gardés par le résumé, peuvent à eux seuls dépasser la fenêtre du modèle.
      */
-    private static final int CONTEXT_TRIGGER_INPUT_TOKENS = 200_000;
-    /** Résultats d'outils toujours conservés : ce sur quoi l'agent travaille à l'instant. */
-    private static final int CONTEXT_KEEP_TOOL_RESULTS = 3;
-    /**
-     * Plancher d'écartement (F-39 / SF-39-12, décision D-L6-9). Une édition modifie le préfixe et
-     * invalide donc le cache de prompt à partir du point édité : sans plancher, on paierait une
-     * réécriture complète du cache pour quelques centaines de tokens gagnés.
-     */
-    private static final int CONTEXT_CLEAR_AT_LEAST_INPUT_TOKENS = 20_000;
+    private static final long OVERFLOW_REPLAY_TOKENS = 600_000L;
 
     private final WorkspaceService workspaceService;
     private final AtelierMessageRepository messageRepository;
@@ -1374,7 +1374,9 @@ public class AtelierChatService implements RelayInterruptTarget {
      * intention — écarter les résultats d'outils périmés — que le fournisseur traduit ; le mécanisme
      * lui-même n'existe que dans {@code AnthropicAgentProvider}.
      */
-    private final AgentContextPolicy contextPolicy;
+    private AgentContextPolicy contextPolicy;
+    /** Seuil du résumé sur la taille réelle du rejeu (F-310 / SF-310-02) ; 0 = la règle d'avant. */
+    private int summaryTriggerTokens;
     private final fr.claudegateway.atelier.git.GitWorkspaceService gitWorkspaceService;
     private final RunnerToolGateway runnerToolGateway;
     private final fr.claudegateway.runner.channel.RunnerCallDispatcher runnerCallDispatcher;
@@ -1855,8 +1857,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.perMessageEffort = Boolean.TRUE.equals(atelierProperties.perMessageEffort());
         this.fileStateHints = !Boolean.FALSE.equals(atelierProperties.fileStateHints());
         this.contextPolicy = Boolean.TRUE.equals(atelierProperties.contextPruning())
-                ? new AgentContextPolicy(true, CONTEXT_TRIGGER_INPUT_TOKENS,
-                        CONTEXT_KEEP_TOOL_RESULTS, CONTEXT_CLEAR_AT_LEAST_INPUT_TOKENS)
+                ? contextPolicyOf(new AtelierContextProperties(null, null, null, null))
                 : AgentContextPolicy.none();
     }
 
@@ -2071,6 +2072,14 @@ public class AtelierChatService implements RelayInterruptTarget {
             log.debug("Liste des attentes ignorée (best-effort) : {}", ex.getMessage());
             return consigne;
         }
+    }
+
+    /** Le relevé des décisions (F-311 / SF-311-01) ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer decisionNotes;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDecisionNotes(fr.claudegateway.atelier.decisions.DecisionNotesEnqueuer enqueuer) {
+        this.decisionNotes = enqueuer;
     }
 
     /** Les messages marqués envoyés (F-211 / SF-211-01) ; {@code null} pour les formes historiques. */
@@ -3047,6 +3056,54 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.subjectFolderOps = subjectFolderOps;
     }
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
+    /**
+     * Le fait à joindre au tour sur le dossier du sujet (F-292 / SF-292-06), après l'avoir créé si le sujet n'en a
+     * jamais eu. Pose aussi ce que le tour permet : créer d'office si une écriture passerait sans demander ; jamais en
+     * mode plan ni sous une règle de refus ; sinon, seulement par un outil d'écriture autorisé.
+     */
+    private String subjectFolderFact(UUID userId, Workspace workspace, AgentTurnMode mode) {
+        workspace.setTurnFolderCreation(null);
+        if (subjectFolderFirstUse == null || !workspace.isRunnerTarget() || workspace.isHostTerminal()) {
+            return "";
+        }
+        PermissionEffect effect = mode == AgentTurnMode.ANSWER_PLAN ? PermissionEffect.DENY
+                : resolveEffect(userId, workspace, "write_file", new AgentToolCall("dossier", "write_file",
+                        TASK_MAPPER.createObjectNode().put("path", ".")));
+        workspace.setTurnFolderCreation(effect == PermissionEffect.ASK ? null : effect == PermissionEffect.ALLOW);
+        return subjectFolderFirstUse.prepare(userId, workspace, effect == PermissionEffect.ALLOW).note();
+    }
+
+    /** Ce tour peut-il créer le dossier du sujet pour servir cet outil, déjà passé par la porte ? */
+    private static boolean mayCreateSubjectFolder(Workspace workspace, String tool) {
+        return workspace.getTurnFolderCreation() == null ? isFileWrite(tool) || "bash".equals(tool)
+                : workspace.getTurnFolderCreation();
+    }
+
+    private static AgentContextPolicy contextPolicyOf(AtelierContextProperties limits) {
+        return new AgentContextPolicy(true, limits.clearTriggerTokens(), limits.clearKeepToolResults(),
+                limits.clearAtLeastTokens());
+    }
+
+    /**
+     * Seuils du contexte (F-310 / SF-310-02). Le coupe-circuit {@code context-pruning} garde le dernier mot : coupé,
+     * le nettoyage le reste.
+     */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setContextProperties(AtelierContextProperties limits) {
+        this.summaryTriggerTokens = limits.summaryTriggerTokens();
+        if (contextPolicy.pruneToolResults()) {
+            this.contextPolicy = contextPolicyOf(limits);
+        }
+    }
+
     /** Branche la compaction automatique du fil (F-117 / SF-117-01). */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setCompactionService(AtelierCompactionService compactionService) {
@@ -3774,7 +3831,11 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-221 / SF-221-01 : deux fils du même sujet peuvent déclencher la compaction ensemble — un
             // résumé et une frontière par sujet, donc un seul à la fois.
             synchronized (compactionLock(userId, workspaceId)) {
-                compaction = compactionService.compactIfOversized(userId, workspace, apiKey, listener);
+                // F-310 / SF-310-02 : seuil sur la taille réelle, si configuré — le même rejeu que plus bas.
+                long realTokens = summaryTriggerTokens <= 0 ? 0L
+                        : ReplaySize.tokensOf(buildReplayMessages(userId, workspace));
+                compaction = compactionService.compactIfOversized(userId, workspace, apiKey, listener, realTokens,
+                        summaryTriggerTokens);
             }
         }
 
@@ -3854,6 +3915,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         });
         int outputContractChecks = 0;
         List<String> outputContractKos = List.of();
+        // F-304 / SF-304-01 : contrôles des faits des messages prêts à partir (au plus 2 : le premier peut relancer).
+        int messageFactChecks = 0;
+        fr.claudegateway.atelier.factcheck.MessageFacts.Verdict messageFactVerdict =
+                fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
+        // F-314 / SF-314-01 : contrôles des totaux des messages prêts à partir, même règle.
+        int countChecks = 0;
+        fr.claudegateway.atelier.releve.CountCheck.Verdict countVerdict =
+                fr.claudegateway.atelier.releve.CountCheck.Verdict.EMPTY;
         // F-296 / SF-296-04 : un tour lancé par le déclencheur d'un skill (action rapide, routine) part d'un CONTEXTE
         // NEUF — ni l'historique du fil ni son résumé ne sont rejoués ; la consigne système (sources du sujet) et le
         // skill chargé restent. `/nom texte` garde l'historique : c'est une demande au fil de la conversation.
@@ -3966,6 +4035,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // injecter (racine du poste sans sujet, pas de STATE/PLAN ni de skills). Le prompt est bâti ici
         // (une fois par tour) pour que son contexte volatil précède la consigne ; son préfixe système
         // est réutilisé plus bas.
+        // F-292 / SF-292-06 — LE DOSSIER DU SUJET, avant la consigne (elle le lit) : un sujet préparé poste éteint
+        // l'obtient ici. Le fait rejoint le MESSAGE, au plus près de la parole de l'utilisateur ; vide d'ordinaire.
+        consigne = subjectFolderFact(userId, workspace, turnMode) + consigne;
         PromptBuild prompt = buildPrompt(userId, workspace, turnMode);
         if (!prompt.subjectContext().isEmpty()) {
             consigne = prompt.subjectContext() + consigne;
@@ -3976,7 +4048,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // patron que F-137/F-148/F-171 : la consigne ENVOYÉE est augmentée, le message PERSISTÉ reste
         // la parole de l'utilisateur. Seulement là où les outils d'attente sont donnés. Vide sans
         // attente ouverte : consigne inchangée à l'octet près. Best-effort.
+        String beforePendingActions = consigne;
         consigne = withPendingActions(userId, workspace, consigne);
+        String pendingActionsNote = consigne.substring(0, consigne.length() - beforePendingActions.length());
         // F-211 / SF-211-01 — LES MESSAGES MARQUÉS ENVOYÉS depuis le dernier tour, joints à la CONSIGNE
         // du tour (jamais au système, même patron). Vide sans envoi : consigne inchangée. Best-effort.
         consigne = withSentMessages(userId, workspace, consigne);
@@ -3986,6 +4060,19 @@ public class AtelierChatService implements RelayInterruptTarget {
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
         List<AgentMessage> messages = freshContext ? new ArrayList<>()
                 : buildReplayMessages(userId, workspace, replayFacts);
+        // F-315 / SF-315-02 — un bloc d'état inchangé dont la copie COMPLÈTE est dans les messages rejoués cède la
+        // place à un renvoi court. Coupé par défaut : consigne inchangée à l'octet près.
+        UnchangedStateBlocks unchangedBlocks = stateBlocksOnce ? new UnchangedStateBlocks() : null;
+        if (unchangedBlocks != null) {
+            consigne = unchangedBlocks.reference(UnchangedStateBlocks.Kind.SUBJECT_STATE, prompt.subjectContext(),
+                    consigne, messages);
+            consigne = unchangedBlocks.reference(UnchangedStateBlocks.Kind.PENDING_ACTIONS, pendingActionsNote, consigne,
+                    messages);
+            if (unchangedBlocks.referenced() > 0) {
+                log.info("Blocs d'état inchangés non rejoints : {} (workspace={}).", unchangedBlocks.referenced(),
+                        workspaceId);
+            }
+        }
         consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
@@ -4201,6 +4288,8 @@ public class AtelierChatService implements RelayInterruptTarget {
          */
         int cacheReadTokens = compaction.cacheReadTokens();
         int cacheWriteTokens = compaction.cacheWriteTokens();
+        /** Part de {@code cacheWriteTokens} écrite pour 5 minutes, au tarif réduit (F-315 / SF-315-01). */
+        int cacheWriteShortTokens = 0;
         /**
          * Recherches web du tour (F-133 / SF-133-08). Facturées <b>à la requête</b> — 10 $ les
          * mille — en plus des tokens qu'elles rapportent : aucun compteur de tokens ne les révèle,
@@ -4278,6 +4367,8 @@ public class AtelierChatService implements RelayInterruptTarget {
          * plutôt que de boucler, et sans jamais empiler un USER orphelin (anti-cascade).
          */
         boolean malformedHandled = false;
+        // F-310 / SF-310-01 : une seule relance sans images par message.
+        boolean imageRejectionHandled = false;
         /** Explorations déjà déléguées dans ce message (F-39 / SF-39-14). */
         int delegations = 0;
         /**
@@ -4403,7 +4494,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             // projection, première itération toujours permise. Coupe nette : le tour est INCOMPLET, le
             // travail fait est conservé. Un chiffrage en échec ne coupe rien (le plafond de tokens reste).
             if (spendCap != null && spendCap.exceededBy(
-                    spentUsd(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, webSearchRequests),
+                    spentUsd(inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens,
+                            webSearchRequests),
                     largestIterationUsd)) {
                 finalText = spendCap.reply();
                 spendCapReached = true;
@@ -4447,6 +4539,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // en provider_error, on rebâtit la conversation depuis la base (réassainie par le provider)
             // et on relance UNE fois ; si ça échoue encore, message clair, sans empiler d'USER orphelin.
             boolean malformedSequence = false;
+            boolean imageRejected = false;
             while (turn == null) {
                 boolean[] streamed = {false};
                 AgentReasoning wanted = reasoningForIteration(iteration, escalateNextTurn);
@@ -4474,9 +4567,16 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // À la racine, l'effort reste CONSTANT : c'est ce qui fait tenir le cache.
                     sent = reasoning;
                 }
+                // F-315 / SF-315-02 : la copie est-elle encore dans CE qui part ? Sinon le bloc entier revient.
+                if (unchangedBlocks != null && unchangedBlocks.restoreMissing(messages) > 0) {
+                    log.info("Copie d'un bloc d'état absente du contexte : bloc entier rétabli (workspace={}).",
+                            workspaceId);
+                }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
-                                contextPolicy, turnMode).withPreviousResponseId(previousResponseId)
+                                // F-315 / SF-315-01 : les étapes d'un tour se suivent de près — messages en cache court.
+                                contextPolicy, turnMode, fr.claudegateway.agent.AgentCallShape.conversation())
+                                .withPreviousResponseId(previousResponseId)
                                 // F-301 / SF-301-01 : partie commune et partie propre au terminal, deux blocs de cache.
                                 .withSystemCacheSplit(sharedSystemPrefix ? prompt.sharedPrefixChars() : 0);
                 if (turnMeasureWriter != null) {
@@ -4507,7 +4607,19 @@ public class AtelierChatService implements RelayInterruptTarget {
                     outputTokens += forced.outputTokens();
                     cacheReadTokens += forced.cacheReadTokens();
                     cacheWriteTokens += forced.cacheWriteTokens();
-                    if (!forced.compacted()) {
+                    // F-310 / SF-310-02 : les derniers tours, gardés entiers, peuvent à eux seuls déborder par leurs
+                    // rubans envoyés. Ils repartent alors en trajectoires bornées : moins de détail, mais un fil vivant.
+                    // Seulement avec le seuil sur la taille réelle : sans lui, rien ne change.
+                    List<AgentMessage> rebuilt = buildReplayMessages(userId, workspace);
+                    boolean lighter = false;
+                    long rebuiltTokens = summaryTriggerTokens <= 0 ? 0L : ReplaySize.tokensOf(rebuilt);
+                    if (summaryTriggerTokens > 0
+                            && (!forced.compacted() || rebuiltTokens > OVERFLOW_REPLAY_TOKENS)) {
+                        List<AgentMessage> bounded = buildReplayMessages(userId, workspace, null, false);
+                        lighter = ReplaySize.tokensOf(bounded) < rebuiltTokens / 2;
+                        rebuilt = lighter ? bounded : rebuilt;
+                    }
+                    if (!forced.compacted() && !lighter) {
                         // Rien à réduire (fil déjà court, ou l'appel de résumé a lui-même débordé) :
                         // on ne peut pas relancer utilement, on rend un message clair.
                         promptOverflow = true;
@@ -4517,9 +4629,20 @@ public class AtelierChatService implements RelayInterruptTarget {
                     // précisions sont déjà persistés, donc relus de la base. Les messages en vol de
                     // cette itération (le cas échéant) sont abandonnés — au pire la 1re itération, où
                     // il n'y en a pas ; remplacer toute la liste évite tout tool_use orphelin.
-                    messages = endingWithUser(buildReplayMessages(userId, workspace), consigne);
+                    messages = endingWithUser(rebuilt, consigne);
                     ribbonBroken = true;
-                    log.info("Contexte débordé : fil compacté puis tour relancé une fois (workspace={}).",
+                    log.info("Contexte débordé : tour relancé une fois (workspace={}, résumé={}, rubans rejoués={}).",
+                            workspaceId, forced.compacted(), !lighter);
+                } catch (fr.claudegateway.agent.AgentImageRejectedException ex) {
+                    // F-310 / SF-310-01 : la séquence est bonne, une image ne l'est pas. Relancer à l'identique
+                    // redonnerait le refus : une relance, les images remplacées par une note qui le dit.
+                    if (imageRejectionHandled) {
+                        imageRejected = true;
+                        break;
+                    }
+                    imageRejectionHandled = true;
+                    messages = withoutImages(messages);
+                    log.warn("Image refusée par le fournisseur : tour relancé une fois sans images (workspace={}).",
                             workspaceId);
                 } catch (fr.claudegateway.agent.AgentMalformedRequestException ex) {
                     // Séquence de messages invalide (F-117 / SF-117-08). Une seule réparation + relance
@@ -4546,6 +4669,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     outputTokens += ex.outputTokens();
                     cacheReadTokens += ex.cacheReadTokens();
                     cacheWriteTokens += ex.cacheWriteTokens();
+                    cacheWriteShortTokens += ex.cacheWriteShortTokens();
                     listener.onProgress((long) inputTokens + outputTokens);
                     runawayStop = true;
                     break;
@@ -4559,6 +4683,10 @@ public class AtelierChatService implements RelayInterruptTarget {
                 finalText = PROMPT_TOO_LONG_REPLY;
                 break;
             }
+            if (imageRejected) {
+                finalText = IMAGE_REJECTED_REPLY;
+                break;
+            }
             if (malformedSequence) {
                 // Toujours invalide après réparation : message clair, jamais un provider_error sans
                 // issue. Le tour n'a empilé aucun USER orphelin (le rebuild relit la base, il n'ajoute
@@ -4570,6 +4698,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             outputTokens += turn.outputTokens();
             cacheReadTokens += turn.cacheReadTokens();
             cacheWriteTokens += turn.cacheWriteTokens();
+            cacheWriteShortTokens += turn.cacheWriteShortTokens();
             webSearchRequests += turn.webSearchRequests();
             contextEditedInTurn |= turn.contextEdited();
             collectOtherModelShares(turn, model, otherModelShares, lastServedModel);
@@ -4582,7 +4711,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             maxContextTokens = Math.max(maxContextTokens, turn.inputTokens());
             if (spendCap != null) {
                 java.math.BigDecimal iterationUsd = spentUsd(turn.inputTokens(), turn.outputTokens(),
-                        turn.cacheReadTokens(), turn.cacheWriteTokens(), turn.webSearchRequests());
+                        turn.cacheReadTokens(), turn.cacheWriteTokens(), turn.cacheWriteShortTokens(),
+                        turn.webSearchRequests());
                 if (iterationUsd != null && iterationUsd.compareTo(largestIterationUsd) > 0) {
                     largestIterationUsd = iterationUsd;
                 }
@@ -4738,6 +4868,68 @@ public class AtelierChatService implements RelayInterruptTarget {
                         continue;
                     }
                 }
+                // F-304 / SF-304-01 — LES FAITS D'UN MESSAGE PRÊT À PARTIR, vérifiés MÉCANIQUEMENT : chaque heure,
+                // date, nombre, clé de ticket ou état d'un bloc ```message/```mail doit apparaître dans un résultat
+                // d'outil ou une parole de l'utilisateur de la dernière heure. Sinon une relance UNIQUE (même mécanique
+                // que F-296), puis le bandeau « Non vérifié » joint à la réponse. Aucune IA ne juge ; la consigne
+                // système ne change pas (la relance est un message du tour).
+                // F-314 / SF-314-01 — LES TOTAUX, d'abord : chaque compte d'un message vient du dernier relevé daté.
+                // La relance éventuelle part avec celle des faits, juste en dessous : une seule par tour.
+                String countCorrection = null;
+                if (datedCounts != null && countChecks < 2 && !viaJarvis && datedCounts.isActiveFor(workspace)) {
+                    String strippedForCount = stripTurnMetadata(backgroundText);
+                    countChecks++;
+                    countVerdict = datedCounts.check(userId, workspace,
+                            strippedForCount != null && !strippedForCount.isBlank() ? backgroundText : finalText,
+                            requestsOfTurn);
+                    boolean relaunchCounts = countVerdict.hasIssues() && countChecks == 1
+                            && turnMode != AgentTurnMode.ANSWER_PLAN; // sans bash, une relance ne servirait à rien
+                    if (!countVerdict.blocks().isEmpty()) {
+                        log.info("{} (workspace={})", fr.claudegateway.atelier.releve.CountCheck.logLine(countVerdict,
+                                relaunchCounts), workspaceId);
+                    }
+                    if (relaunchCounts) {
+                        countCorrection = fr.claudegateway.atelier.releve.CountCheck.relaunchMessage(countVerdict);
+                        countVerdict = fr.claudegateway.atelier.releve.CountCheck.Verdict.EMPTY;
+                    }
+                }
+                if (messageFactGate != null && messageFactChecks < 2 && !viaJarvis
+                        && messageFactGate.isActiveFor(workspace)) {
+                    String strippedForCheck = stripTurnMetadata(backgroundText);
+                    String replyToCheck = strippedForCheck != null && !strippedForCheck.isBlank()
+                            ? backgroundText : finalText;
+                    messageFactChecks++;
+                    messageFactVerdict = messageFactGate.check(userId, workspace, replyToCheck,
+                            turnCallsOf(trace), requestsOfTurn);
+                    if (!messageFactVerdict.blocks().isEmpty()) {
+                        log.info("{} (workspace={})", fr.claudegateway.atelier.factcheck.MessageFacts.logLine(
+                                messageFactVerdict, messageFactVerdict.hasIssues() && messageFactChecks == 1),
+                                workspaceId);
+                    }
+                    if (messageFactVerdict.hasIssues() && messageFactChecks == 1) {
+                        String correction = fr.claudegateway.atelier.factcheck.MessageFacts
+                                .relaunchMessage(messageFactVerdict)
+                                + (countCorrection == null ? "" : "\n" + countCorrection);
+                        // Le verdict suivra la réponse relancée ; un arrêt subi entre-temps n'en porte aucun.
+                        messageFactVerdict = fr.claudegateway.atelier.factcheck.MessageFacts.Verdict.EMPTY;
+                        List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
+                        blockedBlocks.add(new AgentContentBlock.Text(modelGuardText(finalText)));
+                        messages.add(AgentMessage.assistant(blockedBlocks));
+                        messages.add(AgentMessage.userText(correction));
+                        transcript.add(new AtelierTurnReport.Block(FACT_CHECK_BLOCK_LABEL, null,
+                                null, null, correction, true, true, false));
+                        continue;
+                    }
+                }
+                if (countCorrection != null) {
+                    List<AgentContentBlock> blockedBlocks = new ArrayList<>(turn.reasoning());
+                    blockedBlocks.add(new AgentContentBlock.Text(modelGuardText(finalText)));
+                    messages.add(AgentMessage.assistant(blockedBlocks));
+                    messages.add(AgentMessage.userText(countCorrection));
+                    transcript.add(new AtelierTurnReport.Block(COUNT_CHECK_BLOCK_LABEL, null,
+                            null, null, countCorrection, true, true, false));
+                    continue;
+                }
                 // F-125 / SF-125-07 + SF-125-08 — CEINTURE « jamais un tour vide » ET « jamais la
                 // plomberie de carte », à la clôture NORMALE du tour (seul point où le modèle rend la
                 // main de lui-même ; les autres sorties sont des arrêts subis, avec leur propre
@@ -4767,6 +4959,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                 outputTokens += synthesis.outputTokens();
                 cacheReadTokens += synthesis.cacheReadTokens();
                 cacheWriteTokens += synthesis.cacheWriteTokens();
+                cacheWriteShortTokens += synthesis.cacheWriteShortTokens();
                 webSearchRequests += synthesis.webSearchRequests();
                 collectOtherModelShares(synthesis, model, otherModelShares, lastServedModel);
                 largestIterationTokens = Math.max(largestIterationTokens,
@@ -5300,7 +5493,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
         } catch (RuntimeException | Error cut) {
             recordCutTurn(userId, workspace, hosted, model, inputTokens, outputTokens, cacheReadTokens,
-                    cacheWriteTokens, webSearchRequests, otherModelShares, lastServedModel[0], startedAt,
+                    cacheWriteTokens, cacheWriteShortTokens, webSearchRequests, otherModelShares,
+                    lastServedModel[0], startedAt,
                     iterationsUsed, cut, jarvisOrigin);
             // F-245 / SF-245-03 — le tour délégué a échoué : sa ligne-lien passe à « échec » (best-effort).
             if (jarvis != null && jarvisLinkId != null) {
@@ -5336,7 +5530,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // deux ne diffèrent que si le fournisseur substitue, ce qu'il ne fait pas ici.
             TurnTokens recorded =
                     new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                            outputTokens, cacheReadTokens, cacheWriteTokens);
+                            outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
             // Pas de temps de session ici : la boucle maison n'a pas de bac à sable
             // facturé, seuls les Managed Agents en ont un (F-133 / SF-133-08).
             TurnExtras recordedExtras = new TurnExtras(webSearchRequests, 0L);
@@ -5407,7 +5601,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                             thinkingDroppedTotal, previousResponseId),
                     readDelegationTally == null ? null
                             : new fr.claudegateway.atelier.measure.TurnMeasure.Delegations(readDelegationTally.calls(),
-                                    readDelegationTally.failures(), readDelegationTally.accessDenied())));
+                                    readDelegationTally.failures(), readDelegationTally.accessDenied()),
+                    (long) cacheWriteShortTokens));
         }
         // F-125 / SF-125-01 : le marqueur de fin de tour parle au produit, pas au lecteur. Les
         // contrôles de fin de tour l'ont déjà lu sur `finalText` (plus haut, et en rejeu sur un
@@ -5481,6 +5676,20 @@ public class AtelierChatService implements RelayInterruptTarget {
                         + "INCOMPLET. Commence par ces écarts :\n- " + String.join("\n- ", outputContractKos));
             }
         }
+        // F-304 / SF-304-01 : les faits restés non relus après la relance se voient, dans la réponse et sur l'encart.
+        reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
+        // F-314 / SF-314-01 : les totaux restés sans relevé après la relance se voient aussi.
+        reply = reply + fr.claudegateway.atelier.releve.CountCheck.banner(countVerdict);
+        // F-314 / SF-314-02 : un total corrigé pendant ce tour retrouve les messages DÉJÀ ENVOYÉS avec l'ancien.
+        if (sentTotals != null && !jarvisOrigin) { // jamais à la voix : Jarvis lirait la section
+            reply = reply + sentTotals.sectionFor(userId, workspace, java.time.Instant.ofEpochMilli(startedAt), reply);
+        }
+        // F-308 / SF-308-02 : le tour ne finit pas en silence en laissant filer une tâche de fond encore en cours.
+        // Hors terminal Teams (pas d'encart) et hors voix (Jarvis la lirait). Best-effort : jamais bloquant.
+        if (processToolExecutor != null && !viaJarvis && !jarvisOrigin
+                && workspace != null && !workspace.isTeamsTerminal()) {
+            reply = reply + processToolExecutor.runningTurnNote(userId, workspace);
+        }
         long activeSeconds = Math.max(0L, (System.currentTimeMillis() - startedAt) / 1000L);
         // Relevé du tour rangé dans la colonne d'affichage existante (F-39 / SF-39-15, D-L8-6) :
         // sans lui, le coût du tour et le motif de son arrêt disparaîtraient au rechargement — et
@@ -5491,7 +5700,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         // que le change bouge.
         TurnTokens turnTokens =
                 new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                        outputTokens, cacheReadTokens, cacheWriteTokens);
+                        outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
         java.math.BigDecimal costUsd = otherModelShares.isEmpty()
                 ? quotaService.costOf(turnTokens, new TurnExtras(webSearchRequests, 0L), model)
                 : quotaService.costOf(turnTokens, new TurnExtras(webSearchRequests, 0L), model,
@@ -5524,13 +5733,20 @@ public class AtelierChatService implements RelayInterruptTarget {
                 .via(viaJarvis ? AtelierMessage.VIA_JARVIS : null)
                 .content(reply)
                 .toolTrace(storedTrace.json())
-                .terminalJson(fr.claudegateway.atelier.questions.TurnQuestions.attachTo(
-                        fr.claudegateway.atelier.nextsteps.NextStepsBlock.attachTo(report.toJson(),
-                                nextSteps, anchoredSteps.chantier()), questionsSnapshot))
+                .terminalJson(fr.claudegateway.atelier.releve.CountCheck.attachTo(
+                        fr.claudegateway.atelier.factcheck.MessageFacts.attachTo(
+                        fr.claudegateway.atelier.questions.TurnQuestions.attachTo(
+                                fr.claudegateway.atelier.nextsteps.NextStepsBlock.attachTo(report.toJson(),
+                                        nextSteps, anchoredSteps.chantier()), questionsSnapshot),
+                        messageFactVerdict), countVerdict))
                 .build());
         // F-276 / SF-276-02 : le tour tel qu'il est parti, pour un rejeu à l'identique. Best-effort.
         if (sentRibbonStore != null && sentRibbonJson != null && assistant != null && assistant.getId() != null) {
             sentRibbonStore.save(userId, assistant.getId(), sentRibbonJson);
+        }
+        // F-313 / SF-313-01 : le relecteur indépendant, sur ses propres fils. Rend la main aussitôt, ne lève jamais.
+        if (messageReviewService != null && !workspace.isTeamsTerminal()) {
+            messageReviewService.reviewAfterTurn(userId, workspaceId, assistant, trace);
         }
         // F-162 / SF-162-06 : embed la réponse de l'assistant pour le rappel sémantique — asynchrone,
         // best-effort (NONE par défaut ⇒ ne fait rien).
@@ -5539,6 +5755,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // mémoire, le travail s'insère dans la file durable sur un fil de remise. Jamais bloquant.
         if (jarvis != null) {
             jarvis.afterTurn(userId, workspaceId, assistant);
+        }
+        // F-311 / SF-311-01 — l'échange part au relevé des décisions : une soumission en mémoire, jamais bloquante.
+        if (decisionNotes != null && assistant != null) {
+            decisionNotes.afterTurn(userId, workspaceId, assistant.getId());
         }
         // F-245 / SF-245-03 (D5) — la ligne-lien du fil Jarvis passe à « fait » (ligne 🎙 de la réponse) ou
         // « interrompu », et pointe la réponse. Best-effort, jamais bloquant.
@@ -5612,7 +5832,8 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         return new AtelierChatResult(reply, actions, assistant.getId(), inputTokens, outputTokens,
                 activeSeconds, spendCapReached, costUsd, reusedPercent, planSubmitted.get(), nextSteps,
-                anchoredSteps.chantier());
+                anchoredSteps.chantier(), fr.claudegateway.atelier.releve.CountCheck.mergeInto(
+                        fr.claudegateway.atelier.factcheck.MessageFacts.toJson(messageFactVerdict), countVerdict));
     }
 
     /**
@@ -5762,6 +5983,33 @@ public class AtelierChatService implements RelayInterruptTarget {
     }
 
     /**
+     * La conversation, chaque image remplacée par une note (F-310 / SF-310-01). Même nombre de messages et de blocs :
+     * les appels d'outils gardent leur résultat, la légende reste.
+     */
+    static List<AgentMessage> withoutImages(List<AgentMessage> messages) {
+        List<AgentMessage> kept = new ArrayList<>(messages.size());
+        for (AgentMessage message : messages) {
+            kept.add(new AgentMessage(message.role(), withoutImageBlocks(message.content()), message.effort()));
+        }
+        return kept;
+    }
+
+    private static List<AgentContentBlock> withoutImageBlocks(List<AgentContentBlock> blocks) {
+        List<AgentContentBlock> kept = new ArrayList<>(blocks.size());
+        for (AgentContentBlock block : blocks) {
+            kept.add(switch (block) {
+                case AgentContentBlock.Image image ->
+                        fr.claudegateway.agent.AgentImageFitter.omittedNote("le modèle l'a refusée");
+                case AgentContentBlock.ToolResult result when result.blocks() != null ->
+                        new AgentContentBlock.ToolResult(result.toolUseId(), result.content(), result.isError(),
+                                withoutImageBlocks(result.blocks()));
+                default -> block;
+            });
+        }
+        return kept;
+    }
+
+    /**
      * Une conversation rebâtie doit finir par l'utilisateur (F-277 / SF-277-06) : sinon le fournisseur refuse (« must
      * end with a user message ») et le fil reste muet. Le message du tour est alors remis à la fin.
      */
@@ -5827,6 +6075,12 @@ public class AtelierChatService implements RelayInterruptTarget {
      * {@code facts} ne change rien à la liste rendue ; {@code null} = rien à relever.
      */
     private List<AgentMessage> buildReplayMessages(UUID userId, Workspace workspace, ReplayFacts facts) {
+        return buildReplayMessages(userId, workspace, facts, true);
+    }
+
+    /** {@code withRibbons} faux : chaque tour repart de sa trajectoire bornée (F-310 / SF-310-02). */
+    private List<AgentMessage> buildReplayMessages(UUID userId, Workspace workspace, ReplayFacts facts,
+            boolean withRibbons) {
         List<AgentMessage> messages = new ArrayList<>();
         AgentMessage summary = AtelierCompactionService.summaryPrefix(workspace);
         if (summary != null) {
@@ -5845,7 +6099,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-221 / SF-221-01 : le fil du tour ne relit que le passé commun et le sien, regroupé par tour.
         List<AtelierMessage> thread = threadOf(userId, workspace.getId(), workspace.getTurnChantier(), past);
         int offset = messages.size();
-        java.util.Map<UUID, AtelierSentRibbon> ribbons = sentRibbonsOf(userId, thread);
+        java.util.Map<UUID, AtelierSentRibbon> ribbons = withRibbons ? sentRibbonsOf(userId, thread)
+                : java.util.Map.of();
         messages.addAll(replayableHistory(thread, replayedTraceTurns, facts, ribbons, this::replayLink));
         if (facts != null) {
             facts.summaryPresent = summary != null;
@@ -6304,6 +6559,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (PROMPT_TOO_LONG_REPLY.equals(finalText)) {
             return "contexte débordé malgré compaction";
         }
+        if (IMAGE_REJECTED_REPLY.equals(finalText)) {
+            return "image refusée par le fournisseur";
+        }
         if (MALFORMED_SEQUENCE_REPLY.equals(finalText)) {
             return "séquence de messages invalide malgré réassainissement";
         }
@@ -6359,7 +6617,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         List<AgentMessage> synthMessages = new ArrayList<>(messages);
         synthMessages.add(AgentMessage.userText(SYNTHESIS_PROMPT));
         AgentTurnRequest request = new AgentTurnRequest(model, system, synthMessages,
-                List.of(), apiKey, AgentReasoning.none(), contextPolicy, turnMode);
+                List.of(), apiKey, AgentReasoning.none(), contextPolicy, turnMode,
+                fr.claudegateway.agent.AgentCallShape.conversation());
         try {
             return agentProvider.nextTurn(request);
         } catch (RuntimeException ex) {
@@ -7845,6 +8104,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                             turnContext(userId, workspace, userWordsOfTurn)); // F-261 : user_words cités
             case fr.claudegateway.atelier.actions.TerminalActionToolCatalog.UPDATE ->
                     terminalActionToolExecutor.update(userId, workspace, call.input());
+            case fr.claudegateway.atelier.actions.TerminalActionToolCatalog.READ -> // SF-175-08 : lecture seule
+                    terminalActionToolExecutor.read(userId, workspace, call.input());
             default -> terminalActionToolExecutor.execute(userId, workspace, call.input());
         };
         if (!outcome.error() && outcome.card() != null) {
@@ -8121,15 +8382,15 @@ public class AtelierChatService implements RelayInterruptTarget {
      * mesure (cause « coupé »). Best-effort : une inscription qui échoue ne masque jamais la cause de la coupure.
      */
     private void recordCutTurn(UUID userId, Workspace workspace, boolean hosted, String model, int inputTokens,
-            int outputTokens, int cacheReadTokens, int cacheWriteTokens, int webSearchRequests,
-            java.util.Map<String, long[]> otherModelShares, String lastServedModel, long startedAt, int iterationsUsed,
+            int outputTokens, int cacheReadTokens, int cacheWriteTokens, int cacheWriteShortTokens,
+            int webSearchRequests, java.util.Map<String, long[]> otherModelShares, String lastServedModel, long startedAt, int iterationsUsed,
             Throwable cut, boolean viaJarvis) {
         if (inputTokens + outputTokens <= 0) {
             return;
         }
         try {
             TurnTokens recorded = new TurnTokens(Math.max(0, inputTokens - cacheReadTokens - cacheWriteTokens),
-                    outputTokens, cacheReadTokens, cacheWriteTokens);
+                    outputTokens, cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens);
             TurnExtras extras = new TurnExtras(webSearchRequests, 0L);
             // F-244 / SF-244-01 (D3) — un tour Jarvis coupé compte aussi à la journée de Jarvis (il manquait).
             if (viaJarvis && jarvis != null) {
@@ -8161,7 +8422,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                         Math.max(0L, System.currentTimeMillis() - startedAt), iterationsUsed,
                         "coupé (" + cut.getClass().getSimpleName() + ")", 0L, 0L, 0L, 0L,
                         inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, webSearchRequests, 0, 0,
-                        workspace.getTurnChantier(), null));
+                        workspace.getTurnChantier(), null, null, null, (long) cacheWriteShortTokens));
             }
             log.info("Tour d'atelier coupé : {} étape(s), {} tokens inscrits ({})", iterationsUsed,
                     inputTokens + outputTokens, cut.getClass().getSimpleName());
@@ -8668,7 +8929,7 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (subModel == null || subModel.isBlank() || subModel.equals(turnModel)) {
             return;
         }
-        long[] acc = shares.computeIfAbsent(subModel, k -> new long[4]);
+        long[] acc = shares.computeIfAbsent(subModel, k -> new long[5]);
         acc[0] += Math.max(0L, inputTokens - cacheReadTokens - cacheWriteTokens);
         acc[1] += outputTokens;
         acc[2] += cacheReadTokens;
@@ -9316,6 +9577,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     "sortie " + arg(input, "bash_id"));
             case "kill_shell" -> new AtelierProgressListener.AtelierStepEvent("bash",
                     "arrêt " + arg(input, "shell_id"));
+            case "kill_all_shells" -> new AtelierProgressListener.AtelierStepEvent("bash", "tout arrêter");
             // F-84 / SF-84-04 : une délégation peut durer des minutes — la question part à l'écran
             // AVANT, sans quoi le terminal reste muet tout du long.
             case "explore" -> new AtelierProgressListener.AtelierStepEvent("explore",
@@ -9597,6 +9859,9 @@ public class AtelierChatService implements RelayInterruptTarget {
             Workspace created = workspaceService.openOnHost(userId, hostId, name.strip(),
                     workspace.getName());
             String path = created.getProjectPath() == null ? name.strip() : created.getProjectPath();
+            if (subjectFolderFirstUse != null && folder != null && folder.inPlace()) {
+                subjectFolderFirstUse.noteSeen(userId, created); // SF-292-06 : ce dossier a existé
+            }
             // Le dépôt de gouvernance est un effet de bord silencieux du chemin de création (F-75) :
             // il s'est déclenché sur la validation de la transaction, sans rien à narrer ici.
             return ToolOutcome.info("Sujet « " + created.getName() + " » créé sous la racine du poste ("
@@ -10017,6 +10282,16 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (result == null) {
             return ToolOutcome.error("Outil inconnu : " + tool);
         }
+        // F-292 / SF-292-06 : dossier du sujet absent — jamais vu, il est créé et l'appel rejoué ; déjà vu, l'agent
+        // reçoit le fait exact. Tout autre résultat passe tel quel.
+        String folderNote = "";
+        if (subjectFolderFirstUse != null && projectOverride == null) {
+            fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue rescue = subjectFolderFirstUse.rescue(
+                    userId, workspace, runnerTarget, result, mayCreateSubjectFolder(workspace, tool),
+                    () -> callRunnerWithRetry(userId, workspace, runnerTarget, callId, call, listener, deadline));
+            result = rescue.result();
+            folderNote = rescue.note();
+        }
         if (!result.ok() && "denied".equals(result.errorCode())) {
             countRunner(userId, workspace, 0); // F-188 / SF-188-03 : refus rendu au modèle
         }
@@ -10031,7 +10306,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-97 / SF-97-02 : le refus est aussi dit à l'écran, pas seulement au modèle.
             listener.onRunnerOffline(runnerTarget.hostId());
         }
-        return runnerOutcome(call, result);
+        ToolOutcome served = withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
+        return folderNote.isEmpty() ? served : served.withContent(folderNote + served.content());
     }
 
     /**
@@ -10313,11 +10589,11 @@ public class AtelierChatService implements RelayInterruptTarget {
      * que le relevé du tour. {@code null} si le chiffrage échoue : on ne coupe pas sur un chiffre inconnu.
      */
     private java.math.BigDecimal spentUsd(long inputTokens, long outputTokens, long cacheReadTokens,
-            long cacheWriteTokens, long webSearchRequests) {
+            long cacheWriteTokens, long cacheWriteShortTokens, long webSearchRequests) {
         try {
             return quotaService.costOf(
                     new TurnTokens(Math.max(0L, inputTokens - cacheReadTokens - cacheWriteTokens), outputTokens,
-                            cacheReadTokens, cacheWriteTokens),
+                            cacheReadTokens, cacheWriteTokens, cacheWriteShortTokens),
                     new TurnExtras(webSearchRequests, 0L), model);
         } catch (RuntimeException e) {
             return null;
@@ -10349,6 +10625,17 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.sharedSystemPrefix = sharedSystemPrefix;
     }
 
+    /**
+     * F-315 / SF-315-02 : un bloc d'état inchangé, dont la copie complète est dans les messages envoyés, n'est pas
+     * rejoint. <b>Coupé par défaut</b> — la présence est prouvée, pas l'absence d'effet sur le raisonnement.
+     */
+    private boolean stateBlocksOnce;
+
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.state-blocks-once:false}")
+    public void setStateBlocksOnce(boolean stateBlocksOnce) {
+        this.stateBlocksOnce = stateBlocksOnce;
+    }
+
     @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
     public void setRoutineFreshContext(boolean routineFreshContext) {
         this.routineFreshContext = routineFreshContext;
@@ -10364,6 +10651,70 @@ public class AtelierChatService implements RelayInterruptTarget {
 
     /** La porte du contrat de sortie (F-296 / SF-296-06) ; {@code null} = aucun contrôle. */
     private fr.claudegateway.atelier.skills.OutputContractGate outputContractGate;
+
+    /** La porte des faits des messages prêts à partir (F-304 / SF-304-01) ; {@code null} = aucun contrôle. */
+    private fr.claudegateway.atelier.factcheck.MessageFactGate messageFactGate;
+
+    /** Les relevés datés (F-314 / SF-314-01) ; {@code null} = aucun relevé, aucun contrôle des totaux. */
+    private fr.claudegateway.atelier.releve.DatedCountService datedCounts;
+
+    /** Libellé du bloc de relance du contrôle des totaux dans le relevé du tour (F-314 / SF-314-01). */
+    static final String COUNT_CHECK_BLOCK_LABEL = "Contrôle des totaux";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setDatedCounts(fr.claudegateway.atelier.releve.DatedCountService service) {
+        this.datedCounts = service;
+    }
+
+    /** Les messages déjà envoyés avec un ancien total (F-314 / SF-314-02) ; {@code null} = aucune recherche. */
+    private fr.claudegateway.atelier.releve.SentTotalsService sentTotals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSentTotals(fr.claudegateway.atelier.releve.SentTotalsService service) {
+        this.sentTotals = service;
+    }
+
+    /** F-314 : le relevé demandé sur ce {@code bash} est compté et rangé ; sa note passe en tête du résultat. */
+    private ToolOutcome withDatedCount(UUID userId, Workspace workspace, AgentToolCall call, RunnerCallResult result,
+            ToolOutcome outcome) {
+        if (!"bash".equals(call.name()) || datedCounts == null || !datedCounts.isActiveFor(workspace)
+                || !fr.claudegateway.atelier.releve.DatedCountService.isRequested(call.input())) {
+            return outcome;
+        }
+        return outcome.withContent(datedCounts.record(userId, workspace, call.input(), result) + outcome.content());
+    }
+
+    /** Libellé du bloc de relance du contrôle des faits dans le relevé du tour (F-304 / SF-304-01). */
+    static final String FACT_CHECK_BLOCK_LABEL = "Contrôle des faits";
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMessageFactGate(fr.claudegateway.atelier.factcheck.MessageFactGate gate) {
+        this.messageFactGate = gate;
+    }
+
+    /** Le relecteur indépendant des messages prêts à partir (F-313 / SF-313-01) ; {@code null} = aucune relecture. */
+    private fr.claudegateway.atelier.review.MessageReviewService messageReviewService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMessageReviewService(fr.claudegateway.atelier.review.MessageReviewService service) {
+        this.messageReviewService = service;
+    }
+
+    /** Les appels d'outils du tour, pour la porte des faits (F-304 / SF-304-01). */
+    private static List<fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall> turnCallsOf(
+            List<AtelierToolTrace.Step> trace) {
+        List<fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall> calls = new ArrayList<>();
+        for (AtelierToolTrace.Step step : trace) {
+            if (step.calls() == null) {
+                continue;
+            }
+            for (AtelierToolTrace.Call call : step.calls()) {
+                calls.add(new fr.claudegateway.atelier.factcheck.MessageFactGate.TurnCall(call.name(), call.result(),
+                        call.error(), call.input() == null ? null : call.input().toString()));
+            }
+        }
+        return calls;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setOutputContractGate(fr.claudegateway.atelier.skills.OutputContractGate gate) {
@@ -10815,6 +11166,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                     requiredArg(input, "bash_id"));
             case "kill_shell" -> runnerToolGateway.killShell(target, callId,
                     requiredArg(input, "shell_id"));
+            // F-308 / SF-308-04 : « tout arrêter » — arrêt de toutes les commandes de fond, sans argument.
+            case "kill_all_shells" -> runnerToolGateway.killAllShells(target, callId);
             // F-190 / SF-190-01 : regarder une vidéo. Le runner extrait ; la gateway relaie.
             case fr.claudegateway.atelier.video.VideoToolCatalog.IMAGES,
                     fr.claudegateway.atelier.video.VideoToolCatalog.STATUS,
@@ -10872,7 +11225,7 @@ public class AtelierChatService implements RelayInterruptTarget {
                     : bashOutcome(arg(input, "command"), result);
             // F-121 / SF-121-07 : relecture/arrêt d'une commande de fond — contenu verbatim, échec
             // de transport rendu « non concluant » (textOutcome, cohérent SF-119-04/SF-121-04).
-            case "bash_output", "kill_shell" -> textOutcome(result, null);
+            case "bash_output", "kill_shell", "kill_all_shells" -> textOutcome(result, null);
             // Grep/Glob (F-121 / SF-121-01) : contenu verbatim en cas de succès ; un échec de
             // transport est « non concluant » (cohérent SF-119-04), pas une preuve d'absence.
             case "grep", "glob" -> result.ok()
@@ -10929,6 +11282,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-121 / SF-121-07 : on trace l'identifiant du shell de fond relu/arrêté, jamais sa sortie.
             case "bash_output" -> "sortie " + arg(input, "bash_id");
             case "kill_shell" -> "arrêt " + arg(input, "shell_id");
+            case "kill_all_shells" -> "tout arrêter";
             // Teams (F-88 / SF-88-03) : ce qui est tracé est CE QU'ON A DEMANDÉ — un fil, une
             // requête, une réunion —, jamais ce qui est revenu. Un journal d'audit qui porterait
             // le texte des messages d'un client serait précisément l'entrepôt de données sensibles
@@ -11214,7 +11568,8 @@ public class AtelierChatService implements RelayInterruptTarget {
         String base64 = java.util.Base64.getEncoder().encodeToString(all);
         AgentContentBlock mediaBlock = kind.isDocument()
                 ? new AgentContentBlock.Document(kind.mediaType(), base64)
-                : new AgentContentBlock.Image(kind.mediaType(), base64);
+                // F-310 / SF-310-01 : aux limites du fournisseur dès l'entrée — le ruban range la version réduite.
+                : fr.claudegateway.agent.AgentImageFitter.fit(new AgentContentBlock.Image(kind.mediaType(), base64));
         String caption = (kind.isDocument() ? "Document " : "Image ") + kind.mediaType()
                 + " lu (" + path + ", " + humanBytes(all.length) + "). Contenu joint pour lecture.";
         return recordedMediaOutcome(userId, target, callId, auditTarget, path, all.length, caption,
@@ -11833,6 +12188,12 @@ public class AtelierChatService implements RelayInterruptTarget {
             if (processes) {
                 bashDesc.append(fr.claudegateway.runner.process.ProcessToolCatalog.BASH_CONVENTION);
             }
+            // F-314 / SF-314-01 : le relevé daté — littéral STABLE, selon un réglage, jamais selon le tour.
+            if (datedCounts != null && datedCounts.isActiveFor(workspace)) {
+                bashProps.put(fr.claudegateway.atelier.releve.DatedCountService.PARAMETER,
+                        fr.claudegateway.atelier.releve.DatedCountService.parameterSchema());
+                bashDesc.append(fr.claudegateway.atelier.releve.DatedCountService.TOOL_DESCRIPTION);
+            }
             // F-190 / SF-190-01 : regarder une vidéo — déclaré seulement si le runner annonce la
             // capacité `video` (un runner ancien ne l'annonce pas). Propriété STABLE du poste.
             if (supportsVideo(workspace)) {
@@ -11880,6 +12241,14 @@ public class AtelierChatService implements RelayInterruptTarget {
                         Map.of("type", "object",
                                 "properties", Map.of("shell_id", stringProp),
                                 "required", List.of("shell_id"))));
+                // F-308 / SF-308-04 : « tout arrêter ». Arrête TOUTES les commandes de fond du poste
+                // d'un coup (arbre de processus compris) pour repartir d'une base saine ; sans argument.
+                tools.add(new AgentTool("kill_all_shells",
+                        "Arrête TOUTES les commandes lancées en arrière-plan sur ce poste, d'un coup "
+                                + "(processus enfants compris), et confirme ce qui a été arrêté. À utiliser "
+                                + "quand l'utilisateur dit « arrête tout » / « stoppe tout » pour repartir "
+                                + "d'une base saine. Aucun paramètre.",
+                        Map.of("type", "object", "properties", Map.of())));
             }
             if (processes) {
                 tools.add(fr.claudegateway.runner.process.ProcessToolCatalog.tool());
@@ -12867,7 +13236,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             catalog.append('\n');
         }
         if (catalog.length() > 0) {
-            subjectCtx.append("--- Skills du projet (lis le fichier pour le mode d'emploi complet) ---\n")
+            subjectCtx.append(SKILLS_HEADER)
                     .append(catalog);
             if (skillPaths.size() > MAX_SKILLS_ANNOUNCED) {
                 subjectCtx.append("… et ").append(skillPaths.size() - MAX_SKILLS_ANNOUNCED)
@@ -13199,11 +13568,22 @@ public class AtelierChatService implements RelayInterruptTarget {
             long inputTokens, long outputTokens, long activeSeconds, boolean budgetReached,
             java.math.BigDecimal costUsd, Integer reusedPercent, boolean planSubmitted,
             List<fr.claudegateway.atelier.nextsteps.NextStep> nextSteps,
-            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier) {
+            fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier,
+            com.fasterxml.jackson.databind.JsonNode factCheck) {
 
         /** Suites jamais nulles : un appelant qui n'en a pas reçoit une liste vide. */
         public AtelierChatResult {
             nextSteps = nextSteps == null ? List.of() : List.copyOf(nextSteps);
+        }
+
+        /** Forme sans contrôle des faits (F-304 / SF-304-03 additif), conservée pour les appelants. */
+        public AtelierChatResult(String reply, List<AtelierAction> actions, UUID messageId,
+                long inputTokens, long outputTokens, long activeSeconds, boolean budgetReached,
+                java.math.BigDecimal costUsd, Integer reusedPercent, boolean planSubmitted,
+                List<fr.claudegateway.atelier.nextsteps.NextStep> nextSteps,
+                fr.claudegateway.atelier.nextsteps.ChantierAnchor.Progress nextStepsChantier) {
+            this(reply, actions, messageId, inputTokens, outputTokens, activeSeconds, budgetReached,
+                    costUsd, reusedPercent, planSubmitted, nextSteps, nextStepsChantier, null);
         }
 
         /** Forme sans avancement de chantier (F-196 / SF-196-01 additif), conservée pour les appelants. */
@@ -13284,6 +13664,10 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         static ToolOutcome error(String message) {
             return new ToolOutcome(message, true, null);
+        }
+
+        ToolOutcome withContent(String replaced) {
+            return new ToolOutcome(replaced, isError, action, mediaBlocks);
         }
     }
 }

@@ -69,10 +69,11 @@ public class VideoTurnCostReader {
         try {
             Timestamp since = Timestamp.from(clock.instant().minus(coefficients.turnCostWindow()));
             Averages averages = jdbcTemplate.queryForObject("SELECT COUNT(*), AVG(input_tokens), AVG(output_tokens), "
-                    + "AVG(cache_read_tokens), AVG(cache_write_tokens), AVG(web_search_requests) "
+                    + "AVG(cache_read_tokens), AVG(cache_write_tokens), AVG(web_search_requests), "
+                    + "AVG(COALESCE(cache_write_short_tokens, 0)) "
                     + "FROM atelier_turn_measures WHERE user_id = ? AND model = ? AND occurred_at >= ?",
                     (rs, i) -> new Averages(rs.getLong(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4),
-                            rs.getDouble(5), rs.getDouble(6)),
+                            rs.getDouble(5), rs.getDouble(6), rs.getDouble(7)),
                     userId, model, since);
             if (averages == null || averages.count() < coefficients.minTurnSamples()) {
                 return new TurnCostEstimate(fallback, averages == null ? 0 : averages.count(), false, model);
@@ -80,7 +81,8 @@ public class VideoTurnCostReader {
             long cacheRead = Math.round(averages.cacheRead());
             long cacheWrite = Math.round(averages.cacheWrite());
             long uncached = Math.max(0L, Math.round(averages.input()) - cacheRead - cacheWrite);
-            TurnTokens tokens = new TurnTokens(uncached, Math.round(averages.output()), cacheRead, cacheWrite);
+            TurnTokens tokens = new TurnTokens(uncached, Math.round(averages.output()), cacheRead, cacheWrite,
+                    Math.round(averages.cacheWriteShort()));
             BigDecimal cost = calculator.calculate(tokens, new TurnExtras(Math.round(averages.webSearch()), 0L), model)
                     .amountUsd();
             if (cost == null || cost.signum() <= 0) {
@@ -95,6 +97,6 @@ public class VideoTurnCostReader {
     }
 
     private record Averages(long count, double input, double output, double cacheRead, double cacheWrite,
-            double webSearch) {
+            double webSearch, double cacheWriteShort) {
     }
 }

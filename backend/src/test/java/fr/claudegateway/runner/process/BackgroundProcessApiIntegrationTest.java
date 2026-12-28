@@ -20,6 +20,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import fr.claudegateway.atelier.Workspace;
+import fr.claudegateway.atelier.WorkspaceExecutionTarget;
+import fr.claudegateway.atelier.WorkspaceRepository;
 import fr.claudegateway.auth.JwtService;
 import fr.claudegateway.billing.PlanCode;
 import fr.claudegateway.billing.Subscription;
@@ -53,17 +56,22 @@ class BackgroundProcessApiIntegrationTest {
     @Autowired private RunnerTokenService tokenService;
     @Autowired private SubscriptionRepository subscriptionRepository;
     @Autowired private BackgroundProcessRepository processRepository;
+    @Autowired private WorkspaceRepository workspaceRepository;
     @Autowired private JwtService jwtService;
 
     private String veraJwt;
+    private UUID veraUserId;
     private UUID veraHostId;
     private String veraRunnerToken;
     private String bobJwt;
+    private UUID bobUserId;
+    private UUID bobHostId;
     private String bobRunnerToken;
 
     @BeforeEach
     void setUp() {
         processRepository.deleteAll();
+        workspaceRepository.deleteAll();
         runnerTokenRepository.deleteAll();
         hostRepository.deleteAll();
         subscriptionRepository.deleteAll();
@@ -71,14 +79,21 @@ class BackgroundProcessApiIntegrationTest {
         SecurityContextHolder.clearContext();
 
         User vera = seedUser("vera-process@example.com");
+        veraUserId = vera.getId();
         veraJwt = jwtService.generateToken(vera);
         veraHostId = hostRepository.save(RunnerHost.builder().userId(vera.getId()).name("EDENRED").build()).getId();
         veraRunnerToken = tokenService.issue(vera.getId(), veraHostId, "poste-vera").clearToken();
 
         User bob = seedUser("bob-process@example.com");
+        bobUserId = bob.getId();
         bobJwt = jwtService.generateToken(bob);
-        UUID bobHostId = hostRepository.save(RunnerHost.builder().userId(bob.getId()).name("CAGIP").build()).getId();
+        bobHostId = hostRepository.save(RunnerHost.builder().userId(bob.getId()).name("CAGIP").build()).getId();
         bobRunnerToken = tokenService.issue(bob.getId(), bobHostId, "poste-bob").clearToken();
+    }
+
+    private UUID seedWorkspace(UUID userId, UUID hostId, String name) {
+        return workspaceRepository.save(Workspace.builder().userId(userId).name(name)
+                .hostId(hostId).projectPath(name).executionTarget(WorkspaceExecutionTarget.RUNNER).build()).getId();
     }
 
     @Test
@@ -165,6 +180,24 @@ class BackgroundProcessApiIntegrationTest {
     @DisplayName("sans session, la lecture est refusée")
     void readWithoutSessionIsRefused() throws Exception {
         mockMvc.perform(get("/api/processes").contextPath("/api"))
+                .andExpect(status().is4xxClientError());
+    }
+
+    @Test
+    @DisplayName("ISOLATION : « tout arrêter » sur le sujet d'un autre compte est refusé en 404")
+    void stopAllOfAnotherAccountIsNotFound() throws Exception {
+        UUID bobWorkspace = seedWorkspace(bobUserId, bobHostId, "sujet-bob");
+        mockMvc.perform(post("/api/processes/stop-all").contextPath("/api")
+                        .param("workspaceId", bobWorkspace.toString())
+                        .header("Authorization", "Bearer " + veraJwt))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("sans session, « tout arrêter » est refusé")
+    void stopAllWithoutSessionIsRefused() throws Exception {
+        mockMvc.perform(post("/api/processes/stop-all").contextPath("/api")
+                        .param("workspaceId", UUID.randomUUID().toString()))
                 .andExpect(status().is4xxClientError());
     }
 

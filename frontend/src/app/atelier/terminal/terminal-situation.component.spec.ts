@@ -11,6 +11,7 @@ import {
   situationIdleHours,
   situationOpensOnEntry,
 } from '../../core/models/situation.models';
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 import { findPanelCommand } from './slash-panel-commands';
 
 const SITUATION: Situation = {
@@ -127,6 +128,16 @@ describe('F-225 / SF-225-02 + SF-225-03 — le point de situation', () => {
     fixture.detectChanges();
     expect(changed).toBe(2);
     expect(el.querySelector('.sit__item--pending')?.textContent).toContain('pas marqué envoyé');
+  });
+
+  it('F-313 : [Marquer envoyé] attend la garde du relecteur', () => {
+    const run = spyOn(TestBed.inject(MessageReviewGate), 'run');
+    const el: HTMLElement = mount().nativeElement;
+    (el.querySelector('.sit__mark') as HTMLButtonElement).click();
+    http.expectNone('/api/workspaces/ws-1/messages/m1/sends/0');
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual(['m1', 0, 'mark']);
+    run.calls.mostRecent().args[3]();
+    http.expectOne('/api/workspaces/ws-1/messages/m1/sends/0');
   });
 
   it('un geste refusé le dit et ne change rien', () => {

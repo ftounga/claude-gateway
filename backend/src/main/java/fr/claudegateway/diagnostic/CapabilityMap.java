@@ -60,7 +60,7 @@ public final class CapabilityMap {
                     List.of(Signal.usage("cache_read_tokens")),
                     List.of(new Wiring(
                             "backend/src/main/java/fr/claudegateway/agent/AnthropicAgentProvider.java",
-                            "marked.put(\"cache_control\", CACHE_CONTROL)",
+                            "marked.put(\"cache_control\", marker)",
                             "le marqueur de cache est bien posé sur le bloc envoyé au fournisseur"))),
 
             new ProductCapability("index-du-depot",

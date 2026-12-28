@@ -2,6 +2,9 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
+import { MatSnackBar } from '@angular/material/snack-bar';
+import { of } from 'rxjs';
 
 import { BackgroundProcess } from '../../core/models/background-process.models';
 import { DISMISSED_KEY } from '../../core/services/background-process.service';
@@ -24,6 +27,10 @@ describe('BackgroundProcessesComponent (F-293)', () => {
   let http: HttpTestingController;
   /** Horloge maîtrisée : l'écran lit l'instant de la réponse, pas celui de sa construction. */
   const clock = signal(Date.now());
+  /** Confirmation simulée du MatDialog (SF-308-05). */
+  let confirmResult = true;
+  const dialogOpen = jasmine.createSpy('dialog.open');
+  const snackOpen = jasmine.createSpy('snackBar.open');
 
   function build(inputs: Record<string, unknown>): HTMLElement {
     TestBed.configureTestingModule({
@@ -31,6 +38,8 @@ describe('BackgroundProcessesComponent (F-293)', () => {
       providers: [
         provideHttpClient(), provideHttpClientTesting(),
         { provide: HostPresenceService, useValue: { now: clock, watchClock: () => () => undefined } },
+        { provide: MatDialog, useValue: { open: dialogOpen } },
+        { provide: MatSnackBar, useValue: { open: snackOpen } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -52,6 +61,10 @@ describe('BackgroundProcessesComponent (F-293)', () => {
   beforeEach(() => {
     localStorage.removeItem(DISMISSED_KEY);
     clock.set(Date.now());
+    confirmResult = true;
+    dialogOpen.calls.reset();
+    snackOpen.calls.reset();
+    dialogOpen.and.callFake(() => ({ afterClosed: () => of(confirmResult) }));
   });
 
   afterEach(() => {
@@ -191,5 +204,47 @@ describe('BackgroundProcessesComponent (F-293)', () => {
     http.expectOne('/api/processes?hostId=h1').flush('non', { status: 404, statusText: 'Not Found' });
     fixture.detectChanges();
     expect(root.querySelector('.bgp')).toBeNull();
+  });
+
+  // SF-308-05 — bouton « Tout arrêter »
+  it('« Tout arrêter » : présent si une tâche tourne, absent sinon', () => {
+    let root = build({ hostId: 'h1', workspaceId: 'w1' });
+    answer('/api/processes?hostId=h1', [proc('a')]);
+    expect(root.querySelector('.bgp__stop-all')).not.toBeNull();
+
+    // Aucune tâche en cours (une réussite récente montrée) : pas de bouton.
+    fixture.destroy();
+    TestBed.resetTestingModule();
+    root = build({ hostId: 'h1', workspaceId: 'w1' });
+    answer('/api/processes?hostId=h1', [proc('a', { state: 'DONE', endedAt: ago(30_000) })]);
+    expect(root.querySelector('.bgp__row')).not.toBeNull();
+    expect(root.querySelector('.bgp__stop-all')).toBeNull();
+  });
+
+  it('« Tout arrêter » annulé : rien n\'est appelé', () => {
+    confirmResult = false;
+    const root = build({ hostId: 'h1', workspaceId: 'w1' });
+    answer('/api/processes?hostId=h1', [proc('a')]);
+    (root.querySelector('.bgp__stop-all') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    expect(dialogOpen).toHaveBeenCalled();
+    http.expectNone((r) => r.method === 'POST');
+    expect(snackOpen).not.toHaveBeenCalled();
+  });
+
+  it('« Tout arrêter » confirmé : POST sur le sujet, snack-bar, puis relecture', () => {
+    const root = build({ hostId: 'h1', workspaceId: 'w1' });
+    answer('/api/processes?hostId=h1', [proc('a')]);
+    (root.querySelector('.bgp__stop-all') as HTMLButtonElement).click();
+    fixture.detectChanges();
+
+    const post = http.expectOne((r) => r.method === 'POST'
+      && r.urlWithParams === '/api/processes/stop-all?workspaceId=w1');
+    post.flush({ ok: true, message: '2 commande(s) de fond arrêtée(s).' });
+    fixture.detectChanges();
+
+    expect(snackOpen).toHaveBeenCalledWith('2 commande(s) de fond arrêtée(s).', 'OK', { duration: 6000 });
+    // La relecture déclenchée par refresh() repasse par la gateway.
+    answer('/api/processes?hostId=h1', []);
   });
 });

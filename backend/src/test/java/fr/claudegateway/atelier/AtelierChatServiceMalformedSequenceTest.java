@@ -171,4 +171,54 @@ class AtelierChatServiceMalformedSequenceTest {
         // Anti-cascade : le tour échoué n'a empilé aucun USER supplémentaire (un seul persisté).
         assertThat(savedUserCount()).isEqualTo(1);
     }
+
+    @Test
+    void aRejectedImageIsReplacedByANoteThenTheTurnGoesOn() {
+        // F-310 / SF-310-01 : le refus « many-image » était relancé à l'identique, et le tour perdu.
+        SentRibbonStore store = org.mockito.Mockito.mock(SentRibbonStore.class);
+        OffsetDateTime t0 = OffsetDateTime.now().minusMinutes(10);
+        AtelierMessage question = msg("USER", "regarde", t0);
+        AtelierMessage answer = msg("ASSISTANT", "vu", t0.plusMinutes(1));
+        history.add(question);
+        history.add(answer);
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenReturn(history);
+        fr.claudegateway.agent.AgentContentBlock image =
+                new fr.claudegateway.agent.AgentContentBlock.Image("image/png", "QUJD");
+        String ribbon = new AtelierSentRibbon(question.getId(), List.of(), List.of(
+                fr.claudegateway.agent.AgentMessage.userText("regarde"),
+                fr.claudegateway.agent.AgentMessage.assistant(List.of(
+                        new fr.claudegateway.agent.AgentContentBlock.ToolUse("c1", "read_file",
+                                new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode()))),
+                fr.claudegateway.agent.AgentMessage.toolResults(List.of(
+                        new fr.claudegateway.agent.AgentContentBlock.ToolResult("c1", "Image lue.", false,
+                                List.of(image)))),
+                fr.claudegateway.agent.AgentMessage.assistant(List.of(
+                        new fr.claudegateway.agent.AgentContentBlock.Text("vu"))))).toJson();
+        when(store.replayEnabled()).thenReturn(true);
+        when(store.load(any(), any())).thenReturn(java.util.Map.of(answer.getId(), ribbon));
+
+        AtelierChatService service = service();
+        service.setSentRibbonStore(store);
+        agentProvider.enqueueImageRejected(1);
+        agentProvider.enqueueFinal("Voilà.");
+
+        assertThat(service.chat(userId, workspaceId, "continue").reply()).isEqualTo("Voilà.");
+        assertThat(agentProvider.messageSnapshots).hasSize(2);
+        assertThat(agentProvider.messageSnapshots.get(0)).contains("QUJD");
+        assertThat(agentProvider.messageSnapshots.get(1)).doesNotContain("QUJD")
+                .contains("Image non transmise").contains("c1");
+    }
+
+    @Test
+    void anImageRejectedTwiceRendersAClearMessage() {
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenReturn(history);
+        AtelierChatService service = service();
+        agentProvider.enqueueImageRejected(2);
+
+        assertThat(service.chat(userId, workspaceId, "continue").reply())
+                .isEqualTo(AtelierChatService.IMAGE_REJECTED_REPLY);
+        assertThat(agentProvider.messageSnapshots).hasSize(2);
+    }
 }

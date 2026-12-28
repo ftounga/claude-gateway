@@ -122,6 +122,21 @@ class RunnerToolGatewayTest {
     }
 
     @Test
+    void insertIntoFileSendsTheExpectedDigestAndEachInsertion() {
+        gateway().insertIntoFile(target, "toolu_1", "./STATE.md", "ab12",
+                java.util.List.of(new RunnerToolGateway.Insertion(7, "é\n".getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8))));
+
+        JsonNode input = capturedInput("insert_into_file");
+        assertThat(input.path("path").asText()).isEqualTo("STATE.md");
+        assertThat(input.path("expected_sha256").asText()).isEqualTo("ab12");
+        assertThat(input.path("inserts").get(0).path("at").asInt()).isEqualTo(7);
+        assertThat(input.path("inserts").get(0).path("content").asText()).isEqualTo("w6kK");
+        assertThat(gateway().insertIntoFile(target, "toolu_2", "../STATE.md", "ab12", java.util.List.of()).errorCode())
+                .isEqualTo(RunnerErrorCodes.INVALID_INPUT);
+    }
+
+    @Test
     void writeFileBytesRefusesAPathThatLeavesTheRoot() {
         RunnerCallResult result = gateway().writeFileBytes(target, "toolu_1", "../etc/passwd", "QUJD", 0L);
 
@@ -254,6 +269,17 @@ class RunnerToolGatewayTest {
         verify(router).call(org.mockito.ArgumentMatchers.eq(target), anyString(),
                 org.mockito.ArgumentMatchers.eq("kill_shell"), input.capture(), anyLong(), any());
         assertThat(input.getValue().path("shell_id").asText()).isEqualTo("bash_2");
+    }
+
+    @Test
+    void killAllShellsCallsTheRunner() {
+        when(router.call(any(), anyString(), anyString(), any(), anyLong(), any()))
+                .thenReturn(new RunnerCallResult(true, "Arrêté 2 tâches de fond : bash_1 (x), bash_2 (y).",
+                        false, null, 1L, null, null, null, "", false));
+        new RunnerToolGateway(router, objectMapper).killAllShells(target, "toolu_1");
+
+        verify(router).call(org.mockito.ArgumentMatchers.eq(target), anyString(),
+                org.mockito.ArgumentMatchers.eq("kill_all_shells"), any(), anyLong(), any());
     }
 
     @Test

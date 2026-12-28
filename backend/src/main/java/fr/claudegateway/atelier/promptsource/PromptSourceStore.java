@@ -170,6 +170,16 @@ public class PromptSourceStore {
     }
 
     /**
+     * Range le contenu d'un fichier que la passerelle vient elle-même d'écrire (F-311 / SF-311-03) : le tour suivant le
+     * voit sans attendre une relecture. Sans effet sur un projet qui n'a pas encore de copie.
+     */
+    public void remember(UUID userId, Workspace workspace, String path, String content) {
+        if (isPrimed(userId, workspace.getId())) {
+            store(userId, workspace, path, content);
+        }
+    }
+
+    /**
      * Relit les sources de la consigne de ce projet et les range.
      *
      * <p>Appelée <b>hors du chemin critique</b> d'un tour. Ne lève jamais : un cache en panne doit

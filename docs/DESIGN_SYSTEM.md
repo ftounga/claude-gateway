@@ -1131,6 +1131,14 @@ Règles : **aucune couleur nouvelle** ; l'état est toujours dit en mot (la coul
 sont calculées **à l'écran** sur l'horloge partagée (`HostPresenceService.now`, corrigée de l'écart avec la gateway) ;
 relevé 10 s tant qu'un travail tourne, 60 s sinon, rien onglet caché.
 
+## Avertissement du relecteur avant l'envoi (F-313 / SF-313-02, ajout 2026-12-28)
+
+`MatDialog` clair de 560 px, « À vérifier avant d'envoyer », ouvert **avant** Copier, Marquer envoyé ou Déposer sur un
+message signalé. Par constat : titre en `--cg-gold-ink` avec l'icône `warning`, explication, puis « Le message » / « La
+preuve » (libellés `--cg-text-secondary`), séparés par un filet `--cg-divider`. Action principale, qui a le focus :
+« Revenir au message » ; « … quand même » en `mat-button`. Constat arrivé après le geste : `MatSnackBar` avec « Voir »,
+puis le même dialogue avec « Fermer » seul. Aucune couleur nouvelle, aucun blocage.
+
 ## Logo & marque (ajout 2026-07-03)
 
 - **Logo de l'application** : `frontend/public/ng-portal-logo.png` (« NG Portal » — bouclier hexagonal, tête + étincelle, bulle de chat, orbite). Utilisé comme **favicon** (`index.html`) et sur la **landing** (nav, hero, footer). Nom de marque affiché : **« NG Portal »** (renommé en F-29 SF-29-01 : le terme « Proxy » faisait classer le domaine en catégorie « anonymizer » par les filtres d'entreprise).

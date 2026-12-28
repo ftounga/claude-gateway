@@ -385,4 +385,23 @@ class HostCommandServiceTest {
         }
         return rows.get(id);
     }
+
+    @Test
+    void laPremiereCommandeDunSujetPrepareEteintEstRejoueeApresLaCreationDuDossier() {
+        // F-292 / SF-292-06
+        var firstUse = org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.class);
+        service.setSubjectFolderFirstUse(firstUse);
+        RunnerCallResult missing = RunnerCallResult.backendError("not_found", "Dossier de projet introuvable : x");
+        RunnerCallResult replayed = new RunnerCallResult(true, "", false, 0, 12L, null, null, null, "ok\n", false);
+        stubRunner(missing);
+        when(firstUse.rescue(eq(userId), eq(project), any(), eq(missing), eq(true), any())).thenReturn(
+                new fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue(
+                        fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.State.CREATED, replayed, "note"));
+        HostCommand c = queued();
+        c.setStatus(HostCommandStatus.EN_COURS);
+
+        service.run(c.getId(), userId);
+
+        assertThat(rows.get(c.getId()).getStatus()).isEqualTo(HostCommandStatus.FAITE);
+    }
 }

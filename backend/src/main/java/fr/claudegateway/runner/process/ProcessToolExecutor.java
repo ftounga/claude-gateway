@@ -50,4 +50,22 @@ public class ProcessToolExecutor {
                     + "poste.", true);
         }
     }
+
+    /**
+     * F-308 / SF-308-02 : la note du relevé de tour pour les tâches de fond <b>du sujet</b> encore en cours
+     * ({@code ""} si aucune). Périmètre du terminal possédé (compte + poste), filtré par sujet. Ne lève jamais
+     * vers la boucle : une panne rend {@code ""}.
+     */
+    public String runningTurnNote(UUID userId, Workspace workspace) {
+        if (userId == null || workspace == null || !userId.equals(workspace.getUserId())
+                || workspace.getHostId() == null) {
+            return "";
+        }
+        try {
+            List<BackgroundProcessView> processes = service.list(userId, workspace.getHostId(), workspace.getId());
+            return ProcessDigest.turnNote(processes, OffsetDateTime.now(clock));
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
 }

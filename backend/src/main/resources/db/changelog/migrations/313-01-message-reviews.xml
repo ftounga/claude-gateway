@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-313 / SF-313-01 — LE RELECTEUR INDEPENDANT (demande PO du 2026-12-25).
+
+      Une ligne par bloc mail/message relu : etat, cause d'une non-relecture, verdict, constats cites,
+      cout et duree. Le message n'est jamais modifie.
+
+      Reprise : aucune. Isolation : user_id sur chaque ligne, toute lecture filtre (user_id,
+      workspace_id). Cascade sur le terminal et sur le message. Rollback : la table se retire.
+    -->
+
+    <changeSet id="313-01-message-reviews" author="claude-gateway">
+        <createTable tableName="message_reviews">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_message_reviews_workspace"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="message_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_message_reviews_message"
+                             references="atelier_messages(id)" deleteCascade="true"/>
+            </column>
+            <column name="block_index" type="integer"><constraints nullable="false"/></column>
+            <column name="status" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="reason" type="varchar(16)"/>
+            <column name="verdict" type="varchar(20)"/>
+            <column name="findings" type="varchar(100000)"/>
+            <column name="findings_count" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="discarded_count" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="mode" type="varchar(12)"><constraints nullable="false"/></column>
+            <column name="model" type="varchar(64)"/>
+            <column name="prompt_version" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="evidence_pieces" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="evidence_chars" type="integer" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="evidence_cut" type="boolean" defaultValueBoolean="false">
+                <constraints nullable="false"/>
+            </column>
+            <column name="input_tokens" type="bigint" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="output_tokens" type="bigint" defaultValueNumeric="0">
+                <constraints nullable="false"/>
+            </column>
+            <column name="provider_cost_usd" type="numeric(12,6)"/>
+            <column name="duration_ms" type="bigint"/>
+            <column name="created_at" type="timestamptz"><constraints nullable="false"/></column>
+            <column name="finished_at" type="timestamptz"/>
+        </createTable>
+        <addUniqueConstraint tableName="message_reviews" constraintName="uq_message_reviews_block"
+                             columnNames="message_id, block_index"/>
+        <createIndex tableName="message_reviews" indexName="idx_message_reviews_owner">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+            <column name="created_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="message_reviews"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

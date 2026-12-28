@@ -52,10 +52,11 @@ public class TurnMeasureWriter {
                             + "replay_cut_chars, first_cache_miss_reason, first_cache_missed_tokens, "
                             + "thinking_replayed, thinking_dropped, thinking_dropped_total, last_response_id, "
                             + "ribbon_replayed_turns, ribbon_chars, provider, read_delegations, "
-                            + "read_delegation_failures, read_delegation_denials, system_hash, tools_hash) "
+                            + "read_delegation_failures, read_delegation_denials, system_hash, tools_hash, "
+                            + "cache_write_short_tokens) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
                             + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                            + "?, ?)",
+                            + "?, ?, ?)",
                     UUID.randomUUID(), measure.userId(), measure.workspaceId(), measure.hostId(),
                     bounded(measure.model(), MAX_MODEL_CHARS),
                     Timestamp.from(measure.occurredAt()), measure.durationMs(), measure.iterations(),
@@ -86,7 +87,8 @@ public class TurnMeasureWriter {
                     delegations == null ? null : delegations.accessDenied(),
                     // F-305 / SF-305-01 : empreintes de la consigne et des outils envoyés (aucun contenu).
                     ribbon == null ? null : bounded(ribbon.systemHash(), HASH_CHARS),
-                    ribbon == null ? null : bounded(ribbon.toolsHash(), HASH_CHARS));
+                    ribbon == null ? null : bounded(ribbon.toolsHash(), HASH_CHARS),
+                    nonNegative(measure.cacheWriteShortTokens()));
         } catch (RuntimeException e) {
             log.warn("Mesure du tour non enregistrée (workspace={}) : {}", measure.workspaceId(),
                     e.getMessage());

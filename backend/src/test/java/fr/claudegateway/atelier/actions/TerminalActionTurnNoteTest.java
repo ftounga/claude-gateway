@@ -91,23 +91,144 @@ class TerminalActionTurnNoteTest {
                 .contains("id=" + elsewhere.getId());
     }
 
+    private void openOnHost(List<TerminalAction> actions) {
+        when(repository.findByUserIdAndHostIdAndStatusIn(userId, hostId, TerminalActionStatus.OPEN_STATES))
+                .thenReturn(actions);
+    }
+
+    /** {@code count} étapes numérotées, la n° 1 inscrite la première, textes longs. */
+    private List<TerminalAction> steps(int count, int textLength) {
+        List<TerminalAction> steps = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            String head = "Étape " + i + " : ";
+            TerminalAction step = action(here, head + "x".repeat(textLength - head.length()),
+                    TerminalActionStatus.A_FAIRE, 3);
+            step.setCreatedAt(now.minusDays(3).plusSeconds(i));
+            steps.add(step);
+        }
+        return steps;
+    }
+
     @Test
-    @DisplayName("bornée : au plus 30 lignes et 3 000 caractères, le reste est compté")
+    @DisplayName("cas réel : 14 étapes numérotées, toutes désignées, dans l'ordre 1 → 14, ailleurs après")
+    void fourteenStepsAreAllThere() {
+        List<TerminalAction> all = steps(14, 300); // la description la plus longue admise
+        all.forEach(s -> s.setBlocks("y".repeat(200)));
+        all.add(action(other, "Ailleurs", TerminalActionStatus.A_FAIRE, 0));
+        java.util.Collections.shuffle(all, new java.util.Random(7));
+        openOnHost(all);
+
+        String text = note.noteFor(userId, terminal);
+
+        int previous = -1;
+        for (int i = 1; i <= 14; i++) {
+            int at = text.indexOf("Étape " + i + " : ");
+            assertThat(at).as("étape " + i).isGreaterThan(previous);
+            previous = at;
+        }
+        assertThat(text.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_CHARS_HERE);
+        assertThat(text).contains("LISTE COUPÉE").contains("ligne(s) abrégée(s)")
+                .contains("1 autre(s) ailleurs sur le poste").contains(TerminalActionToolCatalog.READ)
+                .contains("ne demande pas à l'utilisateur");
+    }
+
+    @Test
+    @DisplayName("14 étapes ordinaires : entières, aucune coupe annoncée, ailleurs après elles")
+    void ordinaryStepsAreFull() {
+        List<TerminalAction> all = steps(14, 60);
+        all.add(0, action(other, "Ailleurs", TerminalActionStatus.A_FAIRE, 0));
+        openOnHost(all);
+
+        String text = note.noteFor(userId, terminal);
+
+        assertThat(text).doesNotContain("LISTE COUPÉE").doesNotContain("…");
+        assertThat(text.indexOf("Étape 14 : ")).isLessThan(text.indexOf("Ailleurs sur le poste"));
+    }
+
+    @Test
+    @DisplayName("quand la place manque, l'échéance dépassée garde sa ligne entière")
+    void pressingStaysFull() {
+        List<TerminalAction> all = steps(30, 300);
+        TerminalAction late = all.get(29);
+        late.setDueAt(now.toLocalDate().minusDays(2));
+        openOnHost(all);
+
+        String text = note.noteFor(userId, terminal);
+
+        assertThat(text).contains(late.getDescription()).contains("ÉCHÉANCE DÉPASSÉE");
+        assertThat(text).doesNotContain(all.get(28).getDescription()).contains("Étape 29 : ");
+        assertThat(text.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_CHARS_HERE);
+    }
+
+    @Test
+    @DisplayName("60 attentes : toutes désignées ; 200 : bornée, le reste compté avec l'outil qui le lit")
     void bounded() {
         List<TerminalAction> many = new ArrayList<>();
-        for (int i = 0; i < 60; i++) {
+        for (int i = 0; i < 200; i++) {
             many.add(action(here, "Attente numéro " + i + " " + "x".repeat(60), TerminalActionStatus.A_FAIRE, i));
         }
-        when(repository.findByUserIdAndHostIdAndStatusIn(userId, hostId, TerminalActionStatus.OPEN_STATES))
-                .thenReturn(many);
+        openOnHost(many.subList(0, 60));
+        String sixty = note.noteFor(userId, terminal);
+        for (TerminalAction a : many.subList(0, 60)) {
+            assertThat(sixty).contains("id=" + a.getId());
+        }
+        assertThat(sixty.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_CHARS_HERE);
+
+        openOnHost(many);
+        String text = note.noteFor(userId, terminal);
+        long shown = text.lines().filter(l -> l.startsWith("- [")).count();
+        assertThat(text.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_CHARS_HERE);
+        assertThat(text).contains((200 - shown) + " autre(s) de ce terminal non montrée(s)")
+                .contains(TerminalActionToolCatalog.READ);
+    }
+
+    @Test
+    @DisplayName("ailleurs sur le poste : bornes d'avant (3 000 caractères, 30 lignes), les plus récentes d'abord")
+    void elsewhereKeepsItsBounds() {
+        List<TerminalAction> many = new ArrayList<>();
+        for (int i = 0; i < 60; i++) {
+            many.add(action(other, "Attente numéro " + i + " " + "x".repeat(60), TerminalActionStatus.A_FAIRE, i));
+        }
+        openOnHost(many);
 
         String text = note.noteFor(userId, terminal);
 
         assertThat(text.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_CHARS);
         assertThat(text.lines().filter(l -> l.startsWith("- [")).count())
                 .isLessThanOrEqualTo(TerminalActionTurnNote.MAX_LINES);
-        assertThat(text).contains("autre(s), plus ancienne(s), non montrée(s)");
-        assertThat(text).contains("Attente numéro 0 "); // la plus récente passe d'abord
+        assertThat(text).contains("Attente numéro 0 ").contains("autre(s) ailleurs sur le poste non montrée(s)")
+                .contains("scope=POSTE").doesNotContain("Ce terminal :");
+    }
+
+    @Test
+    @DisplayName("read_blockers : chaque attente une fois et une seule, page après page, en toutes lettres")
+    void readAllPages() {
+        List<TerminalAction> all = steps(80, 300);
+        TerminalAction far = action(other, "Ailleurs", TerminalActionStatus.A_FAIRE, 0);
+        all.add(far);
+        openOnHost(all);
+
+        StringBuilder read = new StringBuilder();
+        int from = 1;
+        int pages = 0;
+        while (from > 0) {
+            String page = note.readAll(userId, terminal, true, from);
+            assertThat(page.length()).isLessThanOrEqualTo(TerminalActionTurnNote.MAX_READ_CHARS + 100);
+            read.append(page);
+            var next = java.util.regex.Pattern.compile("from=(\\d+)").matcher(page);
+            from = next.find() ? Integer.parseInt(next.group(1)) : 0;
+            pages++;
+        }
+        assertThat(pages).isGreaterThan(1);
+        for (TerminalAction a : all) {
+            assertThat(read.toString().split(java.util.regex.Pattern.quote("id=" + a.getId() + " "), -1)).hasSize(2);
+            assertThat(read).contains(a.getDescription());
+        }
+        assertThat(read).contains("née dans « gitlab-tfstate »").contains("(Fin de la liste.)");
+        assertThat(note.readAll(userId, terminal, false, 1)).contains("dans ce terminal : 80");
+        assertThat(note.readAll(userId, terminal, false, 99)).contains("rien à partir de 99");
+        openOnHost(List.of());
+        assertThat(note.readAll(userId, terminal, false, 1)).contains("Aucune attente ouverte");
     }
 
     @Test

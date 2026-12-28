@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-314 / SF-314-02 — MESSAGES DEJA ENVOYES AVEC UN ANCIEN TOTAL. Identifiants des envois deja signales pour ce
+      releve : un meme message n'est propose a la rectification qu'une fois par nouveau total.
+      Isolation : inchangee (user_id sur chaque ligne). Rollback : la colonne se retire.
+    -->
+
+    <changeSet id="314-02-dated-counts-flagged-sends" author="claude-gateway">
+        <addColumn tableName="dated_counts">
+            <column name="flagged_sends" type="varchar(1000000)"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="dated_counts" columnName="flagged_sends"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

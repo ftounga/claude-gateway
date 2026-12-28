@@ -105,4 +105,22 @@ public interface RunnerAuditRepository extends JpaRepository<RunnerAudit, UUID> 
             """)
     List<UUID> findWorkspaceOfCall(@Param("userId") UUID userId, @Param("hostId") UUID hostId,
             @Param("callId") String callId, @Param("since") OffsetDateTime since, Pageable pageable);
+
+    /**
+     * Combien de lignes prouvent que le <b>dossier de ce sujet</b> a déjà été vu sur ce poste (F-292 / SF-292-06) : un
+     * appel abouti, ou refusé par un code que seul un dossier présent permet. Filtré par {@code user_id}, le sujet
+     * <b>et</b> le poste (index {@code idx_runner_audit_user_workspace_created}).
+     *
+     * @param silentTools  outils dont la ligne ne dit rien de ce dossier
+     * @param neutralCodes codes d'erreur qui ne prouvent rien
+     */
+    @Query("""
+            select count(a) from RunnerAudit a
+            where a.userId = :userId and a.workspaceId = :workspaceId and a.hostId = :hostId
+              and a.tool not in :silentTools
+              and (a.outcome = 'OK' or (a.errorCode is not null and a.errorCode not in :neutralCodes))
+            """)
+    long countFolderEvidence(@Param("userId") UUID userId, @Param("workspaceId") UUID workspaceId,
+            @Param("hostId") UUID hostId, @Param("silentTools") java.util.Collection<String> silentTools,
+            @Param("neutralCodes") java.util.Collection<String> neutralCodes);
 }

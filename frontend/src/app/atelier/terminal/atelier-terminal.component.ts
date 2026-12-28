@@ -28,6 +28,8 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 
+import { MessageFactCheck } from '../../shared/message-fact-check';
+import { MessageReviewGate, SendGesture } from '../../shared/message-review/message-review-gate';
 import {
   ForgeBreadcrumbComponent,
   ForgeCrumb,
@@ -41,6 +43,8 @@ import { ProjectCostComponent } from '../../shared/project-cost/project-cost.com
 import { ProjectCostService } from '../../core/services/project-cost.service';
 import { TerminalNextStepsComponent } from './terminal-next-steps.component';
 import { TerminalQuestionTracksComponent } from './terminal-question-tracks.component';
+import { DecisionNotesFeed } from './decision-notes-feed';
+import { TerminalDecisionNotesComponent } from './terminal-decision-notes.component';
 import { PlumeView, TerminalPlumeComponent, looksLikeVideoRequest } from './terminal-plume.component';
 import { TerminalBarTier, terminalBarTier } from './terminal-bar-tier';
 import { PlumeService } from '../../core/services/plume.service';
@@ -346,9 +350,10 @@ export function plumeErrorMessage(failure: HttpErrorResponse | null | undefined)
     MatButtonToggleModule, MatIconModule, MatMenuModule, MatProgressBarModule, MatProgressSpinnerModule,
     MatTooltipModule, RouterLink,
     WeeklyBudgetComponent, ProviderGaugesComponent, ProjectCostComponent, DictationButtonComponent,
-    TerminalNextStepsComponent, TerminalPlumeComponent, TerminalQuestionTracksComponent,
+    TerminalNextStepsComponent, TerminalPlumeComponent, TerminalQuestionTracksComponent, TerminalDecisionNotesComponent,
     CopyBlockComponent, MessageBlocksPipe,
   ],
+  providers: [DecisionNotesFeed],
   templateUrl: './atelier-terminal.component.html',
   // DEUX FEUILLES, ET C'EST DÉLIBÉRÉ (F-83 / SF-83-02) : la peau « lecture seule » vit à part.
   // Le budget de style par composant (12 kB, `angular.json`) est une limite de build, et la feuille
@@ -455,6 +460,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       this.closePlume();
       // F-198 / SF-198-01 : l'historique révélé l'était pour le terminal quitté ; le suivant repart replié.
       this.historyRevealed.set(false);
+      // F-311 / SF-311-04 : les décisions déjà relevées dans ses échanges ; sans terminal, la relecture s'arrête.
+      this.decisionNotes.open(value ?? null);
     }
     if (value && value !== previous) {
       this.loadActionCount(value);
@@ -1890,6 +1897,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
         this.loadJourney(this.projectId);
         // F-183 : l'agent a pu proposer une routine — la carte en tête du fil se relit.
         this.routinesTick.update((tick) => tick + 1);
+        // F-311 / SF-311-04 : le relevé des décisions suit le tour ; la ligne arrive sans recharger.
+        this.decisionNotes.turnEnded();
       }
     }
   }
@@ -3856,6 +3865,47 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   // ---- F-211 / SF-211-02 : « Marquer envoyé » sur un encart mail/message ----
 
   private readonly messageSends = inject(MessageSendsService);
+  /** Les décisions relevées dans les échanges affichés (F-311 / SF-311-04). */
+  protected readonly decisionNotes = inject(DecisionNotesFeed);
+  private readonly reviewGate = inject(MessageReviewGate);
+
+  /**
+   * F-313 / SF-313-02 — le dernier message prêt à partir du fil : son arrivée fait relire l'état du relecteur (rien de
+   * plus qu'une lecture en mode observation).
+   */
+  private readonly lastMessageToSend = computed(() => {
+    const items = this.messagesValue();
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].role === 'ASSISTANT' && AtelierTerminalComponent.PERSISTED_ID.test(items[i].id ?? '')
+        && hasBlockSegment(splitMessageBlocks(items[i].content))) {
+        return items[i].id;
+      }
+    }
+    return null;
+  });
+  private readonly followReviews = effect(() => {
+    const workspaceId = this.projectIdValue();
+    if (workspaceId && this.lastMessageToSend()) {
+      untracked(() => this.reviewGate.follow(workspaceId));
+    }
+  });
+
+  /** Une garde par encart, stable d'un rendu à l'autre. */
+  private readonly reviewGuards = new Map<string, (gesture: SendGesture, proceed: () => void) => void>();
+
+  /** F-313 — la garde de « Copier » sur l'encart, ou `null` s'il ne désigne pas une réponse persistée. */
+  reviewGuardOf(message: AtelierThreadItem | null | undefined, index: number) {
+    if (!message || index < 0) {
+      return null;
+    }
+    const key = AtelierTerminalComponent.sendKey(message.id, index);
+    let guard = this.reviewGuards.get(key);
+    if (!guard) {
+      guard = (gesture, proceed) => this.reviewGate.run(message.id, index, gesture, proceed);
+      this.reviewGuards.set(key, guard);
+    }
+    return guard;
+  }
   private readonly teamsUiaApi = inject(TeamsUiaService);
 
   /** Les envois marqués du terminal ouvert, par « messageId#rang ». */
@@ -3967,6 +4017,11 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     return messageBlockIndex(message.content, block);
   }
 
+  /** Le contrôle des faits du bloc (F-304 / SF-304-03), ou `null` : réponse d'avant F-304, rang inconnu. */
+  factCheckOf(message: AtelierThreadItem | null | undefined, index: number): MessageFactCheck | null {
+    return index < 0 ? null : (message?.factChecks?.find((check) => check.index === index) ?? null);
+  }
+
   /** L'instant de l'envoi marqué, ou `null`. */
   sentAtOf(message: AtelierThreadItem | null | undefined, index: number): string | null {
     if (!message || index < 0) {
@@ -4022,6 +4077,11 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     if (!workspaceId || index < 0 || this.readOnly || this.teamsDepositing()) {
       return;
     }
+    this.reviewGate.run(message.id, index, 'deposit', () => this.depositNow(workspaceId, message, index, choice));
+  }
+
+  private depositNow(workspaceId: string, message: AtelierThreadItem, index: number,
+    choice: TeamsDepositCandidate | null): void {
     const key = AtelierTerminalComponent.sendKey(message.id, index);
     this.teamsDepositing.set(key);
     this.depositOutcome.set(null);
@@ -4052,6 +4112,10 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     if (!workspaceId || index < 0 || this.readOnly) {
       return;
     }
+    this.reviewGate.run(message.id, index, 'mark', () => this.markSentNow(workspaceId, message, index));
+  }
+
+  private markSentNow(workspaceId: string, message: AtelierThreadItem, index: number): void {
     const key = AtelierTerminalComponent.sendKey(message.id, index);
     this.setSending(key, true);
     this.messageSends.mark(workspaceId, message.id, index).subscribe({

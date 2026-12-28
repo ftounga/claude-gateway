@@ -82,7 +82,7 @@ class TerminalActionToolTest {
     // --- La garde -----------------------------------------------------------------------------
 
     @Test
-    @DisplayName("sans le droit d'espace, ni outil ni guide ; avec, les TROIS outils ensemble")
+    @DisplayName("sans le droit d'espace, ni outil ni guide ; avec, les QUATRE outils ensemble")
     void theToolExistsOnlyUnderItsGuard() {
         TerminalActionToolCatalog catalog = new TerminalActionToolCatalog(entitlements);
 
@@ -95,7 +95,8 @@ class TerminalActionToolTest {
         assertThat(catalog.toolsFor(userId, workspace))
                 .extracting(AgentTool::name)
                 .containsExactly(TerminalActionToolCatalog.RECORD, TerminalActionToolCatalog.UPDATE,
-                        TerminalActionToolCatalog.CLOSE);
+                        TerminalActionToolCatalog.CLOSE, TerminalActionToolCatalog.READ);
+        assertThat(TerminalActionToolCatalog.isTerminalActionTool("read_blockers")).isTrue();
         assertThat(TerminalActionToolCatalog.isTerminalActionTool("update_blocker")).isTrue();
     }
 
@@ -581,5 +582,32 @@ class TerminalActionToolTest {
         executor.execute(userId, workspace, input("{\"description\":\"Valider le budget avec Habib\"}"));
 
         verify(dedup).embedAsync(any(UUID.class), eq("Valider le budget avec Habib"));
+    }
+
+    // --- La lecture (SF-175-08) ----------------------------------------------------------------
+
+    @Test
+    @DisplayName("read_blockers : une attente en toutes lettres, une inconnue, une fermée, des paramètres refusés")
+    void readsBlockers() {
+        executor.setTurnNote(new TerminalActionTurnNote(repository,
+                mock(fr.claudegateway.atelier.WorkspaceRepository.class), clock));
+        TerminalAction open = existing(TerminalActionStatus.A_FAIRE, "vpn");
+        open.setBlocks("le déploiement");
+        when(repository.findByUserIdAndWorkspaceIdAndDedupKey(userId, workspaceId, "vpn"))
+                .thenReturn(Optional.of(open));
+        when(repository.findByUserIdAndWorkspaceIdAndDedupKey(userId, workspaceId, "forge"))
+                .thenReturn(Optional.of(existing(TerminalActionStatus.FAIT, "forge")));
+        when(repository.findByUserIdAndWorkspaceIdAndStatusInOrderByCreatedAtAsc(userId, workspaceId,
+                TerminalActionStatus.OPEN_STATES)).thenReturn(java.util.List.of(open));
+
+        assertThat(executor.read(userId, workspace, input("{\"key\":\"vpn\"}")).content())
+                .contains("Demander l'accès VPN à Karim").contains("débloque : le déploiement");
+        assertThat(executor.read(userId, workspace, input("{\"key\":\"forge\"}")).content()).contains("est fermée");
+        assertThat(executor.read(userId, workspace, input("{\"key\":\"rien\"}")).content()).contains("Aucune attente");
+        assertThat(executor.read(userId, workspace, input("{}")).content()).contains("dans ce terminal : 1")
+                .contains("key=vpn");
+        assertThat(executor.read(userId, workspace, input("{\"scope\":\"MONDE\"}")).error()).isTrue();
+        assertThat(executor.read(userId, workspace, input("{\"from\":0}")).error()).isTrue();
+        verify(repository, never()).save(any());
     }
 }

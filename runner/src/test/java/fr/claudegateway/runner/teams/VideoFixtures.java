@@ -36,6 +36,18 @@ public final class VideoFixtures {
         return new SceneFrames(toolchain, processes);
     }
 
+    /** Une chaîne d'outils dont seul {@code ffmpeg} est « installé » (F-309). */
+    public static LocalToolchain ffmpegOnly(Path home) throws IOException {
+        Path binary = home.resolve("ffmpeg");
+        if (!Files.exists(binary)) {
+            Files.createFile(binary);
+            binary.toFile().setExecutable(true);
+        }
+        return new LocalToolchain(new TeamsWorkFolder(home), OperatingSystem.LINUX,
+                (command, dir, timeout) -> FakeProcesses.version("ffmpeg"), (url, into) -> 0L, message -> { },
+                name -> name.equals("ffmpeg") ? binary : null);
+    }
+
     /** Un extracteur dont {@code ffmpeg} n'est ni présent ni rapatriable. */
     public static SceneFrames withoutFfmpeg(Path home, ProcessRunner processes) {
         LocalToolchain toolchain = new LocalToolchain(new TeamsWorkFolder(home),

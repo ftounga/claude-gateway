@@ -1242,6 +1242,12 @@
             }
           </div>
         }
+        <!-- CE QUI A ÉTÉ NOTÉ, ET OÙ (F-311 / SF-311-04) : une ligne d'information, aucun geste. -->
+        @if (decisionNotes.of(message.id); as noted) {
+          @if (noted.length > 0) {
+            <app-terminal-decision-notes [notes]="noted"></app-terminal-decision-notes>
+          }
+        }
         @if (message.cost) {
           <p class="terminal-cost">{{ costLabel(message.cost) }}</p>
         }
@@ -2589,6 +2595,8 @@
           [sendable]="sendIndex >= 0"
           [sentAt]="sentAtOf(message, sendIndex)"
           [sentDetected]="sentDetectedOf(message, sendIndex)"
+          [factCheck]="factCheckOf(message, sendIndex)"
+          [guard]="reviewGuardOf(message, sendIndex)"
           [sendBusy]="isSending(message, sendIndex)"
           [sendReadOnly]="readOnly"
           [depositable]="teamsDeposit && sendIndex >= 0"

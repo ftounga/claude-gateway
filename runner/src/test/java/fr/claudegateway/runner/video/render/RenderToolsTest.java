@@ -122,7 +122,7 @@ class RenderToolsTest {
         // ou voit l'échec nommé du portail injoignable.
         VideoToolchainBundle bundle = new VideoToolchainBundle(toolsDir, OperatingSystem.LINUX, "amd64",
                 "http://127.0.0.1:1/api", () -> "jeton", java.net.http.HttpClient::newHttpClient, (m, s) -> true);
-        RenderToolchain toolchain = new RenderToolchain(toolsDir, OperatingSystem.LINUX, processes, bundle,
+        RenderToolchain toolchain = new RenderToolchain(toolsDir, OperatingSystem.LINUX, processes, bundle, null,
                 name -> switch (name) {
                     case "node" -> nodeOnPath ? systemNode : null;
                     default -> null;
@@ -462,7 +462,7 @@ class RenderToolsTest {
         removeBundle();
         VideoToolchainBundle bundle = new VideoToolchainBundle(toolsDir, OperatingSystem.LINUX, "amd64",
                 "http://127.0.0.1:1/api", () -> "jeton", java.net.http.HttpClient::newHttpClient, (m, s) -> true);
-        RenderToolchain toolchain = new RenderToolchain(toolsDir, OperatingSystem.LINUX, processes, bundle,
+        RenderToolchain toolchain = new RenderToolchain(toolsDir, OperatingSystem.LINUX, processes, bundle, null,
                 name -> null, null, os -> Optional.empty(), "/usr/bin");
         // Un exécuteur qui ne lance jamais rien : la préparation « dure ».
         RenderTools tools = new RenderTools(toolchain, processes, new NeverExecutor());

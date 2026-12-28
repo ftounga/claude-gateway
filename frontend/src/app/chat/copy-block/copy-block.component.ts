@@ -6,8 +6,10 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { CopyBlock } from '../../shared/copy-block.model';
 import { MarkdownPipe } from '../../shared/markdown.pipe';
+import { MessageFactCheck } from '../../shared/message-fact-check';
 import { ClipboardImage, clipboardHtml, writeMessageWithImages } from '../../shared/message-clipboard';
 import { isMessageBlockType, splitHeaders } from '../../shared/message-segments';
+import { SendGesture } from '../../shared/message-review/message-review-gate';
 
 /**
  * Bloc copiable inline façon ChatGPT (F-26). Affiche l'en-tête (icône + libellé du type/langage),
@@ -75,6 +77,70 @@ export class CopyBlockComponent implements OnDestroy {
    * message ET les images en un seul collage ; « Texte seul » copie le message sans elles.
    */
   readonly images = input<readonly ClipboardImage[]>([]);
+
+  /**
+   * F-304 / SF-304-03 — le contrôle des faits du bloc : ce que rien n'a relu, ce qui est déjà parti, et la source
+   * des valeurs retrouvées. `null` (défaut) : rien n'est affiché. N'empêche ni la copie ni l'envoi.
+   */
+  readonly factCheck = input<MessageFactCheck | null>(null);
+
+  /**
+   * F-313 / SF-313-02 — la garde des gestes d'envoi : reçoit le geste et son exécution, et peut demander confirmation
+   * avant. `null` (défaut) : le geste part tout de suite.
+   */
+  readonly guard = input<((gesture: SendGesture, proceed: () => void) => void) | null>(null);
+
+  /** « heure « 14:00 », ticket « NEM-12 » », ou `null` si tout est retrouvé. */
+  readonly unverifiedLabel = computed(() => {
+    const facts = this.factCheck()?.unverified ?? [];
+    return facts.length > 0 ? facts.map((fact) => `${fact.label} « ${fact.text} »`).join(', ') : null;
+  });
+
+  /** « le 18/12 23:44 (« Accès forge ») », chaîne vide sans date ni titre, ou `null` hors doublon. */
+  readonly alreadySentLabel = computed(() => {
+    const sent = this.factCheck()?.alreadySent;
+    if (!sent) {
+      return null;
+    }
+    return `${sent.atLabel ? ` le ${sent.atLabel}` : ''}${sent.title ? ` (${sent.title})` : ''}${
+      sent.terminal ? `, terminal « ${sent.terminal} »` : ''}`;
+  });
+
+  /** F-312 / SF-312-04 — « le 15/12 13:10 (terminal « accès ») » si la personne relancée a déjà répondu. */
+  readonly repliedLabel = computed(() => {
+    const followUp = this.factCheck()?.followUp;
+    if (followUp?.state !== 'REPONDU') {
+      return null;
+    }
+    return `${followUp.atLabel ? ` le ${followUp.atLabel}` : ''}${
+      followUp.terminal ? ` (terminal « ${followUp.terminal} »)` : ''}`;
+  });
+
+  /** F-312 / SF-312-04 — relance dont personne n'a cherché la réponse. */
+  readonly replyUnchecked = computed(() => this.factCheck()?.followUp?.state === 'NON_LU');
+
+  /** Vrai si au moins un motif d'alerte est à montrer. */
+  readonly hasAlert = computed(() => this.unverifiedLabel() !== null || this.alreadySentLabel() !== null
+    || !!this.factCheck()?.followUp || !!this.factCheck()?.singleFinding || this.unbackedCounts().length > 0);
+
+  /** Les totaux sans relevé valable (F-314 / SF-314-03), chacun avec sa raison. */
+  readonly unbackedCounts = computed(() => (this.factCheck()?.counts ?? []).filter((count) => !count.backed));
+
+  /** Les totaux adossés, dépliables sur leur relevé. */
+  readonly backedCounts = computed(() => (this.factCheck()?.counts ?? []).filter((count) => count.backed && count.releve));
+
+  /** Les valeurs retrouvées dans une source, et lesquelles : une présence, pas une exactitude (SF-312-04). */
+  readonly verifiedFacts = computed(() => {
+    const facts = this.factCheck()?.verified ?? [];
+    if (facts.length === 0) {
+      return null;
+    }
+    return {
+      label: facts.length === 1 ? '1 valeur retrouvée dans les sources'
+        : `${facts.length} valeurs retrouvées dans les sources`,
+      detail: 'Présence contrôlée, pas l’exactitude.\n' + facts.map((fact) => `${fact.text} — ${fact.source}${fact.atLabel ? `, ${fact.atLabel}` : ''}`).join('\n'),
+    };
+  });
 
   /** Vrai pendant le chargement des images à copier. */
   readonly copyBusy = signal(false);
@@ -162,6 +228,24 @@ export class CopyBlockComponent implements OnDestroy {
    * le message ET les images, en un seul collage.
    */
   copy(): void {
+    this.guarded(() => this.copyNow());
+  }
+
+  /** « Texte seul » : le même geste, sans les captures. */
+  copyTextOnly(): void {
+    this.guarded(() => this.copyText());
+  }
+
+  private guarded(proceed: () => void): void {
+    const guard = this.guard();
+    if (guard) {
+      guard('copy', proceed);
+    } else {
+      proceed();
+    }
+  }
+
+  private copyNow(): void {
     if (this.withImages()) {
       void this.copyWithImages();
       return;
