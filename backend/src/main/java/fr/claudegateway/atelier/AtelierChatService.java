@@ -3051,6 +3051,37 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.subjectFolderOps = subjectFolderOps;
     }
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
+    /**
+     * Le fait à joindre au tour sur le dossier du sujet (F-292 / SF-292-06), après l'avoir créé si le sujet n'en a
+     * jamais eu. Pose aussi ce que le tour permet : créer d'office si une écriture passerait sans demander ; jamais en
+     * mode plan ni sous une règle de refus ; sinon, seulement par un outil d'écriture autorisé.
+     */
+    private String subjectFolderFact(UUID userId, Workspace workspace, AgentTurnMode mode) {
+        workspace.setTurnFolderCreation(null);
+        if (subjectFolderFirstUse == null || !workspace.isRunnerTarget() || workspace.isHostTerminal()) {
+            return "";
+        }
+        PermissionEffect effect = mode == AgentTurnMode.ANSWER_PLAN ? PermissionEffect.DENY
+                : resolveEffect(userId, workspace, "write_file", new AgentToolCall("dossier", "write_file",
+                        TASK_MAPPER.createObjectNode().put("path", ".")));
+        workspace.setTurnFolderCreation(effect == PermissionEffect.ASK ? null : effect == PermissionEffect.ALLOW);
+        return subjectFolderFirstUse.prepare(userId, workspace, effect == PermissionEffect.ALLOW).note();
+    }
+
+    /** Ce tour peut-il créer le dossier du sujet pour servir cet outil, déjà passé par la porte ? */
+    private static boolean mayCreateSubjectFolder(Workspace workspace, String tool) {
+        return workspace.getTurnFolderCreation() == null ? isFileWrite(tool) || "bash".equals(tool)
+                : workspace.getTurnFolderCreation();
+    }
+
     private static AgentContextPolicy contextPolicyOf(AtelierContextProperties limits) {
         return new AgentContextPolicy(true, limits.clearTriggerTokens(), limits.clearKeepToolResults(),
                 limits.clearAtLeastTokens());
@@ -3999,6 +4030,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // injecter (racine du poste sans sujet, pas de STATE/PLAN ni de skills). Le prompt est bâti ici
         // (une fois par tour) pour que son contexte volatil précède la consigne ; son préfixe système
         // est réutilisé plus bas.
+        // F-292 / SF-292-06 — LE DOSSIER DU SUJET, avant la consigne (elle le lit) : un sujet préparé poste éteint
+        // l'obtient ici. Le fait rejoint le MESSAGE, au plus près de la parole de l'utilisateur ; vide d'ordinaire.
+        consigne = subjectFolderFact(userId, workspace, turnMode) + consigne;
         PromptBuild prompt = buildPrompt(userId, workspace, turnMode);
         if (!prompt.subjectContext().isEmpty()) {
             consigne = prompt.subjectContext() + consigne;
@@ -9750,6 +9784,9 @@ public class AtelierChatService implements RelayInterruptTarget {
             Workspace created = workspaceService.openOnHost(userId, hostId, name.strip(),
                     workspace.getName());
             String path = created.getProjectPath() == null ? name.strip() : created.getProjectPath();
+            if (subjectFolderFirstUse != null && folder != null && folder.inPlace()) {
+                subjectFolderFirstUse.noteSeen(userId, created); // SF-292-06 : ce dossier a existé
+            }
             // Le dépôt de gouvernance est un effet de bord silencieux du chemin de création (F-75) :
             // il s'est déclenché sur la validation de la transaction, sans rien à narrer ici.
             return ToolOutcome.info("Sujet « " + created.getName() + " » créé sous la racine du poste ("
@@ -10170,6 +10207,16 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (result == null) {
             return ToolOutcome.error("Outil inconnu : " + tool);
         }
+        // F-292 / SF-292-06 : dossier du sujet absent — jamais vu, il est créé et l'appel rejoué ; déjà vu, l'agent
+        // reçoit le fait exact. Tout autre résultat passe tel quel.
+        String folderNote = "";
+        if (subjectFolderFirstUse != null && projectOverride == null) {
+            fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue rescue = subjectFolderFirstUse.rescue(
+                    userId, workspace, runnerTarget, result, mayCreateSubjectFolder(workspace, tool),
+                    () -> callRunnerWithRetry(userId, workspace, runnerTarget, callId, call, listener, deadline));
+            result = rescue.result();
+            folderNote = rescue.note();
+        }
         if (!result.ok() && "denied".equals(result.errorCode())) {
             countRunner(userId, workspace, 0); // F-188 / SF-188-03 : refus rendu au modèle
         }
@@ -10184,7 +10231,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-97 / SF-97-02 : le refus est aussi dit à l'écran, pas seulement au modèle.
             listener.onRunnerOffline(runnerTarget.hostId());
         }
-        return withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
+        ToolOutcome served = withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
+        return folderNote.isEmpty() ? served : served.withContent(folderNote + served.content());
     }
 
     /**

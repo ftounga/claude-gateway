@@ -142,4 +142,20 @@ class RunnerWorkspaceBrowserTest {
 
         assertThat(browser.tree(workspace)).containsExactly("a.txt");
     }
+
+    @Test
+    void saysExactlyWhatIsKnownOfAMissingSubjectFolder() {
+        // F-292 / SF-292-06 : « jamais créé » et « plus là » ne se confondent pas ; l'écran ne crée rien.
+        var firstUse = org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.class);
+        browser.setSubjectFolderFirstUse(firstUse);
+        when(firstUse.userMessage(workspace.getUserId(), workspace)).thenReturn("pas encore été créé");
+        when(gateway.listFiles(eq(target), any())).thenReturn(
+                RunnerCallResult.backendError("not_found", "Dossier de projet introuvable : projet"));
+        when(gateway.readFile(eq(target), any(), eq("a.txt"))).thenReturn(
+                RunnerCallResult.backendError("not_found", "Fichier introuvable : a.txt"));
+
+        assertThatThrownBy(() -> browser.tree(workspace)).hasMessageContaining("pas encore été créé");
+        assertThatThrownBy(() -> browser.readFile(workspace, "a.txt")).hasMessageContaining("Fichier introuvable");
+        verify(firstUse, org.mockito.Mockito.never()).prepare(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
 }

@@ -22,6 +22,19 @@ public interface PromptSourceFileRepository extends JpaRepository<PromptSourceFi
     /** Le cache d'un projet est-il amorcé (au moins une ligne rangée) ? */
     boolean existsByUserIdAndWorkspaceId(UUID userId, UUID workspaceId);
 
+    /**
+     * Combien de copies viennent du <b>dossier de ce sujet</b> sur ce poste (F-292 / SF-292-06). Les chemins réservés
+     * {@code /__host…} sont écartés : ils sont lus à la racine du poste et existent même sans dossier de sujet.
+     */
+    @org.springframework.data.jpa.repository.Query("""
+            select count(f) from PromptSourceFile f
+            where f.userId = :userId and f.workspaceId = :workspaceId and f.hostId = :hostId
+              and substring(f.path, 1, 7) <> '/__host'
+            """)
+    long countSubjectCopies(@org.springframework.data.repository.query.Param("userId") UUID userId,
+            @org.springframework.data.repository.query.Param("workspaceId") UUID workspaceId,
+            @org.springframework.data.repository.query.Param("hostId") UUID hostId);
+
     /** Purge à la suppression du compte : la copie ne survit pas à son propriétaire. */
     void deleteByUserId(UUID userId);
 
