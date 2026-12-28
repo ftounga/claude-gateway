@@ -3,13 +3,17 @@ import { MatIconModule } from '@angular/material/icon';
 
 import { DecisionNoteView } from '../../core/models/decision-notes.models';
 
+/** Le sujet d'une note ; la passerelle rend un nom vide quand il n'existe plus. */
+const subjectOf = (note: DecisionNoteView) => note.subject || 'un sujet retiré';
+
 /** « Noté dans waf : le blocage est activé, remplace « partiel » ». */
 export function noteLine(note: DecisionNoteView): string {
-  const where = note.subject ?? 'un sujet retiré';
+  const where = subjectOf(note);
+  const text = /[.!?…]$/.test(note.text) ? note.text : `${note.text}.`;
   const reason = note.reason ? ` (${note.reason})` : '';
   const lead = note.status === 'ECRITE' ? `Noté dans ${where}`
     : note.status === 'A_ECRIRE' ? `À noter dans ${where}${reason}` : `Non noté dans ${where}${reason}`;
-  return `${lead} : ${note.text}${note.oldValue ? ` Remplace « ${note.oldValue} ».` : ''}`
+  return `${lead} : ${text}${note.oldValue ? ` Remplace « ${note.oldValue} ».` : ''}`
     + (note.doubtful ? ' Sujet à confirmer.' : '');
 }
 
@@ -19,7 +23,7 @@ export function notesSummary(notes: DecisionNoteView[]): string {
   const parts: string[] = [];
   const written = of('ECRITE');
   if (written.length) {
-    const subjects = [...new Set(written.map((n) => n.subject).filter((s) => !!s))].join(', ');
+    const subjects = [...new Set(written.map(subjectOf))].join(', ');
     parts.push(`${written.length} note${written.length > 1 ? 's rangées' : ' rangée'} : ${subjects}`);
   }
   const waiting = of('A_ECRIRE');

@@ -459,6 +459,8 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       this.closePlume();
       // F-198 / SF-198-01 : l'historique révélé l'était pour le terminal quitté ; le suivant repart replié.
       this.historyRevealed.set(false);
+      // F-311 / SF-311-04 : les décisions déjà relevées dans ses échanges ; sans terminal, la relecture s'arrête.
+      this.decisionNotes.open(value ?? null);
     }
     if (value && value !== previous) {
       this.loadActionCount(value);
@@ -475,8 +477,6 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
       this.loadAgents(value);
       // F-211 / SF-211-02 : les encarts déjà marqués envoyés.
       this.loadSentBlocks(value);
-      // F-311 / SF-311-04 : les décisions déjà relevées dans ses échanges.
-      this.decisionNotes.open(value);
       // F-225 / SF-225-02 : revenu après une longue absence, le point de situation s'ouvre de lui-même.
       // SF-225-04 : la pop-up d'un autre sujet ne survit pas au changement de sujet.
       this.situationDialog?.close();

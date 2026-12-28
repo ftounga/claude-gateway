@@ -47,6 +47,13 @@ describe('TerminalDecisionNotesComponent (F-311 / SF-311-04)', () => {
       .toContain('Non noté dans waf (fiche trop volumineuse)');
   });
 
+  it('sujet retiré : le nom vide de la passerelle ne laisse pas de trou, et la phrase est ponctuée', () => {
+    expect(render([note({ subject: '', text: 'Échéance le 15', oldValue: 'le 10' })]).textContent)
+      .toContain('Noté dans un sujet retiré : Échéance le 15. Remplace « le 10 ».');
+    expect(render([note({ subject: '' }), note()]).querySelector('summary')?.textContent)
+      .toContain('2 notes rangées : un sujet retiré, waf');
+  });
+
   it('livrables contredits : nommés une seule fois', () => {
     const host = render([note({ staleDeliverables: ['a.html', 'a.pdf'] }), note({ staleDeliverables: ['a.html'] })]);
     expect(host.querySelector('.dn--check')?.textContent)
@@ -98,4 +105,14 @@ describe('DecisionNotesFeed (F-311 / SF-311-04)', () => {
     expect(feed.of('m-1')).toEqual([]);
     feed.ngOnDestroy();
   });
+
+  it('terminal refermé : plus aucune relecture, les lignes sont effacées', fakeAsync(() => {
+    feed.open('w-1');
+    http.expectOne(url('w-1')).flush([note({ status: 'A_ECRIRE' })]);
+    feed.turnEnded();
+    feed.open(null);
+    tick(DecisionNotesFeed.WAITING_MS * 2);
+    http.expectNone(url('w-1'));
+    expect(feed.of('m-1')).toEqual([]);
+  }));
 });
