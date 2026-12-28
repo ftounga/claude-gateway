@@ -29,6 +29,11 @@ import { subjectDetail } from './radar-subject.fixtures';
 
 /** La page d'un sujet du Radar (F-103 / SF-103-01). */
 describe('RadarSubjectPageComponent', () => {
+  // Rend le vrai presse-papiers (porté par le prototype) : un faux laissé en place casse les suites suivantes.
+  afterEach(() => {
+    delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+  });
+
   let fixture: ComponentFixture<RadarSubjectPageComponent>;
   let component: RadarSubjectPageComponent;
   let subjects: jasmine.SpyObj<RadarSubjectService>;
@@ -360,7 +365,6 @@ describe('RadarSubjectPageComponent', () => {
     expect(root.querySelector('.radar-subject__answer-warning')).toBeNull();
 
     const writeText = jasmine.createSpy('writeText').and.resolveTo();
-    // Même procédé que les autres specs : d'autres suites ont déjà remplacé la propriété par une valeur.
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     (root.querySelector('.radar-subject__copy') as HTMLButtonElement).click();
     await fixture.whenStable();
