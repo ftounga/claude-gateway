@@ -218,6 +218,60 @@ class TurnMeasureWriterIntegrationTest {
         assertThat(writer.previousFingerprint(thread.userId, thread.workspaceId, null)).isNull();
     }
 
+    @Test
+    void theSystemAndToolsSentAreFingerprintedAndAChangeIsTheCause() {
+        Thread thread = new Thread();
+        thread.provider.enqueueFinal("Premier.");
+        thread.chat(null, "premier");
+        thread.provider.enqueueFinal("Second.");
+        thread.chat(null, "second");
+
+        List<Map<String, Object>> rows = thread.rows();
+        // F-305 / SF-305-01 : mêmes consigne et outils d'un tour à l'autre, empreintes égales, aucune cause.
+        assertThat((String) rows.get(0).get("system_hash")).hasSize(16);
+        assertThat((String) rows.get(0).get("tools_hash")).hasSize(16);
+        assertThat(rows.get(1).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows.get(1).get("tools_hash")).isEqualTo(rows.get(0).get("tools_hash"));
+        assertThat(rows.get(1).get("prefix_divergence_cause")).isNull();
+
+        // La consigne du dernier tour diffère (date, CLAUDE.md, déploiement…) : le tour suivant le dit, même si ses
+        // messages prolongent le ruban à l'identique.
+        jdbcTemplate.update("UPDATE atelier_turn_measures SET system_hash = '0000000000000000' WHERE user_id = ? "
+                + "AND occurred_at = (SELECT max(occurred_at) FROM atelier_turn_measures WHERE user_id = ?)",
+                thread.userId, thread.userId);
+        thread.provider.enqueueFinal("Troisième.");
+        thread.chat(null, "troisième");
+        rows = thread.rows();
+        assertThat(rows.get(2).get("prefix_divergence_cause")).isEqualTo("SYSTEM_CHANGED");
+        assertThat(rows.get(2).get("prefix_divergence_index")).isEqualTo(-1);
+
+        // Outils seuls différents.
+        jdbcTemplate.update("UPDATE atelier_turn_measures SET tools_hash = '1111111111111111' WHERE user_id = ? "
+                + "AND occurred_at = (SELECT max(occurred_at) FROM atelier_turn_measures WHERE user_id = ?)",
+                thread.userId, thread.userId);
+        thread.provider.enqueueFinal("Quatrième.");
+        thread.chat(null, "quatrième");
+        assertThat(thread.rows().get(3).get("prefix_divergence_cause")).isEqualTo("TOOLS_CHANGED");
+    }
+
+    @Test
+    void previousPrefixHashesStayInTheirOwnThreadAndAccount() {
+        UUID userId = UUID.randomUUID();
+        UUID workspaceId = UUID.randomUUID();
+        writer.write(new TurnMeasure(userId, workspaceId, null, "m", Instant.now().minusSeconds(10), 1L, 1, "fin",
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+                new TurnMeasure.Ribbon(null, null, 0L, null, null, "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb")));
+        writer.write(new TurnMeasure(userId, workspaceId, null, "m", Instant.now(), 1L, 1, "fin",
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null,
+                new TurnMeasure.Ribbon(null, null, 0L, null, null, "cccccccccccccccc", null)));
+
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, 2))
+                .containsExactly("aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb");
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, null)).containsExactly("cccccccccccccccc", null);
+        assertThat(writer.previousPrefixHashes(UUID.randomUUID(), workspaceId, 2)).isNull();
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, 3)).isNull();
+    }
+
     private static long totalChars(Map<String, Object> row) {
         return RibbonFingerprint.parse(String.valueOf(row.get("ribbon_fingerprint"))).charsFrom(0);
     }
