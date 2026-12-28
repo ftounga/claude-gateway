@@ -5636,6 +5636,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
         // F-314 / SF-314-01 : les totaux restés sans relevé après la relance se voient aussi.
         reply = reply + fr.claudegateway.atelier.releve.CountCheck.banner(countVerdict);
+        // F-314 / SF-314-02 : un total corrigé pendant ce tour retrouve les messages DÉJÀ ENVOYÉS avec l'ancien.
+        if (sentTotals != null && !jarvisOrigin) { // jamais à la voix : Jarvis lirait la section
+            reply = reply + sentTotals.sectionFor(userId, workspace, java.time.Instant.ofEpochMilli(startedAt), reply);
+        }
         // F-308 / SF-308-02 : le tour ne finit pas en silence en laissant filer une tâche de fond encore en cours.
         // Hors terminal Teams (pas d'encart) et hors voix (Jarvis la lirait). Best-effort : jamais bloquant.
         if (processToolExecutor != null && !viaJarvis && !jarvisOrigin
@@ -10564,6 +10568,14 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDatedCounts(fr.claudegateway.atelier.releve.DatedCountService service) {
         this.datedCounts = service;
+    }
+
+    /** Les messages déjà envoyés avec un ancien total (F-314 / SF-314-02) ; {@code null} = aucune recherche. */
+    private fr.claudegateway.atelier.releve.SentTotalsService sentTotals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSentTotals(fr.claudegateway.atelier.releve.SentTotalsService service) {
+        this.sentTotals = service;
     }
 
     /** F-314 : le relevé demandé sur ce {@code bash} est compté et rangé ; sa note passe en tête du résultat. */

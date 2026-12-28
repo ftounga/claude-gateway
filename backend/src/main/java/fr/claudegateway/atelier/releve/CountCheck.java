@@ -180,7 +180,7 @@ public final class CountCheck {
     }
 
     /** Le total ({@code ""}) ou le groupe du relevé que le compte reprend ; {@code null} sinon. */
-    private static String matching(Claim claim, Known k) {
+    static String matching(Claim claim, Known k) {
         if (claim.value() == k.count().getTotal()
                 && (k.words().contains(claim.noun()) || k.words().stream().anyMatch(claim.context()::contains))) {
             return "";

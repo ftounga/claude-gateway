@@ -511,8 +511,9 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
 - **dated_counts** — **les relevés datés** (F-314 / SF-314-01, migration `314-01`) : `id (uuid)`, `user_id (NOT NULL)`,
   `workspace_id (FK workspaces ON DELETE CASCADE)`, `host_id` (sans FK), `subject (≤ 200)` — ce qui est compté —,
   `criteria (≤ 1 000)`, `command`, `total` — **calculé par la passerelle** depuis les lignes de la commande —,
-  `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`.
-  Jamais modifiée après coup. Index `(user_id, host_id, taken_at)` et `(user_id, workspace_id, taken_at)`. Écrite par
+  `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`,
+  `flagged_sends` — identifiants des envois déjà signalés pour ce total (SF-314-02, migration `314-02`), seule colonne
+  modifiable. Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et `(user_id, workspace_id, taken_at)`. Écrite par
   `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
   `user_id`, puis le poste. Purge : cascade au terminal.
 

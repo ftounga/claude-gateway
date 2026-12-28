@@ -31,11 +31,24 @@ public record CountDelta(Kind kind, List<String> added, List<String> removed, bo
         Set<String> after = texts(current);
         List<String> added = after.stream().filter(e -> !before.contains(e)).toList();
         List<String> removed = before.stream().filter(e -> !after.contains(e)).toList();
-        boolean criteriaChanged = !norm(previous.getCriteria()).equals(norm(criteria));
-        boolean commandChanged = !previous.getCommand().strip().equals(command.strip());
+        boolean criteriaChanged = !sameCriteria(previous.getCriteria(), criteria);
+        boolean commandChanged = !sameCommand(previous.getCommand(), command);
         Kind kind = added.isEmpty() && removed.isEmpty() ? Kind.SAME
                 : criteriaChanged || commandChanged ? Kind.METHOD : Kind.EVOLUTION;
         return new CountDelta(kind, added, removed, criteriaChanged, commandChanged);
+    }
+
+    /** Vrai si les deux relevés ont compté de la même façon : seule la réalité peut les séparer. */
+    static boolean sameMethod(DatedCount a, DatedCount b) {
+        return sameCriteria(a.getCriteria(), b.getCriteria()) && sameCommand(a.getCommand(), b.getCommand());
+    }
+
+    private static boolean sameCriteria(String a, String b) {
+        return norm(a).equals(norm(b));
+    }
+
+    private static boolean sameCommand(String a, String b) {
+        return a.strip().equals(b.strip());
     }
 
     /** « + 2 ajoutés (a, b) ; − 1 retiré (c) ; critères changés » */
