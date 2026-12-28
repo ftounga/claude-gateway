@@ -12,4 +12,8 @@ public interface MessageReviewRepository extends JpaRepository<MessageReview, UU
 
     List<MessageReview> findByUserIdAndWorkspaceIdAndMessageIdOrderByBlockIndexAsc(UUID userId, UUID workspaceId,
             UUID messageId);
+
+    /** Les relectures d'un terminal nées dans un mode donné, depuis un instant. */
+    List<MessageReview> findByUserIdAndWorkspaceIdAndModeAndCreatedAtAfterOrderByCreatedAtAsc(UUID userId,
+            UUID workspaceId, MessageReviewProperties.Mode mode, java.time.OffsetDateTime after);
 }

@@ -5,6 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
 import java.time.OffsetDateTime;
@@ -19,6 +22,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
 
 import fr.claudegateway.ai.AIProvider;
 import fr.claudegateway.ai.ChatCompletionRequest;
@@ -28,7 +32,13 @@ import fr.claudegateway.atelier.AtelierMessageRepository;
 import fr.claudegateway.atelier.AtelierProperties;
 import fr.claudegateway.atelier.Workspace;
 import fr.claudegateway.atelier.WorkspaceRepository;
+import fr.claudegateway.atelier.WorkspaceService;
 import fr.claudegateway.atelier.WorkspaceSource;
+import fr.claudegateway.auth.JwtService;
+import fr.claudegateway.billing.PlanCode;
+import fr.claudegateway.billing.Subscription;
+import fr.claudegateway.billing.SubscriptionRepository;
+import fr.claudegateway.billing.SubscriptionStatus;
 import fr.claudegateway.byok.ByokKeyService;
 import fr.claudegateway.quota.ProviderCostCalculator;
 import fr.claudegateway.quota.UsageLedgerService;
@@ -55,6 +65,11 @@ class MessageReviewPersistenceIntegrationTest {
     @Autowired private ByokKeyService byok;
     @Autowired private AtelierProperties atelier;
     @Autowired private Clock clock;
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private JwtService jwtService;
+    @Autowired private SubscriptionRepository subscriptions;
+    @Autowired private WorkspaceService workspaceService;
 
     private final AIProvider provider = mock(AIProvider.class);
     private UUID alice;
@@ -122,5 +137,63 @@ class MessageReviewPersistenceIntegrationTest {
         messages.flush();
         assertThat(reviews.findById(row.getId())).isEmpty();
         assertThat(OffsetDateTime.now(clock)).isAfterOrEqualTo(row.getCreatedAt());
+    }
+
+    // -------------------------------------------------------------- SF-313-02 : ce que l'écran voit
+
+    private MessageReviewReader reader(String mode) {
+        return new MessageReviewReader(workspaceService, reviews,
+                new MessageReviewProperties(true, mode, null, null, null, null), clock);
+    }
+
+    private void row(UUID messageId, int index, MessageReviewProperties.Mode mode, MessageReview.Status status,
+            boolean finding, long ageMinutes) {
+        reviews.saveAndFlush(MessageReview.builder().userId(alice).workspaceId(workspaceId).messageId(messageId)
+                .blockIndex(index).mode(mode).status(status).promptVersion("v1")
+                .findings(finding ? "[{\"nature\":\"CONTREDIT\",\"passage\":\"7\",\"preuve\":\"9\",\"source\":\"P1\","
+                        + "\"explication\":\"x\"}]" : "[]")
+                .findingsCount(finding ? 1 : 0).createdAt(OffsetDateTime.now(clock).minusMinutes(ageMinutes)).build());
+    }
+
+    @Test
+    @DisplayName("actif : signalés et en cours seulement ; un verdict né en observation reste invisible")
+    void onlyActiveFindingsAreShown() {
+        UUID messageId = message(alice, "ASSISTANT", "x").getId();
+        MessageReviewProperties.Mode actif = MessageReviewProperties.Mode.ACTIF;
+        row(messageId, 0, actif, MessageReview.Status.RELU, true, 1);
+        row(messageId, 1, actif, MessageReview.Status.RELU, false, 1);
+        row(messageId, 2, actif, MessageReview.Status.EN_COURS, false, 1);
+        row(messageId, 3, actif, MessageReview.Status.EN_COURS, false, 30);
+        row(messageId, 4, MessageReviewProperties.Mode.OBSERVATION, MessageReview.Status.RELU, true, 1);
+
+        MessageReviewReader.Reviews shown = reader("ACTIF").list(alice, workspaceId);
+
+        assertThat(shown.active()).isTrue();
+        assertThat(shown.reviews()).extracting(MessageReviewReader.Item::blockIndex).containsExactly(0, 2);
+        assertThat(shown.reviews().get(0).findings()).hasSize(1);
+        assertThat(shown.reviews().get(1).pending()).isTrue();
+        assertThat(reader("OBSERVATION").list(alice, workspaceId))
+                .isEqualTo(new MessageReviewReader.Reviews(false, List.of()));
+    }
+
+    @Test
+    @DisplayName("la route : 401 sans jeton, muette en observation, 404 pour Bob sur le terminal d'Alice")
+    void theRoute() throws Exception {
+        String url = "/api/workspaces/" + workspaceId + "/messages/reviews";
+        row(message(alice, "ASSISTANT", "x").getId(), 0, MessageReviewProperties.Mode.OBSERVATION,
+                MessageReview.Status.RELU, true, 1);
+
+        mockMvc.perform(get(url).contextPath("/api")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get(url).contextPath("/api").header("Authorization", "Bearer " + token(alice)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.reviews.length()").value(0));
+        mockMvc.perform(get(url).contextPath("/api").header("Authorization", "Bearer " + token(bob)))
+                .andExpect(status().isNotFound());
+    }
+
+    private String token(UUID userId) {
+        subscriptions.save(Subscription.builder().userId(userId).planCode(PlanCode.GOLD)
+                .status(SubscriptionStatus.ACTIVE).build());
+        return jwtService.generateToken(users.findById(userId).orElseThrow());
     }
 }

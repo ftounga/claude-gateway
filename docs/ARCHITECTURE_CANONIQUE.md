@@ -514,8 +514,8 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`,
   `flagged_sends` — identifiants des envois déjà signalés pour ce total (SF-314-02, migration `314-02`), seule colonne
   modifiable —, `change_note` — écart en clair avec le relevé précédent, montré sur l'encart (SF-314-03, migration `314-03`).
-  Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et `(user_id, workspace_id, taken_at)`. Écrite par
-  `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
+  Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et
+  `(user_id, workspace_id, taken_at)`. Écrite par `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
   `user_id`, puis le poste. Purge : cascade au terminal.
 
 - **message_block_sends** — **les encarts mail/message marqués envoyés** (F-211 / SF-211-01, migration
@@ -536,7 +536,8 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   `verdict (CONTREDIT|NON_SOUTENU|RESERVE_ABSENTE|RIEN)`, `findings` (constats cités, JSON), `findings_count`,
   `discarded_count`, `mode (OBSERVATION|ACTIF)`, `model`, `prompt_version`, `evidence_*`, jetons, `provider_cost_usd`,
   `duration_ms`, `created_at`, `finished_at`. Unique `(message_id, block_index)`. Le message n'est jamais modifié.
-  Isolation : toute lecture filtre `(user_id, workspace_id)`.
+  Isolation : toute lecture filtre `(user_id, workspace_id)`. Route `GET /workspaces/{id}/messages/reviews`
+  (SF-313-02), après `requireOwned` : `{active, reviews}`, toujours vide en observation.
 
 - **generated_documents** / **generated_document_versions** — **l'espace Documents du sujet** (F-281 / SF-281-01,
   migration `281-01`) : `generated_documents` = `id`, `user_id (FK users ON DELETE CASCADE)`, `workspace_id (FK
