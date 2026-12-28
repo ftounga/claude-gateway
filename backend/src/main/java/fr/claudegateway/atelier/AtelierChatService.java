@@ -4132,6 +4132,16 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (jarvis != null) {
             consigne = jarvis.withMailNote(userId, workspace, consigne);
         }
+        // F-305 / SF-305-02 — LA CONSIGNE SYSTÈME FIGÉE de la conversation, renvoyée à l'identique : le fournisseur y lie
+        // le raisonnement des tours passés. Ce qui a changé depuis (date du jour, CLAUDE.md, règles, carte) est annoncé
+        // ICI, en tête du message du tour. Rien de changé : message inchangé à l'octet près.
+        final FrozenSystem.Decision systemOfTurn = systemOfTurn(userId, workspace, turnMode, prompt, freshContext);
+        String systemNote = systemOfTurn.noteFor(messages);
+        if (systemNote != null) {
+            log.info("Consigne système : {} (workspace={}, annonce de {} caractères).", systemOfTurn.action(),
+                    workspaceId, systemNote.length());
+            consigne = systemNote + "\n" + consigne;
+        }
         // F-276 / SF-276-02 : ici commence ce que CE tour ajoute à la conversation — son ruban envoyé.
         final int ribbonStart = messages.size();
         messages.add(AgentMessage.userText(consigne));
@@ -4197,7 +4207,8 @@ public class AtelierChatService implements RelayInterruptTarget {
 
         // F-171 / SF-171-01 : le préfixe système (désormais byte-stable, sans le contexte volatil du
         // sujet déplacé plus haut dans la consigne) est celui déjà bâti par buildPrompt ci-dessus.
-        String system = prompt.system();
+        // F-305 / SF-305-02 : la consigne figée de la conversation (ou celle du tour, sans gel).
+        String system = systemOfTurn.sent().value();
         List<AgentTool> tools = buildTools(userId, workspace, turnMode);
         // F-305 / SF-305-01 : empreintes de la consigne et des outils du 1er appel, comparées à celles du tour
         // précédent du même fil. Le fournisseur lie le raisonnement à system + tools + messages : un changement de
@@ -4572,13 +4583,17 @@ public class AtelierChatService implements RelayInterruptTarget {
                     log.info("Copie d'un bloc d'état absente du contexte : bloc entier rétabli (workspace={}).",
                             workspaceId);
                 }
+                // F-305 / SF-305-02 : même garde pour l'annonce de consigne. APRÈS les blocs d'état : elle ouvre le message.
+                if (systemOfTurn.restoreMissing(messages)) {
+                    log.info("Annonce de consigne absente du contexte : rétablie (workspace={}).", workspaceId);
+                }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
                                 // F-315 / SF-315-01 : les étapes d'un tour se suivent de près — messages en cache court.
                                 contextPolicy, turnMode, fr.claudegateway.agent.AgentCallShape.conversation())
                                 .withPreviousResponseId(previousResponseId)
                                 // F-301 / SF-301-01 : partie commune et partie propre au terminal, deux blocs de cache.
-                                .withSystemCacheSplit(sharedSystemPrefix ? prompt.sharedPrefixChars() : 0);
+                                .withSystemCacheSplit(sharedSystemPrefix ? systemOfTurn.sent().sharedPrefixChars() : 0);
                 if (turnMeasureWriter != null) {
                     // Copie des références seulement : la liste vivante s'allonge après l'appel.
                     lastSentMessages = new ArrayList<>(messages);
@@ -10536,6 +10551,45 @@ public class AtelierChatService implements RelayInterruptTarget {
      */
     private SentRibbonStore sentRibbonStore;
 
+    /** La consigne figée de chaque conversation (F-305 / SF-305-02) ; {@code null} = sans gel (tests). */
+    private FrozenSystemStore frozenSystemStore;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFrozenSystemStore(FrozenSystemStore store) {
+        this.frozenSystemStore = store;
+    }
+
+    /** Horloge de la date du jour de la consigne (F-305 / SF-305-02 : les tests changent de jour). */
+    private java.time.Clock clock = java.time.Clock.systemDefaultZone();
+
+    public void setClock(java.time.Clock clock) {
+        this.clock = clock == null ? java.time.Clock.systemDefaultZone() : clock;
+    }
+
+    /**
+     * La consigne système du tour (F-305 / SF-305-02) : figée au premier tour de la conversation dans ce mode, puis
+     * renvoyée à l'identique. Sans magasin, gel coupé ou contexte neuf : celle du tour. Une panne ne coûte jamais un tour.
+     */
+    private FrozenSystem.Decision systemOfTurn(UUID userId, Workspace workspace, AgentTurnMode mode, PromptBuild prompt,
+            boolean freshContext) {
+        FrozenSystem.Text built = new FrozenSystem.Text(prompt.system(), prompt.sharedPrefixChars(),
+                prompt.directivesChars());
+        if (frozenSystemStore == null || !frozenSystemStore.enabled() || freshContext) {
+            return FrozenSystem.fresh(built);
+        }
+        try {
+            FrozenSystem.Decision decision = FrozenSystem.decide(built,
+                    frozenSystemStore.frozen(userId, workspace.getId(), mode), workspace.getChatThreadStartedAt());
+            if (decision.freezeNow()) {
+                frozenSystemStore.freeze(userId, workspace.getId(), mode, workspace.getChatThreadStartedAt(), built);
+            }
+            return decision;
+        } catch (RuntimeException ex) {
+            log.warn("Consigne figée ignorée (workspace={}) : {}", workspace.getId(), ex.getMessage());
+            return FrozenSystem.fresh(built);
+        }
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setSentRibbonStore(SentRibbonStore store) {
         this.sentRibbonStore = store;
@@ -12774,11 +12828,11 @@ public class AtelierChatService implements RelayInterruptTarget {
      * en-têtes), à un autre endroit. {@code subjectContext} est vide quand il n'y a rien à injecter
      * (racine du poste sans sujet, pas de STATE/PLAN ni de skills).</p>
      */
-    record PromptBuild(String system, String subjectContext, int sharedPrefixChars) {
+    record PromptBuild(String system, String subjectContext, int sharedPrefixChars, int directivesChars) {
 
         /** Sans partie commune connue : un seul bloc de cache (forme d'avant F-301). */
         PromptBuild(String system, String subjectContext) {
-            this(system, subjectContext, 0);
+            this(system, subjectContext, 0, system.length());
         }
     }
 
@@ -13073,6 +13127,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // Placé ici, dans le préfixe stable : le bloc ne porte que des TITRES (fichiers, sections),
         // jamais un compte de faits ni une date — ces deux-là changent à chaque tour et
         // reconstruiraient le cache à chaque demande, exactement le défaut que F-134 a corrigé.
+        //
+        // F-305 / SF-305-02 : ici finissent les DIRECTIVES de la passerelle (rôle, doctrines, mode, droits, guides). Un
+        // changement au-dessus refige la consigne d'une conversation ; au-dessous, il est annoncé dans le message.
+        int directives = system.length();
         String knowledge = hostOutline(userId, workspace);
         if (knowledge != null) {
             system.append(knowledge);
@@ -13288,7 +13346,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                 ? result.substring(0, SYSTEM_MAX_CHARS) : result;
         // Une coupe qui tombe dans la partie commune ne laisse rien de propre au terminal : un seul bloc.
         return new PromptBuild(systemPrefix, subjectCtx.toString(),
-                sharedPrefix < systemPrefix.length() ? sharedPrefix : 0);
+                sharedPrefix < systemPrefix.length() ? sharedPrefix : 0,
+                Math.min(directives, systemPrefix.length()));
     }
 
     /**
@@ -13318,7 +13377,7 @@ public class AtelierChatService implements RelayInterruptTarget {
      * tour.</p>
      */
     private String environmentBlock(UUID userId, Workspace workspace) {
-        java.time.LocalDate today = java.time.LocalDate.now();
+        java.time.LocalDate today = java.time.LocalDate.now(clock);
         if (workspace.isRunnerTarget()) {
             UUID hostId = workspace.getHostId();
             String cwd = runnerCwd(runnerHostService.rootName(hostId), workspace.getProjectPath());

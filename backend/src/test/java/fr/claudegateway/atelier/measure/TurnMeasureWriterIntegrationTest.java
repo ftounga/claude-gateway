@@ -27,6 +27,7 @@ class TurnMeasureWriterIntegrationTest {
 
     @Autowired private TurnMeasureWriter writer;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private fr.claudegateway.atelier.FrozenSystemStore frozenSystems;
 
     private static TurnMeasure measure(UUID userId, Instant at) {
         return new TurnMeasure(userId, UUID.randomUUID(), null, "claude-opus-5-5", at, 42_000L, 3,
@@ -270,6 +271,67 @@ class TurnMeasureWriterIntegrationTest {
         assertThat(writer.previousPrefixHashes(userId, workspaceId, null)).containsExactly("cccccccccccccccc", null);
         assertThat(writer.previousPrefixHashes(UUID.randomUUID(), workspaceId, 2)).isNull();
         assertThat(writer.previousPrefixHashes(userId, workspaceId, 3)).isNull();
+    }
+
+    private static java.time.Clock dayAt(String instant) {
+        return java.time.Clock.fixed(Instant.parse(instant), java.time.ZoneOffset.UTC);
+    }
+
+    private static String lastUserText(List<fr.claudegateway.agent.AgentMessage> request) {
+        fr.claudegateway.agent.AgentMessage last = request.get(request.size() - 1);
+        return ((fr.claudegateway.agent.AgentContentBlock.Text) last.content().get(0)).text();
+    }
+
+    @Test
+    void withoutFreezeANewDayChangesTheSystemSent() {
+        // F-305 : la cause, prouvée sur la boucle réelle — la date du jour est dans la consigne système.
+        Thread thread = new Thread();
+        thread.service.setSentRibbonStore(new MemoryRibbons());
+        thread.service.setClock(dayAt("2026-12-17T21:00:00Z"));
+        thread.provider.enqueueFinal("Le soir.");
+        thread.chat(null, "soir");
+        thread.service.setClock(dayAt("2026-12-18T09:00:00Z"));
+        thread.provider.enqueueFinal("Le matin.");
+        thread.chat(null, "matin");
+
+        assertThat(thread.provider.systemSnapshots.get(0)).contains("2026-12-17");
+        assertThat(thread.provider.systemSnapshots.get(1)).contains("2026-12-18");
+        assertThat(thread.rows().get(1).get("prefix_divergence_cause")).isEqualTo("SYSTEM_CHANGED");
+    }
+
+    @Test
+    void aNewDayKeepsTheSystemAndAnnouncesTheDateInTheMessage() {
+        Thread thread = new Thread();
+        thread.service.setSentRibbonStore(new MemoryRibbons());
+        thread.service.setFrozenSystemStore(frozenSystems);
+        thread.service.setClock(dayAt("2026-12-17T21:00:00Z"));
+        thread.provider.enqueueFinal("Le soir.");
+        thread.chat(null, "soir");
+        thread.service.setClock(dayAt("2026-12-18T09:00:00Z"));
+        thread.provider.enqueueFinal("Le matin.");
+        thread.chat(null, "matin");
+        thread.provider.enqueueFinal("Encore.");
+        thread.chat(null, "encore");
+
+        // La même consigne, à l'octet près, aux trois tours : le raisonnement passé reste valide.
+        assertThat(thread.provider.systemSnapshots).hasSize(3);
+        assertThat(thread.provider.systemSnapshots.get(1)).isEqualTo(thread.provider.systemSnapshots.get(0))
+                .contains("Date du jour : 2026-12-17");
+        assertThat(thread.provider.systemSnapshots.get(2)).isEqualTo(thread.provider.systemSnapshots.get(0));
+        // Le changement est dit une fois, dans le message du matin…
+        List<fr.claudegateway.agent.AgentMessage> morning = thread.provider.requestSnapshots.get(1);
+        assertThat(lastUserText(morning)).startsWith(
+                "[Mise à jour de la consigne système")
+                .contains("- Date du jour : 2026-12-17\n+ Date du jour : 2026-12-18\n").endsWith("matin");
+        // … puis rejoué tel quel (ruban) et non répété.
+        List<fr.claudegateway.agent.AgentMessage> later = thread.provider.requestSnapshots.get(2);
+        assertThat(lastUserText(later)).doesNotContain("Mise à jour de la consigne").endsWith("encore");
+        assertThat(later.subList(0, morning.size())).isEqualTo(morning);
+
+        List<Map<String, Object>> rows = thread.rows();
+        assertThat(rows.get(1).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows.get(2).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows).extracting(r -> r.get("prefix_divergence_cause")).doesNotContain("SYSTEM_CHANGED");
     }
 
     private static long totalChars(Map<String, Object> row) {

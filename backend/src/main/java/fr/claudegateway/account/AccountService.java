@@ -324,6 +324,14 @@ public class AccountService {
     /** Mesures de tour (F-188 / SF-188-03) : même doctrine, {@code null} = rien à effacer. */
     private fr.claudegateway.atelier.measure.TurnMeasureWriter turnMeasureWriter;
 
+    /** Consignes figées des conversations (F-305 / SF-305-02) : même doctrine, {@code null} = rien à effacer. */
+    private fr.claudegateway.atelier.FrozenSystemStore frozenSystemStore;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFrozenSystemStore(fr.claudegateway.atelier.FrozenSystemStore frozenSystemStore) {
+        this.frozenSystemStore = frozenSystemStore;
+    }
+
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setTurnMeasureWriter(fr.claudegateway.atelier.measure.TurnMeasureWriter turnMeasureWriter) {
         this.turnMeasureWriter = turnMeasureWriter;
@@ -563,6 +571,10 @@ public class AccountService {
         }
         if (turnMeasureWriter != null) {
             turnMeasureWriter.deleteByUserId(userId);
+        }
+        // F-305 / SF-305-02 : les consignes figées des conversations du compte. Pas de clé étrangère : purge nommée.
+        if (frozenSystemStore != null) {
+            frozenSystemStore.deleteByUserId(userId);
         }
         if (notificationPreferenceRepository != null) {
             notificationPreferenceRepository.deleteById(userId);

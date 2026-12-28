@@ -228,6 +228,12 @@ WHERE occurred_at > now() - interval '14 days'
 GROUP BY 1, 2 ORDER BY 1, 3 DESC;
 ```
 
+**La consigne figée (SF-305-02).** La consigne du 1er tour d'une conversation est renvoyée à l'identique ; les changements
+sont annoncés dans le message. Le journal du backend dit chaque annonce : « Consigne système : KEPT (…, annonce de N
+caractères) ». Une valeur `SYSTEM_CHANGED` reste normale après un résumé du fil, un changement de mode, un déploiement qui
+modifie une doctrine, ou un écart de plus de 20 000 caractères. À relire aussi : une réponse qui applique une règle
+retirée. Au moindre doute, `APP_ATELIER_FREEZE_SYSTEM=false` rétablit la consigne rebâtie à chaque tour.
+
 ## Seuils du contexte (F-310 / SF-310-02)
 
 Réglages, retour arrière et mesure à J+7 (coût, cache, durée, aveux d'erreur) : `docs/ops/F-310-contexte-long-fil.md`.
