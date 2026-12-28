@@ -417,7 +417,6 @@ public class HostCommandService {
                 ? (result.content() == null ? "" : result.content())
                 : result.streamed();
         Bounded bounded = bound(secretFilter.maskString(raw));
-        command.setStatus(result.ok() ? HostCommandStatus.FAITE : HostCommandStatus.ECHEC);
         command.setExitCode(result.exitCode());
         command.setDurationMs(result.durationMs());
         command.setOutput(bounded.text());
@@ -425,6 +424,8 @@ public class HostCommandService {
         command.setErrorCode(result.ok() ? null : shorten(result.errorCode(), 32));
         command.setErrorMessage(result.ok() ? null : shorten(secretFilter.maskString(result.errorMessage()), 500));
         command.setFinishedAt(OffsetDateTime.now());
+        // L'état terminal en dernier : qui le voit doit trouver le résultat et l'erreur déjà posés.
+        command.setStatus(result.ok() ? HostCommandStatus.FAITE : HostCommandStatus.ECHEC);
         repository.save(command);
     }
 

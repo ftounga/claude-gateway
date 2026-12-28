@@ -57,6 +57,10 @@ class SentTotalsTest {
 
         assertThat(find(now(14), List.of(same), sent("Paul", "2026-12-21T09:43:00Z", OLD))).isEmpty();
         assertThat(find(now(14), List.of(then(10)), sent("Paul", "2026-12-21T09:43:00Z", OLD))).hasSize(1);
+
+        // Le même critère réécrit avec une autre casse reste la même méthode (comme l'écart entre deux relevés).
+        same.setCriteria("  code http AUTRE que 000");
+        assertThat(find(now(14), List.of(same), sent("Paul", "2026-12-21T09:43:00Z", OLD))).isEmpty();
     }
 
     @Test

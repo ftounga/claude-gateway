@@ -523,4 +523,18 @@ class TurnMeasureWriterIntegrationTest {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM atelier_turn_measures WHERE user_id = ?", Integer.class, userId);
     }
+
+    // ------------------------------------------------------------------ F-315 / SF-315-01
+
+    @Test
+    void theShortCacheWriteOfTheTurnIsMeasured() {
+        UUID userId = UUID.randomUUID();
+        TurnMeasure b = measure(userId, Instant.now());
+        writer.write(new TurnMeasure(b.userId(), b.workspaceId(), null, b.model(), b.occurredAt(), b.durationMs(),
+                b.iterations(), b.stopCause(), 1L, 1L, 1L, 1L, 1L, 1L, 1L, 15_000L, 0, 0, 0, null, null, null, null,
+                14_000L));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT cache_write_short_tokens FROM atelier_turn_measures "
+                + "WHERE user_id = ?", Long.class, userId)).isEqualTo(14_000L);
+    }
 }

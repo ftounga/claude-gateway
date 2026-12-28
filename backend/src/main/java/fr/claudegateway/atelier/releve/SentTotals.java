@@ -85,8 +85,8 @@ final class SentTotals {
                     .filter(c -> CountWords.sameSubject(c.getSubject(), now.getSubject())).toList();
             if (!then.isEmpty() && coverage >= 0.5) {
                 // Même méthode alors et maintenant : la réalité a bougé, le message était juste à son envoi.
-                return then.stream().anyMatch(c -> c.getCriteria().equals(now.getCriteria())
-                        && c.getCommand().equals(now.getCommand())) ? null : new Outdated(message, claim.text(), now, true);
+                return then.stream().anyMatch(c -> CountDelta.sameMethod(c, now)) ? null
+                        : new Outdated(message, claim.text(), now, true);
             }
             // Aucun relevé alors : l'objet se reconnaît aux mots seuls, donc à tous, et jamais dans un « N sur M ».
             if (then.isEmpty() && coverage == 1 && known.words().size() > 1 && claim.value() >= MIN_UNPROVEN
@@ -125,8 +125,7 @@ final class SentTotals {
             Sent sent = all.get(0).sent();
             text.append("- ").append(sent.recipient() == null ? "destinataire non indiqué" : "à " + sent.recipient())
                     .append(", le ").append(at(sent, SENT)).append(" : ")
-                    .append(String.join(" ; ", all.stream().map(o -> "« " + o.claim() + " », le relevé du "
-                            + CountCheck.when(o.count().getTakenAt()) + " en compte " + o.count().getTotal() + (o.proven() ? "" : " (à vérifier : aucun relevé à l'époque)")).toList()))
+                    .append(String.join(" ; ", all.stream().map(SentTotals::describe).toList()))
                     .append('\n');
             List<Outdated> lines = all.stream().filter(Outdated::proven).toList();
             if (!lines.isEmpty() && !alreadyProposed(sent, lines, reply) && proposed < MAX_PROPOSALS) {
@@ -137,9 +136,20 @@ final class SentTotals {
         return text.append(proposals).toString();
     }
 
+    private static String describe(Outdated o) {
+        return "« " + o.claim() + " », le relevé du " + CountCheck.when(o.count().getTakenAt()) + " en compte "
+                + o.count().getTotal() + (o.proven() ? "" : " (à vérifier : aucun relevé à l'époque)");
+    }
+
+    /** Ce que le destinataire lit : l'objet d'un mail, puis le corps. */
+    static String textOf(MessageBlocks.Block block) {
+        return (block.subject() == null ? "" : block.subject() + "\n") + (block.body() == null ? "" : block.body());
+    }
+
     private static boolean alreadyProposed(Sent sent, List<Outdated> lines, String reply) {
         return MessageBlocks.parse(reply).stream().filter(b -> sameRecipient(b.recipient(), sent.recipient()))
-                .anyMatch(b -> lines.stream().allMatch(o -> carries(b.body(), CountCheck.known(List.of(o.count())).get(0))));
+                .anyMatch(b -> lines.stream().allMatch(o -> carries(textOf(b),
+                        CountCheck.known(List.of(o.count())).get(0))));
     }
 
     private static String proposal(Sent sent, List<Outdated> lines) {

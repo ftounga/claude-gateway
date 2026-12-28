@@ -86,7 +86,7 @@ class AnthropicAdminBillingReportTest {
         List<ProviderBillingReport.KeyUsage> usage = report.usageByKey(FROM, TO);
 
         assertThat(usage).containsExactly(new ProviderBillingReport.KeyUsage(FROM, "apikey_01", "claude-opus-5-5",
-                1000L, 300L, 5000L, 100L));
+                1000L, 300L, 5000L, 100L, 10L));
     }
 
     @Test

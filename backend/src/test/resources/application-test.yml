@@ -94,6 +94,10 @@ app:
   # pas de scheduler concurrent ; le chemin pgvector ne tourne pas en H2). Le sémantique reste de toute
   # façon éteint sans clé — les tests qui l'exercent branchent un AtelierSemanticRecall mocké.
   atelier:
+    # F-313 : relecteur des messages eteint en tests (il ecrirait sur ses propres fils dans la base partagee) ; ses
+    # tests le construisent.
+    message-review:
+      enabled: false
     recall:
       semantic:
         backfill:

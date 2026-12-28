@@ -33,8 +33,14 @@ public interface ProviderBillingReport {
      *
      * @param inputTokens      entrée au plein tarif (hors cache)
      * @param cacheWriteTokens écriture de cache (5 min et 1 h confondues)
+     * @param cacheWriteShortTokens part de cette écriture à 5 minutes (F-315 / SF-315-01)
      */
     record KeyUsage(LocalDate day, String apiKeyId, String model, long inputTokens, long outputTokens,
-                    long cacheReadTokens, long cacheWriteTokens) {
+                    long cacheReadTokens, long cacheWriteTokens, long cacheWriteShortTokens) {
+        /** Forme d'avant F-315 / SF-315-01 : toute l'écriture est à une heure. */
+        public KeyUsage(LocalDate day, String apiKeyId, String model, long inputTokens, long outputTokens,
+                long cacheReadTokens, long cacheWriteTokens) {
+            this(day, apiKeyId, model, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, 0L);
+        }
     }
 }

@@ -15,6 +15,7 @@ import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 
 import fr.claudegateway.atelier.AtelierMessage;
@@ -111,10 +112,9 @@ public class SentTotalsService {
             workspaces.findByUserIdAndHostId(userId, workspace.getHostId()).forEach(w -> ids.add(w.getId()));
         }
         OffsetDateTime since = OffsetDateTime.now().minusDays(SENT_DAYS);
-        List<MessageBlockSend> active = sends.findByUserIdAndWorkspaceIdInAndCancelledAtIsNull(userId, ids).stream()
-                .filter(s -> s.getSentAt() != null && s.getSentAt().isAfter(since))
+        List<MessageBlockSend> active = sends.findByUserIdAndWorkspaceIdInAndCancelledAtIsNullAndSentAtAfterOrderBySentAtDesc(
+                userId, ids, since, Limit.of(MAX_SENT)).stream()
                 .sorted(Comparator.comparing(MessageBlockSend::getSentAt)).toList();
-        active = active.subList(Math.max(0, active.size() - MAX_SENT), active.size());
         Map<UUID, String> contents = new HashMap<>();
         for (UUID id : ids) {
             List<UUID> replies = active.stream().filter(s -> id.equals(s.getWorkspaceId())).map(MessageBlockSend::getMessageId)
@@ -129,7 +129,7 @@ public class SentTotalsService {
         for (MessageBlockSend send : active) {
             List<MessageBlocks.Block> blocks = MessageBlocks.parse(contents.get(send.getMessageId()));
             String body = send.getBlockIndex() >= 0 && send.getBlockIndex() < blocks.size()
-                    ? blocks.get(send.getBlockIndex()).body() : send.getExcerpt();
+                    ? SentTotals.textOf(blocks.get(send.getBlockIndex())) : send.getExcerpt();
             if (body != null && !body.isBlank()) {
                 out.add(new SentTotals.Sent(send.getId(), send.getRecipient(), send.getSentAt(), body));
             }

@@ -10,7 +10,7 @@
 
 ## Statut
 
-`in-progress`
+`in-review`
 
 ## Date de création
 
@@ -66,12 +66,12 @@ destinataire, et propose la rectification. Rien n'est envoyé.
 
 ## Critères d'acceptation
 
-- [ ] « 10 sites » relevé et envoyé à Paul, puis 14 avec un autre critère ⇒ la réponse nomme Paul, la date, 10 et 14, et propose l'encart.
-- [ ] Un message envoyé depuis un autre terminal du même poste est retrouvé.
-- [ ] Même critère, même commande, total d'alors exact ⇒ rien.
-- [ ] Relevé suivant, même méthode ⇒ rien de plus.
-- [ ] Un message d'un autre utilisateur n'est jamais lu.
-- [ ] Aucun appel d'envoi, aucun dépôt dans Teams.
+- [x] « 10 sites » relevé et envoyé à Paul, puis 14 avec un autre critère ⇒ la réponse nomme Paul, la date, 10 et 14, et propose l'encart.
+- [x] Un message envoyé depuis un autre terminal du même poste est retrouvé.
+- [x] Même critère, même commande, total d'alors exact ⇒ rien.
+- [x] Relevé suivant, même méthode ⇒ rien de plus.
+- [x] Un message d'un autre utilisateur n'est jamais lu.
+- [x] Aucun appel d'envoi, aucun dépôt dans Teams.
 
 ---
 
@@ -130,16 +130,16 @@ Aucune.
 
 ### Tests unitaires
 
-- [ ] `SentTotalsTest` : chaque ligne de « ce qui n'est pas signalé », texte français et anglais, borne de 3.
-- [ ] `SentTotalsServiceTest` : terminaux du poste, une seule fois, panne, coupe-circuit.
+- [x] `SentTotalsTest` : chaque ligne de « ce qui n'est pas signalé », texte français et anglais, borne de 3.
+- [x] `SentTotalsServiceTest` : terminaux du poste, une seule fois, panne, coupe-circuit.
 
 ### Tests d'intégration
 
-- [ ] `SentTotalsIntegrationTest` : base réelle de test, deux terminaux, deux utilisateurs.
+- [x] `SentTotalsIntegrationTest` : base réelle de test, deux terminaux, deux utilisateurs.
 
 ### Isolation workspace
 
-- [ ] Applicable — même poste, deux comptes : aucun croisement.
+- [x] Applicable — même poste, deux comptes : aucun croisement.
 
 ---
 
@@ -162,4 +162,7 @@ Aucune.
   rectification par jour.
 - **D4** Deux niveaux, choisis par mesure : sur 51 messages réellement envoyés, les mots seuls confondaient « 15 sur
   65 » et le total cherché. Une rectification infondée serait pire que l'erreur : sans relevé d'alors, pas d'encart.
+- **D5** « Même méthode » suit la règle de l'écart entre deux relevés (SF-314-01) : casse, accents et espaces du critère
+  ne comptent pas.
+- **D6** L'objet d'un mail est relu avec son corps. Un fil Jarvis ne reçoit pas la section : elle serait lue à voix haute.
 - **D3** L'encart ne porte ni critères ni commande : ils restent à l'écran du PO.

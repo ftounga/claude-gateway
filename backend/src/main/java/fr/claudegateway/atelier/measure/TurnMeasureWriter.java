@@ -50,9 +50,9 @@ public class TurnMeasureWriter {
                             + "replay_cut_chars, first_cache_miss_reason, first_cache_missed_tokens, "
                             + "thinking_replayed, thinking_dropped, thinking_dropped_total, last_response_id, "
                             + "ribbon_replayed_turns, ribbon_chars, provider, read_delegations, "
-                            + "read_delegation_failures, read_delegation_denials) "
+                            + "read_delegation_failures, read_delegation_denials, cache_write_short_tokens) "
                             + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
-                            + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     UUID.randomUUID(), measure.userId(), measure.workspaceId(), measure.hostId(),
                     bounded(measure.model(), MAX_MODEL_CHARS),
                     Timestamp.from(measure.occurredAt()), measure.durationMs(), measure.iterations(),
@@ -80,7 +80,8 @@ public class TurnMeasureWriter {
                     // F-296 / SF-296-03 : les lectures déléguées du tour (NULL = aucune).
                     delegations == null ? null : delegations.calls(),
                     delegations == null ? null : delegations.failures(),
-                    delegations == null ? null : delegations.accessDenied());
+                    delegations == null ? null : delegations.accessDenied(),
+                    nonNegative(measure.cacheWriteShortTokens()));
         } catch (RuntimeException e) {
             log.warn("Mesure du tour non enregistrée (workspace={}) : {}", measure.workspaceId(),
                     e.getMessage());
