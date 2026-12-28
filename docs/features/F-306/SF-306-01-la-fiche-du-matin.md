@@ -61,6 +61,7 @@ d'une page, que la gateway range dès la fin du tour pour l'écran `/reunion`.
 | Réponse sans bloc, ou bloc vide | Rien n'est rangé | — |
 | Échec d'écriture de la fiche | Journalisé (sans contenu), le tour continue | — |
 | Non authentifié | Refus | 401 |
+| Sans droit d'Atelier (le rôle ADMIN l'a d'office) | Refus | 403 |
 
 ---
 

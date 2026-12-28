@@ -76,9 +76,14 @@ class ReunionApiIntegrationTest {
                 .executionTarget(WorkspaceExecutionTarget.SANDBOX).build());
     }
 
+    /** Le rôle ADMIN ouvre l'Atelier sans abonnement ; l'isolation, elle, ne connaît pas de rôle. */
     private User user(String name) {
+        return user(name, UserRole.ADMIN);
+    }
+
+    private User user(String name, UserRole role) {
         return userRepository.save(User.builder().email("reunion-" + name + "-" + UUID.randomUUID() + "@example.com")
-                .emailVerified(true).provider(AuthProvider.LOCAL).role(UserRole.USER).build());
+                .emailVerified(true).provider(AuthProvider.LOCAL).role(role).build());
     }
 
     private Workspace subject(User owner, String name) {
@@ -200,5 +205,14 @@ class ReunionApiIntegrationTest {
 
         assertThat(briefRepository.findLatestOfEachSubject(alice.getId())).isEmpty();
         assertThat(briefRepository.findLatestOfEachSubject(bob.getId())).hasSize(1);
+    }
+
+    @Test
+    void requiresASessionAndTheAtelierRight() throws Exception {
+        String carol = jwtService.generateToken(user("carol", UserRole.USER));
+        mockMvc.perform(get("/api/reunion/briefs").contextPath("/api")).andExpect(status().isUnauthorized());
+        mockMvc.perform(as(get("/api/reunion/briefs"), carol)).andExpect(status().isForbidden());
+        mockMvc.perform(as(put("/api/reunion/schedule"), carol).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"workspaceIds\":[]}")).andExpect(status().isForbidden());
     }
 }
