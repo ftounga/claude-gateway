@@ -38,6 +38,47 @@ public class TerminalActionToolExecutor {
         this.service = service;
     }
 
+    /** La liste des attentes (F-175 / SF-175-08) ; absente = {@code read_blockers} le dit. */
+    private TerminalActionTurnNote turnNote;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTurnNote(TerminalActionTurnNote turnNote) {
+        this.turnNote = turnNote;
+    }
+
+    /**
+     * <b>Lit les attentes ouvertes en toutes lettres</b> (F-175 / SF-175-08) : une seule, ou la liste par pages. Ne
+     * change rien. La portée vient du terminal possédé, jamais de l'appel.
+     */
+    public Outcome read(UUID userId, Workspace workspace, JsonNode input) {
+        String scope = text(input, "scope").toUpperCase(Locale.ROOT);
+        if (!scope.isEmpty() && !scope.equals("TERMINAL") && !scope.equals("POSTE")) {
+            return Outcome.error("scope vaut TERMINAL ou POSTE.");
+        }
+        int from = 1;
+        if (input != null && input.hasNonNull("from")) {
+            from = input.get("from").asInt(0);
+            if (from < 1) {
+                return Outcome.error("from est le rang de la première attente à rendre : 1 ou plus.");
+            }
+        }
+        if (turnNote == null) {
+            return Outcome.error("La liste des attentes ne peut pas être lue ici.");
+        }
+        String key = text(input, "key");
+        String id = text(input, "id");
+        try {
+            if (!key.isEmpty() || !id.isEmpty()) {
+                return new Outcome(service.resolveForAgent(userId, workspace, key, id).map(turnNote::readOne)
+                        .orElseGet(() -> unknown(id.isEmpty() ? key : id)), false, null);
+            }
+            return new Outcome(turnNote.readAll(userId, workspace, scope.equals("POSTE"), from), false, null);
+        } catch (RuntimeException e) {
+            log.warn("Lecture des attentes impossible", e);
+            return Outcome.error("Les attentes n'ont pas pu être lues. Réessaie une fois, puis dis-le à l'utilisateur.");
+        }
+    }
+
     /**
      * Inscrit le blocage décrit par l'appel.
      *
