@@ -20,7 +20,7 @@ import lombok.Setter;
 
 /**
  * <b>Un relevé daté</b> (F-314 / SF-314-01) : ce qui est compté, avec quels critères, quand, par quelle commande, et les
- * éléments comptés. Le total est calculé par la passerelle depuis les éléments. Jamais modifié après coup.
+ * éléments comptés. Le total est calculé par la passerelle depuis les éléments. Jamais recompté après coup.
  *
  * <p><b>Isolation.</b> Toute lecture filtre {@code user_id}, puis le poste ou le terminal.</p>
  */
@@ -71,4 +71,8 @@ public class DatedCount {
 
     @Column(name = "taken_at", nullable = false, updatable = false)
     private OffsetDateTime takenAt;
+
+    /** Les envois déjà signalés pour ce total, séparés par des virgules (SF-314-02). Seule colonne modifiable. */
+    @Column(name = "flagged_sends", columnDefinition = "text")
+    private String flaggedSends;
 }

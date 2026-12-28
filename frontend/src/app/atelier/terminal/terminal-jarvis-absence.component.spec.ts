@@ -8,6 +8,7 @@ import { JarvisAbsence } from '../../core/models/jarvis.models';
 import { JarvisService } from '../../core/services/jarvis.service';
 import { MessageSendsService } from '../../core/services/message-sends.service';
 import { MessageSend } from '../../core/models/message-sends.models';
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 
 function absence(overrides: Partial<JarvisAbsence> = {}): JarvisAbsence {
   return {
@@ -30,7 +31,9 @@ describe('Pendant ton absence, via Jarvis (F-231 / SF-231-06)', () => {
     sends = jasmine.createSpyObj<MessageSendsService>('MessageSendsService', ['mark']);
     TestBed.configureTestingModule({
       imports: [TerminalJarvisAbsenceComponent],
-      providers: [provideNoopAnimations(), { provide: JarvisService, useValue: jarvis },
+      providers: [
+        { provide: MessageReviewGate, useValue: { run: (_m: string, _i: number, _g: string, proceed: () => void) => proceed() } },
+        provideNoopAnimations(), { provide: JarvisService, useValue: jarvis },
         { provide: MessageSendsService, useValue: sends }],
     });
   });
@@ -92,6 +95,19 @@ describe('Pendant ton absence, via Jarvis (F-231 / SF-231-06)', () => {
     jarvis.absence.calls.reset();
     render(undefined);
     expect(jarvis.absence).not.toHaveBeenCalled();
+  });
+
+  it('F-313 : ni « Copier » ni [Marquer envoyé] n’agit avant la garde du relecteur', () => {
+    jarvis.absence.and.returnValue(of(absence()));
+    const run = spyOn(TestBed.inject(MessageReviewGate), 'run');
+    const write = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
+    const buttons = Array.from((render(null).nativeElement as HTMLElement).querySelectorAll('button'));
+    buttons.find((b) => (b.textContent ?? '').includes('Marquer envoyé'))!.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual(['m-1', 0, 'mark']);
+    buttons.find((b) => (b.textContent ?? '').includes('Copier'))!.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual(['m-1', 0, 'copy']);
+    expect(sends.mark).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
   });
 
   it('se referme', () => {

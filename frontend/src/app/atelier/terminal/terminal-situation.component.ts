@@ -16,6 +16,7 @@ import { SituationService } from '../../core/services/situation.service';
 import { MessageSendsService } from '../../core/services/message-sends.service';
 import { humanFileSize } from '../../shared/http-error.util';
 import { splitEssentialWithFallback } from './essential';
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 
 /** Le filtre de la carte (SF-225-03) : tout, un chantier, ou ce qui n'en a pas (« Au fil de l'eau »). */
 export type SituationFilter = 'all' | 'loose' | number;
@@ -374,12 +375,19 @@ export class TerminalSituationComponent {
     this.shown.set(this.shown() === g.key ? null : g.key);
   }
 
+  private readonly reviewGate = inject(MessageReviewGate);
+
   /** [Marquer envoyé] : la proposition la plus récente du groupe, le geste F-211 — la carte suit la réponse. */
   mark(g: SituationEnvoiGroup): void {
     const id = this.workspaceId();
     if (!id || this.readOnly() || this.busy()) {
       return;
     }
+    const target = g.latest;
+    this.reviewGate.run(target.messageId, target.blockIndex, 'mark', () => this.markNow(id, g));
+  }
+
+  private markNow(id: string, g: SituationEnvoiGroup): void {
     const target = g.latest;
     this.busy.set(g.key);
     this.sendError.set(null);

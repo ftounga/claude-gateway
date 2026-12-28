@@ -29,6 +29,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 
 import { MessageFactCheck } from '../../shared/message-fact-check';
+import { MessageReviewGate, SendGesture } from '../../shared/message-review/message-review-gate';
 import {
   ForgeBreadcrumbComponent,
   ForgeCrumb,
@@ -3866,6 +3867,45 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   private readonly messageSends = inject(MessageSendsService);
   /** Les décisions relevées dans les échanges affichés (F-311 / SF-311-04). */
   protected readonly decisionNotes = inject(DecisionNotesFeed);
+  private readonly reviewGate = inject(MessageReviewGate);
+
+  /**
+   * F-313 / SF-313-02 — le dernier message prêt à partir du fil : son arrivée fait relire l'état du relecteur (rien de
+   * plus qu'une lecture en mode observation).
+   */
+  private readonly lastMessageToSend = computed(() => {
+    const items = this.messagesValue();
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].role === 'ASSISTANT' && AtelierTerminalComponent.PERSISTED_ID.test(items[i].id ?? '')
+        && hasBlockSegment(splitMessageBlocks(items[i].content))) {
+        return items[i].id;
+      }
+    }
+    return null;
+  });
+  private readonly followReviews = effect(() => {
+    const workspaceId = this.projectIdValue();
+    if (workspaceId && this.lastMessageToSend()) {
+      untracked(() => this.reviewGate.follow(workspaceId));
+    }
+  });
+
+  /** Une garde par encart, stable d'un rendu à l'autre. */
+  private readonly reviewGuards = new Map<string, (gesture: SendGesture, proceed: () => void) => void>();
+
+  /** F-313 — la garde de « Copier » sur l'encart, ou `null` s'il ne désigne pas une réponse persistée. */
+  reviewGuardOf(message: AtelierThreadItem | null | undefined, index: number) {
+    if (!message || index < 0) {
+      return null;
+    }
+    const key = AtelierTerminalComponent.sendKey(message.id, index);
+    let guard = this.reviewGuards.get(key);
+    if (!guard) {
+      guard = (gesture, proceed) => this.reviewGate.run(message.id, index, gesture, proceed);
+      this.reviewGuards.set(key, guard);
+    }
+    return guard;
+  }
   private readonly teamsUiaApi = inject(TeamsUiaService);
 
   /** Les envois marqués du terminal ouvert, par « messageId#rang ». */
@@ -4037,6 +4077,11 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     if (!workspaceId || index < 0 || this.readOnly || this.teamsDepositing()) {
       return;
     }
+    this.reviewGate.run(message.id, index, 'deposit', () => this.depositNow(workspaceId, message, index, choice));
+  }
+
+  private depositNow(workspaceId: string, message: AtelierThreadItem, index: number,
+    choice: TeamsDepositCandidate | null): void {
     const key = AtelierTerminalComponent.sendKey(message.id, index);
     this.teamsDepositing.set(key);
     this.depositOutcome.set(null);
@@ -4067,6 +4112,10 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
     if (!workspaceId || index < 0 || this.readOnly) {
       return;
     }
+    this.reviewGate.run(message.id, index, 'mark', () => this.markSentNow(workspaceId, message, index));
+  }
+
+  private markSentNow(workspaceId: string, message: AtelierThreadItem, index: number): void {
     const key = AtelierTerminalComponent.sendKey(message.id, index);
     this.setSending(key, true);
     this.messageSends.mark(workspaceId, message.id, index).subscribe({

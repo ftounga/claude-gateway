@@ -2596,6 +2596,7 @@
           [sentAt]="sentAtOf(message, sendIndex)"
           [sentDetected]="sentDetectedOf(message, sendIndex)"
           [factCheck]="factCheckOf(message, sendIndex)"
+          [guard]="reviewGuardOf(message, sendIndex)"
           [sendBusy]="isSending(message, sendIndex)"
           [sendReadOnly]="readOnly"
           [depositable]="teamsDeposit && sendIndex >= 0"
