@@ -22,6 +22,9 @@ import org.springframework.test.context.ActiveProfiles;
 @ActiveProfiles("test")
 class TerminalActionQualifyApiIntegrationTest extends AttentesIntegrationSupport {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private TerminalActionToolExecutor executor;
+
     private String alice;
     private String bob;
     private String terminal;
@@ -73,5 +76,36 @@ class TerminalActionQualifyApiIntegrationTest extends AttentesIntegrationSupport
         perform(alice, get("/api/terminal-actions/qualify")).andExpect(jsonPath("$", hasSize(0)));
         perform(alice, get("/api/workspaces/" + terminal + "/actions/board"))
                 .andExpect(jsonPath("$.here[0].categorie", is("ACCES")));
+    }
+
+    @Test
+    @DisplayName("SF-175-08 : read_blockers ne rend que le compte et le poste du terminal")
+    void readBlockersIsolation() throws Exception {
+        java.util.UUID host = java.util.UUID.randomUUID();
+        String neighbour = createWorkspace(alice, "voisin");
+        String elsewhere = createWorkspace(alice, "autre-poste");
+        String bobs = createWorkspace(bob, "chez-bob");
+        attachToHost(terminal, host);
+        attachToHost(neighbour, host);
+        attachToHost(elsewhere, java.util.UUID.randomUUID());
+        attachToHost(bobs, host); // même poste en base : le compte seul doit suffire à l'écarter
+        createAction(alice, terminal, "{\"description\":\"Étape du terminal\"}");
+        createAction(alice, neighbour, "{\"description\":\"Étape du voisin\"}");
+        String far = createAction(alice, elsewhere, "{\"description\":\"Étape autre poste\"}");
+        String secret = createAction(bob, bobs, "{\"description\":\"Étape de Bob\"}");
+        var workspace = workspaceRepository.findById(java.util.UUID.fromString(terminal)).orElseThrow();
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        java.util.UUID aliceId = workspace.getUserId();
+
+        String all = executor.read(aliceId, workspace, json.readTree("{\"scope\":\"POSTE\"}")).content();
+        org.assertj.core.api.Assertions.assertThat(all).contains("Étape du terminal").contains("Étape du voisin")
+                .doesNotContain("autre poste").doesNotContain("Bob");
+        org.assertj.core.api.Assertions.assertThat(executor.read(aliceId, workspace, json.readTree("{}")).content())
+                .contains("Étape du terminal").doesNotContain("voisin");
+        for (String id : java.util.List.of(far, secret)) {
+            org.assertj.core.api.Assertions.assertThat(
+                    executor.read(aliceId, workspace, json.readTree("{\"id\":\"" + id + "\"}")).content())
+                    .contains("Aucune attente").doesNotContain("Étape");
+        }
     }
 }
