@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-305 / SF-305-02 - LA CONSIGNE SYSTEME FIGEE D'UNE CONVERSATION.
+
+      Une ligne par terminal et par mode (ACT, ANSWER_PLAN) : la consigne envoyee au premier tour de la conversation,
+      renvoyee a l'identique ensuite (le fournisseur lie le raisonnement a la consigne), sa partie commune aux
+      terminaux (F-301), la longueur des directives de la passerelle, et la frontiere de fil sous laquelle elle a ete
+      figee (chat_thread_started_at).
+
+      Filtre user_id a chaque acces ; purge nommee a la suppression du terminal et du compte. Rollback : la table se
+      retire.
+    -->
+
+    <changeSet id="305-02-thread-systems" author="claude-gateway">
+        <createTable tableName="atelier_thread_systems">
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="turn_mode" type="varchar(20)"><constraints nullable="false"/></column>
+            <column name="system_text" type="text"><constraints nullable="false"/></column>
+            <column name="shared_prefix_chars" type="int"><constraints nullable="false"/></column>
+            <column name="directives_chars" type="int"><constraints nullable="false"/></column>
+            <column name="thread_started_at" type="timestamp with time zone"/>
+            <column name="updated_at" type="timestamp with time zone"><constraints nullable="false"/></column>
+        </createTable>
+        <addPrimaryKey tableName="atelier_thread_systems" columnNames="user_id, workspace_id, turn_mode"
+                       constraintName="pk_atelier_thread_systems"/>
+        <rollback>
+            <dropTable tableName="atelier_thread_systems"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

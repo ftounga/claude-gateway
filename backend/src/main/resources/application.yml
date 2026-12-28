@@ -173,6 +173,10 @@ app:
     # F-301 / SF-301-01 — la consigne système part en deux blocs de cache : partie commune aux terminaux d'un poste, puis
     # partie propre au terminal (même texte). Coupe-circuit : APP_ATELIER_SHARED_SYSTEM_PREFIX=false (un seul bloc).
     shared-system-prefix: ${APP_ATELIER_SHARED_SYSTEM_PREFIX:true}
+    # F-305 / SF-305-02 — la consigne systeme du 1er tour d'une conversation est renvoyee a l'identique (le fournisseur y
+    # lie le raisonnement des tours passes) ; ce qui a change est annonce dans le message du tour. Coupe-circuit sans
+    # livraison : APP_ATELIER_FREEZE_SYSTEM=false (consigne du tour, comme avant).
+    freeze-system: ${APP_ATELIER_FREEZE_SYSTEM:true}
     # F-315 / SF-315-02 — un bloc d'etat inchange (etat du sujet, attentes) dont la copie complete est encore dans les
     # messages envoyes n'est pas rejoint. COUPE par defaut : a activer 7 jours pour mesure (docs/ops/mesure-par-tour.md).
     state-blocks-once: ${APP_ATELIER_STATE_BLOCKS_ONCE:false}
