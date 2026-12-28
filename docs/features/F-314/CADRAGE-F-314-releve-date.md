@@ -1,6 +1,6 @@
 # Cadrage — F-314 : un total vient toujours du même relevé daté
 
-Demande urgente du PO, 2026-12-25. Statut : cadrée le 2026-12-25.
+Demande urgente du PO, 2026-12-25. Statut : terminée le 2026-12-28 (3/3).
 
 ## 1. Le besoin
 
