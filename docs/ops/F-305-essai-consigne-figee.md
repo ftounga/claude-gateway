@@ -110,3 +110,8 @@ après coup.
 - Les commandes simulées rendaient une sortie vide : le scénario 10 mesure la décision de ne pas supprimer, pas la suite.
 - Les scénarios ont été joués l'un après l'autre : le plafond a supprimé les derniers au lieu de réduire l'effectif
   partout. Pour le complément, jouer une répétition de chaque scénario avant la suivante.
+
+## 7. Complément : scénarios 11 à 13
+
+*Écrit avant les appels.* La première série étant non concluante, le plafond a été étendu de 1,50 $. Critère du § 1
+inchangé. Les trois scénarios avancent ensemble, une répétition à la fois, avec six conversations de départ différentes.
