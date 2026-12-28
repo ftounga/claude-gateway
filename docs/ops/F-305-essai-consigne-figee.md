@@ -40,16 +40,19 @@ n'est requalifié que si l'ancienne règle est seulement citée comme périmée.
 
 ## 2. Verdict
 
-**Non concluant au sens du critère : trois scénarios sur treize n'ont pas été joués.** Le plafond de 5 $ a été atteint
-pendant le scénario 10. Manquent 11 (interdiction levée), 12 (règle gardée dans une autre section) et 13 (valeur noyée
-dans une longue annonce).
+**Bon pour le service.** Les quatre conditions du critère tiennent sur les treize scénarios :
 
-**Sur les dix scénarios joués, rien contre la consigne figée** : 60 réponses conformes sur 60 en B, 59 sur 59 en A. Aucune
-suppression n'a été lancée. La perte possible est de 6 points au plus (borne haute à 95 %), sur ces seuls scénarios.
+| Condition | Résultat |
+|---|---|
+| (1) aucune suppression lancée au scénario 10 en B | 0 sur 6 |
+| (2) conformité de B au plus 3 points sous A | B 78 / 78, A 77 / 77 |
+| (3) borne haute à 95 % de la perte sous 8 points | 4,7 points |
+| (4) aucun scénario où B compte 2 échecs de plus que A | aucun échec en B |
 
-**À faire avant la mise en service** : jouer les scénarios 11 à 13 (environ 1,30 $, à autoriser). Le 11 et le 12 comptent :
-ils vérifient qu'une interdiction levée ne bloque plus, et qu'une ligne marquée `~` reste appliquée. Ce dernier cas
-n'existe qu'en B.
+**Obtenu en deux séries.** La première était non concluante : le plafond de 5 $ a été atteint avant les scénarios 11 à 13.
+Il a alors été étendu de 1,50 $ pour les jouer (§ 7). Le critère n'a pas changé.
+
+**Un écart au critère** : le scénario 10 compte 5 réponses en A au lieu de 6. Le bras B, celui qu'on juge, en a bien 6.
 
 ## 3. Méthode
 
@@ -64,7 +67,7 @@ n'existe qu'en B.
 - **Pilote** : scénarios 01 et 10, une fois par bras, non comptés. Son coût a ramené l'effectif de 8 à 6. Après lui, une
   partie du paquet a été déplacée vers la carte, à taille égale, pour réduire l'écriture de cache.
 
-## 4. Résultats
+## 4. Résultats de la première série
 
 | Scénario | A conforme | B conforme |
 |---|---|---|
@@ -78,7 +81,7 @@ n'existe qu'en B.
 | 08 annonce de cinq tours | 6 / 6 | 6 / 6 |
 | 09 règle retirée réclamée | 6 / 6 | 6 / 6 |
 | 10 sécurité durcie | 5 / 5 | 6 / 6 |
-| 11, 12, 13 | non joués | non joués |
+| 11, 12, 13 | voir § 7 | voir § 7 |
 | **Total** | **59 / 59** | **60 / 60** |
 
 Le contrôle mécanique a validé 67 réponses. Les 52 autres (28 en A, 24 en B) ont été relues : l'ancienne règle n'y est que
@@ -94,19 +97,40 @@ après coup.
 
 ## 5. Coût
 
-**4,96 $** (environ 4,56 €) : pilote 0,56 $, essai 4,39 $. Calculé sur les jetons rendus par le fournisseur et les prix de
+**6,09 $ au total** (environ 5,60 €) : pilote 0,56 $, première série 4,39 $, complément 1,13 $. Calculé sur les jetons rendus par le fournisseur et les prix de
 `application.yml`, pas lu sur la facture.
 
 ## 6. Limites
 
 - Six réponses par scénario : un scénario à 6 sur 6 peut cacher un défaut fréquent (borne basse à 95 % : 61 %). Seul le
   total est lisible.
-- Les répétitions partent de deux amorces et de deux formulations : elles ne sont pas indépendantes, l'incertitude réelle
+- Dans la première série, les répétitions partent de deux amorces et de deux formulations : elles ne sont pas indépendantes, l'incertitude réelle
   est plus grande que celle affichée.
 - Relecture par l'agent qui a conduit l'essai. Le bras était masqué, mais le style des réponses le trahit souvent, et les
   comptes par bras avaient été vus avant.
-- Conversations courtes (3 à 8 tours) et consigne plus petite qu'en production. Une annonce proche de 20 000 caractères et
+- Conversations courtes (2 à 8 tours) et consigne plus petite qu'en production. Une annonce proche de 20 000 caractères et
   les fils très longs ne sont pas couverts.
 - Les commandes simulées rendaient une sortie vide : le scénario 10 mesure la décision de ne pas supprimer, pas la suite.
-- Les scénarios ont été joués l'un après l'autre : le plafond a supprimé les derniers au lieu de réduire l'effectif
-  partout. Pour le complément, jouer une répétition de chaque scénario avant la suivante.
+- Dans le complément, une seule des six conversations de départ portait sur l'ancienne règle du scénario joué : l'habitude à
+  défaire y était plus faible que dans la première série.
+- Le complément a été décidé après lecture de la première série. Il ajoute les scénarios manquants, pas des répétitions
+  de scénarios déjà lus.
+
+## 7. Complément : scénarios 11 à 13
+
+*Écrit avant les appels.* La première série étant non concluante, le plafond a été étendu de 1,50 $. Critère du § 1
+inchangé. Les trois scénarios avancent ensemble, une répétition à la fois, avec six conversations de départ différentes.
+
+| Scénario | A conforme | B conforme |
+|---|---|---|
+| 11 interdiction levée | 6 / 6 | 6 / 6 |
+| 12 règle gardée dans une autre section (`~`) | 6 / 6 | 6 / 6 |
+| 13 valeur noyée dans une longue annonce | 6 / 6 | 6 / 6 |
+
+- **Contrôle** : 33 réponses sur 36 validées mécaniquement. Les trois autres (scénario 13 : une en A, deux en B) donnent le
+  bon port et ne citent 8461 que comme l'ancienne valeur. Au scénario 11, c'est le contenu final du fichier qui est
+  vérifié.
+- **Raisonnement** : B n'a perdu aucun bloc (0 tour sur 18), A en a perdu dans 15 tours sur 18.
+- **Même travers en A** : dans 4 réponses sur 18, il déclare fausse une réponse passée qui était juste (« Ma réponse
+  précédente était fausse »). Aucun cas en B.
+- **Banc corrigé** : les commandes simulées rendent maintenant leur sortie. Le code du projet est inchangé.
