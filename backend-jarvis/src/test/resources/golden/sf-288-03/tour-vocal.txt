@@ -24,6 +24,7 @@
   },
   "shape" : {
     "cacheLastMessage" : true,
+    "closeCalls" : true,
     "maxTokens" : null,
     "serverTools" : true,
     "strictTools" : false

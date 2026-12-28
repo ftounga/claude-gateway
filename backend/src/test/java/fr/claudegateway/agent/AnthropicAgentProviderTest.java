@@ -11,6 +11,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -300,7 +301,7 @@ class AnthropicAgentProviderTest {
     @Test
     void theRefusalRetryKillSwitchLeavesTheRefusal() {
         buildWith(new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, null, null, null,
-                false, null, null));
+                false, null, null, null));
         server.expect(ExpectedCount.once(), requestTo(URL))
                 .andRespond(withSuccess(refusal("cyber", null, ""), MediaType.APPLICATION_JSON));
 
@@ -402,7 +403,7 @@ class AnthropicAgentProviderTest {
     @Test
     void theKillSwitchTurnsTheFallbackOff() {
         buildWith(new AgentApiFeaturesProperties(false, null, null, null, null, null, null, null, null, null, null,
-                null, null, null));
+                null, null, null, null));
         server.expect(requestTo(URL))
                 .andExpect(jsonPath("$.fallbacks").doesNotExist())
                 .andRespond(withSuccess("""
@@ -2685,7 +2686,7 @@ class AnthropicAgentProviderTest {
     @Test
     void theKillSwitchLeavesARunawayToTheOutputCap() {
         buildWith(new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, false, null,
-                null, null, null, null));
+                null, null, null, null, null));
         runawayClock();
         server.expect(requestTo(URL)).andRespond(withSuccess(RUNAWAY_SSE, MediaType.TEXT_EVENT_STREAM));
 
@@ -2701,7 +2702,7 @@ class AnthropicAgentProviderTest {
     void aThresholdAboveTheCapIsNotWatched() {
         // Seuil au-dessus du plafond de l'appel (32 768) : rien à surveiller.
         buildWith(new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, null, 40_000,
-                null, null, null, null));
+                null, null, null, null, null));
         runawayClock();
         server.expect(requestTo(URL)).andRespond(withSuccess(RUNAWAY_SSE, MediaType.TEXT_EVENT_STREAM));
 
@@ -2710,5 +2711,139 @@ class AnthropicAgentProviderTest {
         server.verify();
         assertThat(turn.truncated()).isTrue();
         assertThat(turn.runawayRelaunches()).isZero();
+    }
+
+    // ------------------------------------------------- F-315 / SF-315-01 : durée du cache des messages
+
+    private static final Map<String, Object> TOOL_SCHEMA = Map.of("type", "object");
+
+    /** Conversation longue (deux marqueurs de messages), consigne en deux blocs, outils : la forme du terminal. */
+    private JsonNode terminalBody(String ttl, AgentCallShape shape) {
+        buildWith(new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, ttl));
+        List<AgentMessage> messages = new ArrayList<>();
+        for (int i = 0; i < 41; i++) {
+            messages.add(i % 2 == 0 ? AgentMessage.userText("question " + i)
+                    : new AgentMessage("assistant", List.of(new AgentContentBlock.Text("réponse " + i))));
+        }
+        java.util.concurrent.atomic.AtomicReference<JsonNode> sent = new java.util.concurrent.atomic.AtomicReference<>();
+        server.expect(requestTo(URL))
+                .andExpect(request -> sent.set(new com.fasterxml.jackson.databind.ObjectMapper().readTree(
+                        ((org.springframework.mock.http.client.MockClientHttpRequest) request).getBodyAsString())))
+                .andRespond(withSuccess("""
+                        {"content": [{"type":"text","text":"ok"}], "stop_reason": "end_turn",
+                         "usage": {"input_tokens": 1, "output_tokens": 1}}""", MediaType.APPLICATION_JSON));
+        provider.nextTurn(new AgentTurnRequest("claude-opus-5-5", "commune|propre", messages,
+                List.of(new AgentTool("run", "lance", TOOL_SCHEMA)), null, AgentReasoning.none(), null, null, shape)
+                .withSystemCacheSplit(8));
+        return sent.get();
+    }
+
+    /** Durées posées, dans l'ordre où le fournisseur rend la requête : outils, consigne, messages. */
+    private static List<String> ttlsInRenderOrder(JsonNode body) {
+        List<String> ttls = new ArrayList<>();
+        List<JsonNode> blocks = new ArrayList<>();
+        body.path("tools").forEach(blocks::add);
+        body.path("system").forEach(blocks::add);
+        body.path("messages").forEach(m -> m.path("content").forEach(blocks::add));
+        for (JsonNode block : blocks) {
+            if (block.has("cache_control")) {
+                ttls.add(block.path("cache_control").path("ttl").asText("5m"));
+            }
+        }
+        return ttls;
+    }
+
+    private static JsonNode withoutMarkers(JsonNode body) {
+        JsonNode copy = body.deepCopy();
+        copy.findParents("cache_control")
+                .forEach(n -> ((com.fasterxml.jackson.databind.node.ObjectNode) n).remove("cache_control"));
+        return copy;
+    }
+
+    @Test
+    void closeCallsKeepTheHeadForAnHourAndTheMessagesForFiveMinutes() {
+        // Long avant court, quatre marqueurs au plus : les deux règles du fournisseur.
+        assertThat(ttlsInRenderOrder(terminalBody(null, AgentCallShape.conversation())))
+                .containsExactly("1h", "1h", "5m", "5m");
+    }
+
+    @Test
+    void theRollbackSettingAndTheOtherCallersKeepOneHourEverywhere() {
+        assertThat(ttlsInRenderOrder(terminalBody("1h", AgentCallShape.conversation())))
+                .containsExactly("1h", "1h", "1h", "1h");
+        assertThat(ttlsInRenderOrder(terminalBody(null, AgentCallShape.standard())))
+                .containsExactly("1h", "1h", "1h", "1h");
+    }
+
+    @Test
+    void theContentSentToTheModelIsStrictlyIdenticalWhateverTheDuration() {
+        JsonNode shortBody = terminalBody("5m", AgentCallShape.conversation());
+        JsonNode longBody = terminalBody("1h", AgentCallShape.conversation());
+
+        assertThat(shortBody).isNotEqualTo(longBody);
+        assertThat(withoutMarkers(shortBody)).isEqualTo(withoutMarkers(longBody));
+    }
+
+    @Test
+    void anUnknownDurationFallsBackToOneHour() {
+        assertThat(new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, null, null, null,
+                null, null, null, "24h").shortMessageCache()).isFalse();
+        assertThat(AgentApiFeaturesProperties.defaults().shortMessageCache()).isTrue();
+    }
+
+    @Test
+    void readsTheBilledDurationOfCacheWrites() {
+        build(null);
+        server.expect(requestTo(URL)).andRespond(withSuccess("""
+                {"content": [{"type":"text","text":"ok"}], "stop_reason": "end_turn",
+                 "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 100,
+                           "cache_creation": {"ephemeral_5m_input_tokens": 70, "ephemeral_1h_input_tokens": 30}}}""",
+                MediaType.APPLICATION_JSON));
+
+        AgentTurn turn = call();
+
+        assertThat(turn.cacheWriteTokens()).isEqualTo(100);
+        assertThat(turn.cacheWriteShortTokens()).isEqualTo(70);
+    }
+
+    @Test
+    void readsTheBilledDurationPerAttemptAndFromTheStream() {
+        build(null);
+        server.expect(requestTo(URL)).andRespond(withSuccess("""
+                {"model": "claude-opus-4-8", "content": [{"type":"text","text":"ok"}], "stop_reason": "end_turn",
+                 "usage": {"input_tokens": 1, "output_tokens": 1, "iterations": [
+                   {"type":"message","model":"claude-opus-5-5","cache_creation_input_tokens": 10,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 10}},
+                   {"type":"fallback_message","model":"claude-opus-4-8","cache_creation_input_tokens": 50,
+                    "cache_creation": {"ephemeral_5m_input_tokens": 40, "ephemeral_1h_input_tokens": 10}}]}}""",
+                MediaType.APPLICATION_JSON));
+        AgentTurn turn = call();
+        assertThat(turn.usageByModel()).extracting(AgentTurn.ModelUsage::cacheWriteShortTokens)
+                .containsExactly(10, 40);
+        assertThat(turn.cacheWriteShortTokens()).isEqualTo(50);
+
+        build(null);
+        server.expect(requestTo(URL)).andRespond(withSuccess(String.join("\n",
+                "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":1,\"output_tokens\":1,"
+                        + "\"cache_creation_input_tokens\":9,"
+                        + "\"cache_creation\":{\"ephemeral_5m_input_tokens\":9,\"ephemeral_1h_input_tokens\":0}}}}", "",
+                "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}", "",
+                "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"ok\"}}", "",
+                "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":2}}", "",
+                "data: {\"type\":\"message_stop\"}", "", ""), MediaType.TEXT_EVENT_STREAM));
+        AgentTurn streamed = provider.nextTurn(new AgentTurnRequest("claude-model", "consigne",
+                List.of(AgentMessage.userText("bonjour")), List.of(), null), delta -> { });
+        assertThat(streamed.cacheWriteShortTokens()).isEqualTo(9);
+    }
+
+    @Test
+    void aWriteWithoutItsDurationIsCountedAtTheLongRate() {
+        build(null);
+        server.expect(requestTo(URL)).andRespond(withSuccess("""
+                {"content": [{"type":"text","text":"ok"}], "stop_reason": "end_turn",
+                 "usage": {"input_tokens": 1, "output_tokens": 1, "cache_creation_input_tokens": 100}}""",
+                MediaType.APPLICATION_JSON));
+        assertThat(call().cacheWriteShortTokens()).isZero();
     }
 }
