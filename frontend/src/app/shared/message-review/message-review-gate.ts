@@ -36,7 +36,7 @@ export class MessageReviewGate {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly watches = new Map<string, number>();
   private readonly overridden = new Set<string>();
-  /** Les gestes faits pendant la relecture : un constat tardif est dit. */
+  /** Les gestes faits pendant la relecture, ou avant de la savoir lancée : un constat tardif est dit. */
   private readonly actedEarly = new Set<string>();
 
   /** Lit l'état du terminal, puis le relit tant qu'une relecture est en cours (deux minutes au plus). */
@@ -53,7 +53,7 @@ export class MessageReviewGate {
     const key = `${messageId}#${blockIndex}`;
     const state = this.stateOf(key);
     if (!state || state.findings.length === 0 || this.overridden.has(key)) {
-      if (state?.pending) {
+      if (!state || state.pending) {
         this.actedEarly.add(key);
       }
       proceed();
@@ -76,7 +76,7 @@ export class MessageReviewGate {
         const reviews = answer?.active ? (answer.reviews ?? []) : [];
         this.states.set(workspaceId,
           new Map(reviews.map((review) => [`${review.messageId}#${review.blockIndex}`, review])));
-        this.tellLateFindings();
+        this.tellLateFindings(answer?.active === true && count === 0);
         // La première lecture peut précéder l'inscription de la relecture : une seconde suit toujours.
         const goOn = answer?.active && (count === 0 || reviews.some((review) => review.pending));
         if (goOn && count < MessageReviewGate.MAX_POLLS) {
@@ -90,10 +90,11 @@ export class MessageReviewGate {
     });
   }
 
-  private tellLateFindings(): void {
+  /** `mayComeLater` : une relecture encore inconnue peut apparaître à la lecture suivante. */
+  private tellLateFindings(mayComeLater: boolean): void {
     for (const key of [...this.actedEarly]) {
       const state = this.stateOf(key);
-      if (state?.pending) {
+      if (state?.pending || (!state && mayComeLater)) {
         continue;
       }
       this.actedEarly.delete(key);

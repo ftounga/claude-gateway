@@ -97,6 +97,19 @@ describe('Pendant ton absence, via Jarvis (F-231 / SF-231-06)', () => {
     expect(jarvis.absence).not.toHaveBeenCalled();
   });
 
+  it('F-313 : ni « Copier » ni [Marquer envoyé] n’agit avant la garde du relecteur', () => {
+    jarvis.absence.and.returnValue(of(absence()));
+    const run = spyOn(TestBed.inject(MessageReviewGate), 'run');
+    const write = spyOn(navigator.clipboard, 'writeText').and.resolveTo();
+    const buttons = Array.from((render(null).nativeElement as HTMLElement).querySelectorAll('button'));
+    buttons.find((b) => (b.textContent ?? '').includes('Marquer envoyé'))!.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual(['m-1', 0, 'mark']);
+    buttons.find((b) => (b.textContent ?? '').includes('Copier'))!.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual(['m-1', 0, 'copy']);
+    expect(sends.mark).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it('se referme', () => {
     jarvis.absence.and.returnValue(of(absence()));
     const fixture = render(null);

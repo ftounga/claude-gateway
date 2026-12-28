@@ -17,7 +17,8 @@ l'appui, avant « Copier », « Marquer envoyé » et « Déposer dans Teams ».
 3. Au geste, si le bloc est signalé, un dialogue montre chaque constat : ce que dit le message, ce que dit la preuve,
    une phrase d'explication. « Revenir au message » abandonne ; « Copier quand même » (ou le geste demandé) continue.
 4. Une fois passé outre, le même message ne redemande plus rien jusqu'au rechargement de la page.
-5. Si le verdict arrive **après** le geste, une notification le dit, avec « Voir ».
+5. Si le verdict arrive **après** le geste, une notification le dit, avec « Voir » — même si le geste a précédé la
+   première lecture qui connaît la relecture.
 
 Les trois gestes sont couverts partout où ils existent : encart du message, point de situation, retour de Jarvis.
 « Marquer envoyé » sur un message **vu dans Teams** (F-302) n'est pas couvert : il est déjà parti.

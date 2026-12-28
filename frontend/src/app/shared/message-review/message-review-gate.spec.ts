@@ -91,6 +91,21 @@ describe('MessageReviewGate (F-313 / SF-313-02)', () => {
     tick(60_000);
   }));
 
+  it('un geste fait avant que la relecture soit connue est rattrapé aussi', fakeAsync(() => {
+    const snack = spyOn(TestBed.inject(MatSnackBar), 'open').and.returnValue({ onAction: () => of(undefined) } as never);
+    gate.follow('w1');
+    const proceed = jasmine.createSpy('proceed');
+    gate.run('m1', 0, 'copy', proceed);
+    expect(proceed).toHaveBeenCalledTimes(1);
+    http.expectOne(url).flush({ active: true, reviews: [] });
+    tick(MessageReviewGate.POLL_MS);
+    http.expectOne(url).flush({ active: true, reviews: [review({ pending: true, findings: [] })] });
+    expect(snack).not.toHaveBeenCalled();
+    tick(MessageReviewGate.POLL_MS);
+    http.expectOne(url).flush({ active: true, reviews: [review()] });
+    expect(snack).toHaveBeenCalledTimes(1);
+  }));
+
   it('l’attente est bornée à deux minutes', fakeAsync(() => {
     gate.follow('w1');
     let reads = 0;

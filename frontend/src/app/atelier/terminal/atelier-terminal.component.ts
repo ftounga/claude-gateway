@@ -3877,7 +3877,7 @@ export class AtelierTerminalComponent implements AfterViewChecked, OnDestroy {
   private readonly followReviews = effect(() => {
     const workspaceId = this.projectIdValue();
     if (workspaceId && this.lastMessageToSend()) {
-      this.reviewGate.follow(workspaceId);
+      untracked(() => this.reviewGate.follow(workspaceId));
     }
   });
 
