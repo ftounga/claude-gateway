@@ -12,6 +12,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import fr.claudegateway.atelier.AtelierAccessService;
 import fr.claudegateway.auth.CurrentUser;
+import fr.claudegateway.reunion.ReunionDtos.AnswerView;
+import fr.claudegateway.reunion.ReunionDtos.AskRequest;
 import fr.claudegateway.reunion.ReunionDtos.BriefView;
 import fr.claudegateway.reunion.ReunionDtos.PrepareRequest;
 import fr.claudegateway.reunion.ReunionDtos.PrepareResult;
@@ -19,7 +21,7 @@ import fr.claudegateway.reunion.ReunionDtos.ScheduleRequest;
 import fr.claudegateway.reunion.ReunionDtos.SubjectView;
 
 /**
- * <b>Le mode réunion</b> (F-306) : la fiche du matin (SF-306-01). Aucun appel ne porte d'identifiant de compte : tout
+ * <b>Le mode réunion</b> (F-306) : la fiche du matin (SF-306-01) et la réponse en réunion (SF-306-02). Aucun appel ne porte d'identifiant de compte : tout
  * part du principal. Droit d'Atelier exigé partout (rôle {@code ADMIN} compris d'office) : la fiche est un travail du
  * terminal.
  */
@@ -28,11 +30,14 @@ import fr.claudegateway.reunion.ReunionDtos.SubjectView;
 public class ReunionController {
 
     private final MeetingBriefService briefs;
+    private final ReunionAnswerService answers;
     private final AtelierAccessService atelierAccess;
     private final CurrentUser currentUser;
 
-    public ReunionController(MeetingBriefService briefs, AtelierAccessService atelierAccess, CurrentUser currentUser) {
+    public ReunionController(MeetingBriefService briefs, ReunionAnswerService answers,
+            AtelierAccessService atelierAccess, CurrentUser currentUser) {
         this.briefs = briefs;
+        this.answers = answers;
         this.atelierAccess = atelierAccess;
         this.currentUser = currentUser;
     }
@@ -60,6 +65,13 @@ public class ReunionController {
     @PostMapping("/briefs/prepare")
     public List<PrepareResult> prepare(@RequestBody PrepareRequest request) {
         return briefs.prepare(caller(), request == null ? null : request.workspaceIds());
+    }
+
+    /** Une question posée en réunion : une réponse écrite, courte, tirée des fiches (SF-306-02). */
+    @PostMapping("/ask")
+    public AnswerView ask(@RequestBody AskRequest request) {
+        return answers.ask(caller(), request == null ? null : request.question(),
+                request == null ? null : request.workspaceIds());
     }
 
     /** L'utilisateur courant, s'il a le droit d'Atelier (403 sinon). */
