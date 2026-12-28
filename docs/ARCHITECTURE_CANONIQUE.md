@@ -508,6 +508,16 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   rappel quotidien des chantiers dormants (récapitulatif F-185, événement `CHANTIERS_DORMANT`), toujours sous
   `user_id`. Purge : cascade au terminal.
 
+- **dated_counts** — **les relevés datés** (F-314 / SF-314-01, migration `314-01`) : `id (uuid)`, `user_id (NOT NULL)`,
+  `workspace_id (FK workspaces ON DELETE CASCADE)`, `host_id` (sans FK), `subject (≤ 200)` — ce qui est compté —,
+  `criteria (≤ 1 000)`, `command`, `total` — **calculé par la passerelle** depuis les lignes de la commande —,
+  `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`,
+  `flagged_sends` — identifiants des envois déjà signalés pour ce total (SF-314-02, migration `314-02`), seule colonne
+  modifiable —, `change_note` — écart en clair avec le relevé précédent, montré sur l'encart (SF-314-03, migration `314-03`).
+  Le comptage n'est jamais modifié après coup. Index `(user_id, host_id, taken_at)` et
+  `(user_id, workspace_id, taken_at)`. Écrite par `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
+  `user_id`, puis le poste. Purge : cascade au terminal.
+
 - **message_block_sends** — **les encarts mail/message marqués envoyés** (F-211 / SF-211-01, migration
   `167`) : `id (uuid)`, `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`,
   `message_id (FK atelier_messages ON DELETE CASCADE)`, `block_index (int)` — rang du bloc mail/message
@@ -519,6 +529,15 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   /workspaces/{id}/messages/{messageId}/sends/{index}` après `requireOwned`, sous `(user_id,
   workspace_id)`. Alimente la note de tour « Messages marqués envoyés » (consigne du tour, jamais le
   système). Purge : cascade au terminal et au message.
+
+- **message_reviews** — **la relecture indépendante des encarts mail/message** (F-313 / SF-313-01, migration `313-01`) :
+  `id (uuid)`, `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`, `message_id (FK atelier_messages
+  ON DELETE CASCADE)`, `block_index (int)`, `status (EN_COURS|RELU|NON_RELU)`, `reason` (cause d'une non-relecture),
+  `verdict (CONTREDIT|NON_SOUTENU|RESERVE_ABSENTE|RIEN)`, `findings` (constats cités, JSON), `findings_count`,
+  `discarded_count`, `mode (OBSERVATION|ACTIF)`, `model`, `prompt_version`, `evidence_*`, jetons, `provider_cost_usd`,
+  `duration_ms`, `created_at`, `finished_at`. Unique `(message_id, block_index)`. Le message n'est jamais modifié.
+  Isolation : toute lecture filtre `(user_id, workspace_id)`. Route `GET /workspaces/{id}/messages/reviews`
+  (SF-313-02), après `requireOwned` : `{active, reviews}`, toujours vide en observation.
 
 - **generated_documents** / **generated_document_versions** — **l'espace Documents du sujet** (F-281 / SF-281-01,
   migration `281-01`) : `generated_documents` = `id`, `user_id (FK users ON DELETE CASCADE)`, `workspace_id (FK
@@ -620,7 +639,7 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   **Append-only** : une ligne par tour facturé, jamais modifiée, effacée seulement avec le compte.
   - `usage_turns` : `id (uuid)`, `user_id (uuid, NOT NULL)`, `workspace_id (uuid, nullable)`,
     `host_id (uuid, nullable)`, `input_tokens (bigint, défaut 0)`, `output_tokens (bigint, défaut 0)`,
-    `cache_read_tokens (bigint, défaut 0)`, `cache_write_tokens (bigint, défaut 0)`,
+    `cache_read_tokens (bigint, défaut 0)`, `cache_write_tokens (bigint, défaut 0)`, `cache_write_short_tokens (bigint, null : part écrite pour 5 min, F-315)`,
     `provider_cost_usd (numeric(12,6), nullable)`, `cost_source (varchar(16), nullable)`,
     `model (varchar(64), nullable)`, `pricing_version (varchar(32), nullable)`,
     `pricing_fallback (boolean, défaut false)`, `web_search_requests (bigint, défaut 0)`,
@@ -838,6 +857,7 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
 - **teams_uia_collections — lectures Teams montrées puis envoyées** (F-285 / SF-285-01, migration `285-01`). Une ligne par lecture de la conversation Teams ouverte : `user_id`, `workspace_id`, `conversation_key`, `title`, `origin` (`SUJET` | `RACCOURCI`), `status` (`PREVIEW` | `PENDING` | `SENT` | `CANCELLED`), `include_all`, `new_count`, `total_count`, `messages_json` (messages visibles, chacun marqué nouveau ou non), `block` (texte envoyé à l'agent, format F-283), `deposits_json` (captures), `image_notice`, `created_at`, `sent_at`. Les messages ne sont retenus dans `teams_uia_sent_messages` qu'au passage `SENT` (l'envoi du message du sujet). Rendue en **carte** dans le fil via `atelier_messages.teams_collection_id`. Toute lecture filtre `user_id` + `workspace_id`. Purge quotidienne des collectes non envoyées de plus de 7 jours. Depuis F-285, `teams_uia_sent_messages` porte aussi l'index (`user_id`, `conversation_key`, `sent_at`) : le sujet où une conversation est partie en dernier (garde-fou « mauvais sujet »). **Note** : ces collectes conservent le texte des messages Teams envoyés (comme `atelier_messages`).
 - **teams_routing_proposals — ventilation de Teams vers les sujets** (F-300 / SF-300-01, migration `300-01`). Une ligne par conversation d'un relevé des non lues (F-299) fait dans le terminal du poste : `user_id`, `host_id`, `central_workspace_id`, `collection_id`, `position`, `conversation_key`, `conversation_label`, `message_count`, `proposed_workspace_id` (nul = à ranger), `source` (`MEMOIRE` | `TICKETS` | `AGENT` | `AUCUNE`), `evidence` (indice en clair), puis `decision` (`VALIDE` | `CORRIGE` | `A_RANGER` | `DIRECTE`), `final_workspace_id`, `deposited_collection_id`, `created_at`, `decided_at`. Mémoire des correspondances (la dernière décision l'emporte sur `teams_uia_sent_messages`) et mesure du taux de bonnes propositions (`docs/ops/F-300-mesure-ventilation.md`). Toute lecture filtre `user_id`. Aucun texte de message n'est conservé.
 - **teams_routing_settings — mode de ventilation de Teams d'un poste** (F-300 / SF-300-02, migration `300-02`). Une ligne par poste ayant réglé la ventilation : `host_id` clé, `user_id`, `direct` (défaut faux : chaque ventilation est validée par le PO ; vrai : déposée sans écran, décision `DIRECTE`), `auto_process` (défaut faux : enchaîner le traitement par sujet, SF-300-04), `updated_at`. Aucune ligne = les deux à faux. Toute lecture filtre `user_id`. Une décision dépose une `teams_uia_collections` `PENDING` dans le sujet retenu (comme une capture 💬 du sujet) ; `teams_routing_proposals.deposited_collection_id` la référence.
+- **decision_notes — décisions relevées dans les échanges** (F-311 / SF-311-01, migration `311-01`). Une ligne par décision, correction, responsable ou échéance : `user_id`, `host_id`, `source_workspace_id` (où c'est dit) et `target_workspace_id` (le sujet concerné) en clés étrangères `workspaces` avec cascade, `message_id` + `position` uniques (rejouer n'ajoute rien), `kind`, `body`, `old_value`, `quote` (la preuve), `said_by`, `doubtful`, `status` (`A_ECRIRE` | `ECRITE` | `DEJA_NOTEE` | `NON_ECRITE`), `reason`, `stale_deliverables`, `attempts`, `lease_until`, `said_at`, `created_at`, `settled_at`. Pas d'expiration tant qu'elle attend. Travail `DECISION_DETECT` dans `async_jobs`. Toute lecture filtre `user_id` ; purge du compte par `DecisionNotesPurger`.
 - **atelier_messages — suite indiquée** (F-282 / SF-282-04, migration `282-04`). Colonne `continuation` (booléen, **nullable** ; `NULL` = non marqué, toutes les lignes d'avant) : l'utilisateur a marqué ce message ou cette précision « suite de la réponse précédente » (bouton « ↪ Suite »). Donnée d'**affichage** (mention « ↪ suite » au rechargement) ; la note envoyée au modèle ne dépend que de la requête. Aucune nouvelle lecture : isolation `user_id` inchangée.
 - **atelier_messages — ruban envoyé** (F-276 / SF-276-02, migration `276-02`). Colonne `sent_ribbon` (texte JSON, **nullable**), sur le message assistant d'un tour : les messages que le tour a **envoyés** au fournisseur (consigne augmentée, consignes d'effort, étapes avec raisonnement signé et résultats entiers, précisions, dernière réponse réelle). Le rejeu des tours de la fenêtre tracée la renvoie **à l'octet près**, ce qui rend l'historique append-only : le fournisseur n'écarte plus le raisonnement des tours passés. Sans elle, le rejeu reste celui de `tool_trace`.
   - **Hors entité** : lue et écrite par `JdbcSentRibbonStore`, filtrée par `user_id`, et jamais chargée avec le fil.
@@ -1724,7 +1744,8 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   relue chaque jour par l'API d'administration (clé `APP_ANTHROPIC_ADMIN_KEY`), lue par l'administrateur seul.
 - **usage_turns.kind** (migration `181`) : `TOUR` (défaut) ou `ANNEXE` (aide, lecture raisonnée, index de la carte).
 
-- **atelier_turn_measures** — la **mesure par tour** d'agent (F-188 / SF-188-03) : `user_id`, `workspace_id`, `host_id`, `model`, `occurred_at`, `duration_ms`, `iterations`, `stop_cause`, contexte maximal et cumulé par passe, réécriture du cache (1re passe, puis suivantes), totaux de tokens, recherches web, refus et attentes « poste occupé », `chantier_number` (fil, F-221) ; depuis F-229 / SF-229-01 (migration 184), la **divergence du ruban** d'un tour à l'autre : `ribbon_fingerprint` (JSON `[[hachage SHA-256 tronqué à 16 hex, taille], …]`, 4 000 blocs au plus), `prefix_divergence_index`, `prefix_lost_chars`, `prefix_divergence_cause` (8 valeurs fermées) et `replay_cut_chars` — toutes nullables, comparées au tour précédent du même fil (`user_id`, `workspace_id`, `chantier_number`). **Des nombres et des hachages seulement, aucun contenu.** Rétention de 180 jours (purge quotidienne) ; purge à la suppression du compte. Requêtes de lecture : `docs/ops/mesure-par-tour.md`.
+- **atelier_turn_measures** — la **mesure par tour** d'agent (F-188 / SF-188-03) : `user_id`, `workspace_id`, `host_id`, `model`, `occurred_at`, `duration_ms`, `iterations`, `stop_cause`, contexte maximal et cumulé par passe, réécriture du cache (1re passe, puis suivantes), totaux de tokens, recherches web, refus et attentes « poste occupé », `chantier_number` (fil, F-221) ; depuis F-229 / SF-229-01 (migration 184), la **divergence du ruban** d'un tour à l'autre : `ribbon_fingerprint` (JSON `[[hachage SHA-256 tronqué à 16 hex, taille], …]`, 4 000 blocs au plus), `prefix_divergence_index`, `prefix_lost_chars`, `prefix_divergence_cause` (8 valeurs fermées) et `replay_cut_chars` — toutes nullables, comparées au tour précédent du même fil (`user_id`, `workspace_id`, `chantier_number`). **Des nombres et des hachages seulement, aucun contenu.** Rétention de 180 jours (purge quotidienne) ; purge à la suppression du compte. Requêtes de lecture : `docs/ops/mesure-par-tour.md`. Depuis F-305 / SF-305-01 (migration `305-01`) : `system_hash` et `tools_hash`, empreintes de la consigne et des outils envoyés, sans contenu.
+- **atelier_thread_systems** — la **consigne système figée** d'une conversation (F-305 / SF-305-02, migration `305-02`) : `user_id`, `workspace_id`, `turn_mode` (clé primaire : une par terminal et par mode), `system_text`, `shared_prefix_chars` (partie commune, F-301), `directives_chars` (longueur des directives de la passerelle, qui refigent quand elles changent), `thread_started_at` (frontière de fil), `updated_at`. Renvoyée à l'identique pour que le fournisseur garde le raisonnement ; les changements sont annoncés dans le message du tour. Lecture filtrée par `user_id`, purge avec le terminal et avec le compte. Coupe-circuit : `APP_ATELIER_FREEZE_SYSTEM=false`.
 
 - **runner_pairing_codes / runner_tokens** — identité du runner (F-38 / SF-38-01, migration `047` ;
   clef passée de `workspace_id` à `host_id` par F-48 / SF-48-01, migration `064`).

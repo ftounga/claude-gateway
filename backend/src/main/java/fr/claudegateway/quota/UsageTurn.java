@@ -103,6 +103,13 @@ public class UsageTurn {
     private long cacheWriteTokens = 0L;
 
     /**
+     * Part de {@link #cacheWriteTokens} facturée à la durée de 5 minutes, telle que le fournisseur la rapporte
+     * (F-315 / SF-315-01). {@code null} pour les lignes d'avant : tout y était en 1 h.
+     */
+    @Column(name = "cache_write_short_tokens", updatable = false)
+    private Long cacheWriteShortTokens;
+
+    /**
      * Ce que le tour a <b>réellement coûté</b>, en dollars (F-133 / SF-133-01).
      *
      * <p>C'est la colonne qui manquait : le coût était calculé à chaque tour puis jeté

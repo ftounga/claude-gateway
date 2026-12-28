@@ -219,4 +219,184 @@ class AtelierChatServiceSubjectStateTest {
         assertThat(message())
                 .doesNotContain("--- État courant du sujet (STATE.md / PLAN-ACTION.md) ---");
     }
+
+    // ------------------------------------------------- F-315 / SF-315-02 : bloc inchangé non rejoint
+
+    private final List<AtelierMessage> rows = new java.util.ArrayList<>();
+    private final java.util.Map<UUID, String> ribbons = new java.util.HashMap<>();
+
+    /** Un fil qui se souvient : messages et rubans envoyés rangés en mémoire. */
+    private void rememberingThread() {
+        java.time.OffsetDateTime start = java.time.OffsetDateTime.now().minusHours(1);
+        when(messageRepository.save(any(AtelierMessage.class))).thenAnswer(invocation -> {
+            AtelierMessage saved = invocation.getArgument(0);
+            if (saved.getId() == null) {
+                saved.setId(UUID.randomUUID());
+                saved.setCreatedAt(start.plusMinutes(rows.size()));
+                rows.add(saved);
+            }
+            return saved;
+        });
+        when(messageRepository.findByWorkspaceIdAndUserIdOrderByCreatedAtAsc(workspaceId, userId))
+                .thenAnswer(invocation -> List.copyOf(rows));
+        when(messageRepository.findByWorkspaceIdAndUserIdAndCreatedAtGreaterThanEqualOrderByCreatedAtAsc(
+                org.mockito.ArgumentMatchers.eq(workspaceId), org.mockito.ArgumentMatchers.eq(userId), any()))
+                .thenAnswer(invocation -> rows.stream().filter(row ->
+                        !row.getCreatedAt().isBefore(invocation.getArgument(2))).toList());
+        service.setSentRibbonStore(new SentRibbonStore() {
+            @Override
+            public boolean replayEnabled() {
+                return true;
+            }
+
+            @Override
+            public void save(UUID owner, UUID messageId, String json) {
+                ribbons.put(messageId, json);
+            }
+
+            @Override
+            public java.util.Map<UUID, String> load(UUID owner, java.util.Collection<UUID> ids) {
+                java.util.Map<UUID, String> found = new java.util.HashMap<>(ribbons);
+                found.keySet().retainAll(ids);
+                return found;
+            }
+
+            @Override
+            public int purgeBefore(UUID owner, UUID workspace, java.time.OffsetDateTime frontier) {
+                return 0;
+            }
+        });
+    }
+
+    private void state(String body) {
+        org.mockito.Mockito.doReturn(body).when(workspaceService).readFile(userId, workspaceId, "STATE.md");
+        org.mockito.Mockito.doThrow(new InvalidFilePathException("absent")).when(workspaceService)
+                .readFile(userId, workspaceId, "PLAN-ACTION.md");
+    }
+
+    private static int copies(String message) {
+        return message.split("--- État courant du sujet", -1).length - 1;
+    }
+
+    @Test
+    @DisplayName("F-315 : réglage actif, l'état inchangé n'est envoyé qu'une fois ; changé, il repart entier")
+    void anUnchangedStateIsReferencedAndAChangedOneIsSentWhole() {
+        rememberingThread();
+        service.setStateBlocksOnce(true);
+        state("Étape 3. " + "détail ".repeat(300));
+
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(message()).doesNotContain("inchangé, au caractère près");
+
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(message()).contains("inchangé, au caractère près").contains("Étape 3.");
+
+        state("Étape 4. " + "détail ".repeat(300));
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(2);
+        assertThat(message()).contains("Étape 4.");
+    }
+
+    @Test
+    @DisplayName("F-315 : réglage coupé (défaut), l'état est rejoint à chaque tour, comme avant")
+    void byDefaultTheStateIsJoinedToEveryTurn() {
+        rememberingThread();
+        state("Étape 3. " + "détail ".repeat(300));
+
+        systemPrompt();
+        systemPrompt();
+
+        assertThat(copies(message())).isEqualTo(2);
+        assertThat(message()).doesNotContain("inchangé, au caractère près");
+    }
+
+    /** Deux tours, réglage actif : le premier porte la copie, le second un renvoi. */
+    private void twoTurnsWithTheSameState() {
+        rememberingThread();
+        service.setStateBlocksOnce(true);
+        state("Étape 3. " + "détail ".repeat(300));
+        systemPrompt();
+        systemPrompt();
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(lastSpoken()).contains("inchangé, au caractère près").doesNotContain("Étape 3.");
+    }
+
+    /** Le dernier message envoyé : c'est lui qui doit porter le bloc entier quand la copie n'est plus là. */
+    private String lastSpoken() {
+        List<fr.claudegateway.agent.AgentMessage> sent = agentProvider.lastRequest.messages();
+        return String.valueOf(sent.get(sent.size() - 1));
+    }
+
+    @Test
+    @DisplayName("F-315 : fil résumé AVANT le tour, l'état repart entier")
+    void aThreadSummarisedBeforeTheTurnSendsTheWholeStateAgain() {
+        twoTurnsWithTheSameState();
+        Workspace workspace = workspaceService.requireOwned(userId, workspaceId);
+        workspace.setChatThreadSummary("Résumé : étape en cours.");
+        workspace.setChatThreadStartedAt(rows.get(2).getCreatedAt());
+
+        systemPrompt();
+
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(lastSpoken()).contains("Étape 3.").doesNotContain("inchangé, au caractère près");
+    }
+
+    @Test
+    @DisplayName("F-315 : fil résumé PENDANT le tour, l'état revient entier avant l'appel suivant")
+    void aThreadSummarisedDuringTheTurnGetsTheWholeStateBack() {
+        twoTurnsWithTheSameState();
+        // Le résumé garde le 2e tour (un renvoi) et la demande en cours, relue nue de la base ; la copie du 1er part.
+        service.setCompactionService(new AtelierCompactionService(messageRepository,
+                org.mockito.Mockito.mock(WorkspaceRepository.class), (AiAgentProvider) agentProvider,
+                new AtelierCompactionProperties(true, 1_000_000, 3),
+                new AtelierProperties(null, null, null, null, null, null, null, null, null, null, null, null, true)));
+        agentProvider.enqueuePromptTooLong(1);
+        agentProvider.enqueueFinal("Résumé compact.");
+
+        systemPrompt();
+
+        assertThat(message()).contains("Résumé compact.");
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(lastSpoken()).contains("Étape 3.").contains("bonjour");
+    }
+
+    @Test
+    @DisplayName("F-315 : ruban non rangé ou purgé, l'état repart entier")
+    void aMissingRibbonSendsTheWholeStateAgain() {
+        twoTurnsWithTheSameState();
+        ribbons.clear();
+
+        systemPrompt();
+
+        assertThat(copies(message())).isEqualTo(1);
+        assertThat(lastSpoken()).contains("Étape 3.").doesNotContain("inchangé, au caractère près");
+    }
+
+    @Test
+    @DisplayName("F-315 : les attentes ouvertes suivent la même règle, à côté de l'état")
+    void unchangedPendingActionsAreReferencedToo() {
+        rememberingThread();
+        service.setStateBlocksOnce(true);
+        state("Étape 3. " + "détail ".repeat(300));
+        String pending = fr.claudegateway.atelier.actions.TerminalActionTurnNote.HEADER
+                + "- [À FAIRE] accès au compte\n".repeat(60);
+        var note = org.mockito.Mockito.mock(fr.claudegateway.atelier.actions.TerminalActionTurnNote.class);
+        when(note.noteFor(any(), any())).thenReturn(pending);
+        var catalog = org.mockito.Mockito.mock(
+                fr.claudegateway.atelier.actions.TerminalActionToolCatalog.class);
+        when(catalog.isOpenFor(any(), any())).thenReturn(true);
+        service.setTerminalActionTurnNote(note);
+        service.setTerminalActionTool(catalog, org.mockito.Mockito.mock(
+                fr.claudegateway.atelier.actions.TerminalActionToolExecutor.class));
+
+        systemPrompt();
+        assertThat(lastSpoken()).contains(pending).contains("Étape 3.");
+        systemPrompt();
+        assertThat(lastSpoken()).doesNotContain(pending).doesNotContain("Étape 3.")
+                .contains(UnchangedStateBlocks.Kind.PENDING_ACTIONS.marker())
+                .contains(UnchangedStateBlocks.Kind.SUBJECT_STATE.marker());
+        assertThat(message()).contains(pending);
+    }
 }

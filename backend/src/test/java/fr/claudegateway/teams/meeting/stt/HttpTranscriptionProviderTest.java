@@ -116,6 +116,27 @@ class HttpTranscriptionProviderTest {
                 .isInstanceOf(TranscriptionProviderException.class);
     }
 
+    @Test
+    @DisplayName("F-309 : répliques horodatées, whisper-1 même si la dictée a un autre modèle ; éteint = aucun appel")
+    void segmentsAreTimed() {
+        AtomicInteger hits = new AtomicInteger();
+        String baseUrl = startServer(hits, 200, """
+                {"text":"x","language":"fr","segments":[{"start":1.5,"end":2.0,"text":" Bonjour "},
+                 {"start":3.0,"end":4.0,"text":"  "}]}""");
+        HttpTranscriptionProvider on = new HttpTranscriptionProvider(new TranscriptionProperties(baseUrl, "k",
+                "gpt-4o-transcribe", null, Duration.ofSeconds(10), null), RestClient.builder());
+
+        var transcript = on.transcribeSegments(new byte[] {1}, "audio/mpeg", null);
+
+        assertThat(transcript.segments())
+                .containsExactly(new TranscriptionProvider.TimedSegment(1.5, 2.0, "Bonjour"));
+        HttpTranscriptionProvider off = new HttpTranscriptionProvider(
+                new TranscriptionProperties(null, null, null, null, null, null), RestClient.builder());
+        assertThatThrownBy(() -> off.transcribeSegments(new byte[] {1}, "audio/mpeg", null))
+                .isInstanceOf(TranscriptionProviderUnavailableException.class);
+        assertThat(hits.get()).isEqualTo(1);
+    }
+
     private String startServer(AtomicInteger hits, int status, String body) {
         return startServer(hits, status, body, new AtomicReference<>());
     }

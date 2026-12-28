@@ -31,6 +31,8 @@ public class StubAiAgentProvider implements AiAgentProvider {
      */
     public final List<List<AgentMessage>> requestSnapshots =
             java.util.Collections.synchronizedList(new ArrayList<>());
+    /** La consigne système de chaque appel (F-305 / SF-305-02). */
+    public final List<String> systemSnapshots = java.util.Collections.synchronizedList(new ArrayList<>());
     /** Tous les noms d'outils offerts, tous appels confondus — pour vérifier ce qu'a vu une sous-boucle. */
     public final java.util.Set<String> toolNamesSeen = java.util.concurrent.ConcurrentHashMap.newKeySet();
     /**
@@ -89,6 +91,14 @@ public class StubAiAgentProvider implements AiAgentProvider {
      */
     private volatile int throwMalformedTimes = 0;
 
+    /** F-310 / SF-310-01 : appels qui lèvent {@link AgentImageRejectedException} avant de servir le script. */
+    private volatile int throwImageRejectedTimes = 0;
+
+    /** Fait lever {@link AgentImageRejectedException} sur les {@code times} prochains appels. */
+    public void enqueueImageRejected(int times) {
+        this.throwImageRejectedTimes = times;
+    }
+
     /** Fait lever {@link AgentMalformedRequestException} sur les {@code times} prochains appels. */
     public void enqueueMalformedRequest(int times) {
         this.throwMalformedTimes = times;
@@ -110,6 +120,7 @@ public class StubAiAgentProvider implements AiAgentProvider {
         lastRequest = null;
         messageSnapshots.clear();
         requestSnapshots.clear();
+        systemSnapshots.clear();
         duringTurn = null;
         toolNamesSeen.clear();
         toolBelts.clear();
@@ -118,6 +129,7 @@ public class StubAiAgentProvider implements AiAgentProvider {
         emitTextDeltas = false;
         throwPromptTooLongTimes = 0;
         throwMalformedTimes = 0;
+        throwImageRejectedTimes = 0;
         nextRunaway = null;
         idSeq = 0;
         previousResponseIds.clear();
@@ -341,6 +353,7 @@ public class StubAiAgentProvider implements AiAgentProvider {
         previousResponseIds.add(request.previousResponseId());
         messageSnapshots.add(String.valueOf(request.messages()));
         requestSnapshots.add(new ArrayList<>(request.messages()));
+        systemSnapshots.add(request.system());
         reasoningSnapshots.add(request.reasoning());
         // Le niveau EFFECTIF : celui de la requête, sauf si une consigne glissée dans la
         // conversation l'a changé depuis (F-134 / SF-134-05). C'est lui qui gouverne la réponse,
@@ -355,6 +368,10 @@ public class StubAiAgentProvider implements AiAgentProvider {
         if (throwPromptTooLongTimes > 0) {
             throwPromptTooLongTimes--;
             throw new AgentPromptTooLongException("prompt too long (simulé)");
+        }
+        if (throwImageRejectedTimes > 0) {
+            throwImageRejectedTimes--;
+            throw new AgentImageRejectedException("image dimensions (simulé)");
         }
         if (throwMalformedTimes > 0) {
             throwMalformedTimes--;

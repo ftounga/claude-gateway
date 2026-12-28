@@ -24,8 +24,8 @@ class ToolRouterTest {
 
     @Test
     void annonceBashUniquementQuandLaMachineLaAutorise() {
-        assertEquals(List.of("files", "mail_deposit"), router(false).capabilities());
-        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "mail_deposit"), router(true).capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
+        assertEquals(List.of("files", "mail_deposit", "insert_cas"), router(false).capabilities());
+        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "mail_deposit", "insert_cas"), router(true).capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
     }
 
     @Test
@@ -47,9 +47,9 @@ class ToolRouterTest {
         PathResolver guard = new PathResolver(root);
         ToolRouter withBackground = new ToolRouter(new FileTools(guard),
                 new BashTool(guard, true, ShellElection.elect(), new BackgroundShells()));
-        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "bash_background", "process_progress", "mail_deposit"), withBackground.capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
+        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "bash_background", "process_progress", "mail_deposit", "insert_cas"), withBackground.capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
         // Sans registre : pas d'arrière-plan annoncé (retro-compat).
-        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "mail_deposit"), router(true).capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
+        assertEquals(List.of("files", "bash", "bash_parallel_4", "proof", "low_priority", "mail_deposit", "insert_cas"), router(true).capabilities().stream().filter(c -> !c.startsWith("shell_")).toList());
     }
 
     @Test
@@ -118,7 +118,7 @@ class ToolRouterTest {
         ToolRouter router = new ToolRouter(new FileTools(guard),
                 new BashTool(guard, false, ShellElection.elect()), null, null, video.bind(guard));
 
-        assertEquals(List.of("files", "video", "mail_deposit"), router.capabilities());
+        assertEquals(List.of("files", "video", "mail_deposit", "insert_cas"), router.capabilities());
         ToolOutcome outcome = router.execute("video_images_status",
                 MAPPER.createObjectNode().put("job_id", "inconnu"), ToolContext.none());
         assertFalse(outcome.ok());
@@ -173,7 +173,7 @@ class ToolRouterTest {
                         .ProcessResult(0, List.of("CGERR:teams_closed:"), List.of(), false));
         ToolRouter router = new ToolRouter(new FileTools(guard), new BashTool(guard, false, ShellElection.elect()),
                 null, null, null, null, windows);
-        assertEquals(List.of("files", "mail_deposit", "teams-uia", "teams-uia-history", "teams-uia-unread",
+        assertEquals(List.of("files", "mail_deposit", "insert_cas", "teams-uia", "teams-uia-history", "teams-uia-unread",
                 "teams-uia-deposit"), router.capabilities());
         ToolOutcome closed = router.execute("uia_teams_read", MAPPER.createObjectNode(), ToolContext.none());
         assertEquals("teams_closed", closed.errorCode());

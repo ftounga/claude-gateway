@@ -112,7 +112,7 @@ public class DepositConsumptionService {
     /** La ligne jointe sous l'interjection (F-282 / SF-282-01) : chemins seulement, jamais le binaire. */
     static String steerNote(List<AtelierDepositedFile> files) {
         String list = files.stream()
-                .map(file -> "- " + file.getPath() + (isVideo(file.getPath()) ? VIDEO_HINT : ""))
+                .map(file -> "- " + file.getPath() + hint(file.getPath()))
                 .collect(Collectors.joining("\n"));
         return "Pièce(s) jointe(s) à cette interjection — lis-les avec read_file :\n" + list;
     }
@@ -168,7 +168,7 @@ public class DepositConsumptionService {
 
     private static String note(List<AtelierDepositedFile> files) {
         String list = files.stream()
-                .map(file -> "- " + file.getPath() + (isVideo(file.getPath()) ? VIDEO_HINT : ""))
+                .map(file -> "- " + file.getPath() + hint(file.getPath()))
                 .collect(Collectors.joining("\n"));
         String note = "Fichiers déposés dans ce terminal depuis le dernier tour "
                 + "(lis-les avec read_file si tu en as besoin ; le contenu n'est pas inclus ici) :\n"
@@ -194,6 +194,16 @@ public class DepositConsumptionService {
             java.util.Set.of(".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi");
     private static final java.util.Set<String> TRANSCRIPT_EXTENSIONS =
             java.util.Set.of(".vtt", ".srt", ".docx", ".txt");
+
+    /** F-309 / SF-309-01 — un audio se transcrit par le même outil, sans rien installer. */
+    static final String AUDIO_HINT = " (audio : read_file ne le lit pas — transcris-le avec video_images "
+            + "puis video_images_status ; n'installe rien et ne le convertis pas)";
+    private static final java.util.Set<String> AUDIO_EXTENSIONS = java.util.Set.of(".m4a", ".mp3", ".wav",
+            ".ogg", ".oga", ".opus", ".aac", ".flac", ".wma", ".amr", ".aif", ".aiff", ".weba");
+
+    private static String hint(String path) {
+        return isVideo(path) ? VIDEO_HINT : AUDIO_EXTENSIONS.contains(extension(path)) ? AUDIO_HINT : "";
+    }
 
     static boolean isVideo(String path) {
         return VIDEO_EXTENSIONS.contains(extension(path));

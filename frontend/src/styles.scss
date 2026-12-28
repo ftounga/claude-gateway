@@ -432,3 +432,8 @@ code, pre { font-family: var(--cg-font-mono); }
     overflow-wrap: anywhere;
   }
 }
+
+// F-304 / SF-304-03 : une source par ligne dans l'infobulle « N faits relus » (rendue hors du composant).
+.copy-block-verified-tooltip .mdc-tooltip__surface {
+  white-space: pre-line;
+}

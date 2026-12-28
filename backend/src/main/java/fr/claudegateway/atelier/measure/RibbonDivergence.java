@@ -15,6 +15,13 @@ public record RibbonDivergence(Integer index, Long lostChars, Cause cause) {
 
     /** Les causes, dans l'ordre où elles sont essayées. Valeurs fermées : jamais de texte libre en base. */
     public enum Cause {
+        /**
+         * La consigne système envoyée diffère de celle du tour précédent (F-305 / SF-305-01) : tout le raisonnement
+         * produit avant est écarté, quel que soit le ruban. Essayée avant toutes les autres.
+         */
+        SYSTEM_CHANGED,
+        /** La liste d'outils envoyée diffère de celle du tour précédent (F-305 / SF-305-01). Même portée. */
+        TOOLS_CHANGED,
         /** Le bloc rejoué est un résultat d'outil coupé au stockage. */
         RESULT_TRUNCATED,
         /** La trajectoire rangée a perdu ses étapes les plus anciennes (plafond du document). */
@@ -78,6 +85,24 @@ public record RibbonDivergence(Integer index, Long lostChars, Cause cause) {
             return new RibbonDivergence(-1, 0L, known.contextEdited() ? Cause.CLEARED_IN_TURN : null);
         }
         return new RibbonDivergence(index, previous.charsFrom(index), cause(index, current, known));
+    }
+
+    /**
+     * La divergence d'un tour, reclassée quand la consigne ou les outils ont changé depuis le tour précédent (F-305 /
+     * SF-305-01) : ces changements invalident tout le préfixe, ils passent donc avant la cause lue dans le ruban.
+     * Rend {@code divergence} telle quelle sans changement, ou sans tour précédent connu.
+     */
+    public static RibbonDivergence withPrefixChange(RibbonDivergence divergence, boolean systemChanged,
+            boolean toolsChanged) {
+        if (!systemChanged && !toolsChanged) {
+            return divergence;
+        }
+        if (divergence != null && divergence.cause() == Cause.NO_PREVIOUS) {
+            return divergence;
+        }
+        Cause cause = systemChanged ? Cause.SYSTEM_CHANGED : Cause.TOOLS_CHANGED;
+        return divergence == null ? new RibbonDivergence(null, null, cause)
+                : new RibbonDivergence(divergence.index(), divergence.lostChars(), cause);
     }
 
     private static Cause cause(int index, RibbonFingerprint current, Signals signals) {

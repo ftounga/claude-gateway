@@ -298,4 +298,32 @@ class WorkspaceDepositServiceTest {
         // Isolation : seuls les dépôts de CE couple (utilisateur, terminal) sont consultés.
         verify(depositedFileRepository).findPathsByUserIdAndWorkspaceId(userId, workspaceId);
     }
+
+    @Test
+    void leDossierDunSujetPrepareEteintEstAssureAvantLeDepot() {
+        // F-292 / SF-292-06 : un fichier déposé est une première utilisation.
+        var firstUse = org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.class);
+        Workspace subject = runnerTarget();
+        when(workspaceService.requireOwned(userId, workspaceId)).thenReturn(subject);
+        when(runnerLiveness.isAlive(userId, hostId)).thenReturn(true);
+        when(runnerToolGateway.writeFileBytes(any(), anyString(), anyString(), anyString(), anyLong())).thenReturn(ok());
+        when(firstUse.prepare(userId, subject, true)).thenReturn(rescue(
+                fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.State.CREATED), rescue(
+                fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.State.NEVER_CREATED));
+        WorkspaceDepositService service = service();
+        service.setSubjectFolderFirstUse(firstUse);
+
+        service.deposit(userId, workspaceId, List.of(file("a.bin", new byte[] {1})));
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(firstUse, runnerToolGateway);
+        order.verify(firstUse).prepare(userId, subject, true);
+        order.verify(runnerToolGateway).writeFileBytes(any(), anyString(), anyString(), anyString(), anyLong());
+
+        assertThatThrownBy(() -> service.deposit(userId, workspaceId, List.of(file("b.bin", new byte[] {1}))))
+                .isInstanceOf(WorkspaceDepositException.class).hasMessageContaining("n'a pas pu être créé");
+    }
+
+    private static fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue rescue(
+            fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.State state) {
+        return new fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue(state, null, "");
+    }
 }

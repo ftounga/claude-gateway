@@ -130,4 +130,26 @@ class RibbonDivergenceTest {
         assertThat(d.cause()).isEqualTo(Cause.OTHER);
         assertThat(d.index()).isNull();
     }
+
+    @Test
+    void aChangedSystemPrecedesEveryOtherCause() {
+        RibbonDivergence truncated = RibbonDivergence.compare(PREVIOUS, CHANGED_AT_2, signals(false, false, false,
+                false, false));
+        RibbonDivergence prolonged = new RibbonDivergence(-1, 0L, null);
+
+        assertThat(RibbonDivergence.withPrefixChange(truncated, true, true))
+                .isEqualTo(new RibbonDivergence(truncated.index(), truncated.lostChars(), Cause.SYSTEM_CHANGED));
+        assertThat(RibbonDivergence.withPrefixChange(prolonged, false, true))
+                .isEqualTo(new RibbonDivergence(-1, 0L, Cause.TOOLS_CHANGED));
+        assertThat(RibbonDivergence.withPrefixChange(null, true, false))
+                .isEqualTo(new RibbonDivergence(null, null, Cause.SYSTEM_CHANGED));
+    }
+
+    @Test
+    void withoutChangeOrWithoutPreviousTheCauseIsKept() {
+        RibbonDivergence prolonged = new RibbonDivergence(-1, 0L, null);
+        assertThat(RibbonDivergence.withPrefixChange(prolonged, false, false)).isSameAs(prolonged);
+        assertThat(RibbonDivergence.withPrefixChange(RibbonDivergence.noPrevious(), true, true))
+                .isEqualTo(RibbonDivergence.noPrevious());
+    }
 }

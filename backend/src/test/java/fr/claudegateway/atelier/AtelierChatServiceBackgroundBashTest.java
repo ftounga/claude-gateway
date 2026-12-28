@@ -196,6 +196,35 @@ class AtelierChatServiceBackgroundBashTest {
         verify(runnerToolGateway).killShell(eq(runnerTarget), anyString(), eq("bash_1"));
     }
 
+    // --------------------------------------------------------------- F-308 / SF-308-04 : tout arrêter
+
+    @Test
+    void killAllShellsIsDeclaredOnlyWithTheBackgroundCapability() {
+        Workspace workspace = runnerWorkspace();
+        backgroundSupported(true);
+        assertThat(service.buildTools(userId, workspace).stream().map(AgentTool::name).toList())
+                .contains("kill_all_shells");
+
+        backgroundSupported(false);
+        assertThat(service.buildTools(userId, workspace).stream().map(AgentTool::name).toList())
+                .doesNotContain("kill_all_shells");
+    }
+
+    @Test
+    void killAllShellsRoutesToTheGatewayAndReturnsItsConfirmation() {
+        runnerWorkspace();
+        backgroundSupported(true);
+        when(runnerToolGateway.killAllShells(eq(runnerTarget), anyString()))
+                .thenReturn(ok("Arrêté 2 tâches de fond : bash_1 (npm run dev), bash_2 (aws sso login)."));
+        agentProvider.enqueueToolCallWithObject("kill_all_shells", "{}");
+        agentProvider.enqueueFinal("Tout arrêté.");
+
+        service.chat(userId, workspaceId, "arrête tout");
+
+        verify(runnerToolGateway).killAllShells(eq(runnerTarget), anyString());
+        assertThat(lastToolResultText()).contains("Arrêté 2 tâches de fond");
+    }
+
     @Test
     void runInBackgroundFallsBackToSynchronousWhenTheHostLacksTheCapability() {
         // Défensif : si le modèle force run_in_background sans capacité, on exécute en synchrone plutôt

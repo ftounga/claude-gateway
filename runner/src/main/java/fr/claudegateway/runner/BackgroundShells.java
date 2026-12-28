@@ -106,6 +106,26 @@ public final class BackgroundShells {
         return shell == null ? Optional.empty() : Optional.of(shell.kill());
     }
 
+    /**
+     * Arrête <b>toutes</b> les commandes de fond encore en cours (arbre de processus compris, via
+     * {@link BackgroundShell#kill()}) et rend un récapitulatif confirmant ce qui a été arrêté
+     * (F-308 / SF-308-04). Idempotent : aucune commande en cours ⇒ le dit, sans erreur.
+     */
+    public synchronized String killAll() {
+        java.util.List<String> arretees = new java.util.ArrayList<>();
+        for (BackgroundShell shell : shells.values()) {
+            if (!shell.finished()) {
+                shell.kill();
+                arretees.add(shell.id() + " (" + shell.commandLabel() + ")");
+            }
+        }
+        if (arretees.isEmpty()) {
+            return "Aucune tâche de fond en cours à arrêter.";
+        }
+        return "Arrêté " + arretees.size() + " tâche"
+                + (arretees.size() > 1 ? "s" : "") + " de fond : " + String.join(", ", arretees) + ".";
+    }
+
     /** Nombre de commandes actuellement suivies — pour les tests et le ménage. */
     int size() {
         return shells.size();

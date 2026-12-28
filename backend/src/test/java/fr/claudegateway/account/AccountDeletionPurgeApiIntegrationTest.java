@@ -60,6 +60,9 @@ class AccountDeletionPurgeApiIntegrationTest {
     @Autowired
     private fr.claudegateway.notifications.NotificationPreferenceRepository notificationPreferenceRepository;
 
+    @Autowired
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private User owner;
     private String ownerJwt;
     private User other;
@@ -96,6 +99,10 @@ class AccountDeletionPurgeApiIntegrationTest {
         assertThat(notificationPreferenceRepository.findById(owner.getId())).isEmpty();
         assertThat(notificationPreferenceRepository.findById(other.getId())).isPresent();
 
+        // F-305 / SF-305-02 : ni ses consignes figées, qui portent les règles de ses projets.
+        assertThat(frozenSystems(owner.getId())).isZero();
+        assertThat(frozenSystems(other.getId())).isEqualTo(1);
+
         // L'autre utilisateur garde tout : la purge est filtrée sur user_id.
         assertThat(workspaceRepository.findByUserIdOrderByCreatedAtDesc(other.getId())).hasSize(1);
         assertThat(documentRepository.findByUserIdOrderByCreatedAtDesc(other.getId())).hasSize(1);
@@ -105,12 +112,21 @@ class AccountDeletionPurgeApiIntegrationTest {
                 .anyMatch(c -> c.getUserId().equals(other.getId()));
     }
 
+    private int frozenSystems(UUID userId) {
+        return jdbcTemplate.queryForObject("SELECT count(*) FROM atelier_thread_systems WHERE user_id = ?",
+                Integer.class, userId);
+    }
+
     private void seed(UUID userId) {
         Workspace workspace = workspaceRepository.save(Workspace.builder()
                 .userId(userId).name("projet").createdAt(OffsetDateTime.now()).build());
         atelierMessageRepository.save(AtelierMessage.builder()
                 .workspaceId(workspace.getId()).userId(userId)
                 .role("user").content("bonjour").createdAt(OffsetDateTime.now()).build());
+        // Un terminal déjà disparu : seule la purge du compte peut atteindre cette ligne.
+        jdbcTemplate.update("INSERT INTO atelier_thread_systems (user_id, workspace_id, turn_mode, system_text, "
+                + "shared_prefix_chars, directives_chars, updated_at) VALUES (?, ?, 'ACT', 'consigne', 0, 0, ?)",
+                userId, UUID.randomUUID(), java.sql.Timestamp.from(java.time.Instant.now()));
         Document document = documentRepository.save(Document.builder()
                 .userId(userId).filename("note.pdf").mediaType("application/pdf").sizeBytes(12L)
                 .status(DocumentStatus.INDEXED).ocrMode(OcrMode.SYNC)

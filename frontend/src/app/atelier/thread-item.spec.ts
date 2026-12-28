@@ -70,6 +70,15 @@ describe('toThreadItem — blocs riches (F-212 / SF-212-06)', () => {
     expect(item.terminal?.[2].video as unknown).toEqual(video);
   });
 
+  it('F-304 : le contrôle des faits survit au rechargement ; absent sinon', () => {
+    const stored = message([]);
+    expect(toThreadItem(stored).factChecks).toBeUndefined();
+    stored.terminal!.factCheck = { blocks: [{ index: 0, unverified: [{ label: 'nombre', text: '7 sites' }] }] };
+    expect(toThreadItem(stored).factChecks).toEqual([
+      { index: 0, unverified: [{ label: 'nombre', text: '7 sites' }], verified: [], alreadySent: null },
+    ]);
+  });
+
   it('un bloc ancien, sans champ riche, se relit comme avant', () => {
     const item = toThreadItem(message([
       { tool: 'bash', command: 'ls', toolUseId: 't', output: 'a', hasOutput: true, error: false, proof: null },

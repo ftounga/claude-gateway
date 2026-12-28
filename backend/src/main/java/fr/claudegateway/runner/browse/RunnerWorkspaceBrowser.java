@@ -46,6 +46,14 @@ public class RunnerWorkspaceBrowser {
     private final RunnerToolGateway gateway;
     private final RunnerAuditService auditService;
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
     public RunnerWorkspaceBrowser(RunnerToolGateway gateway, RunnerAuditService auditService) {
         this.gateway = gateway;
         this.auditService = auditService;
@@ -62,7 +70,7 @@ public class RunnerWorkspaceBrowser {
         RunnerCallResult result = gateway.listFiles(target, callId);
         auditService.recordCall(workspace.getUserId(), target, callId, SCREEN_LIST, null,
                 result);
-        requireOk(result);
+        requireOk(workspace, result);
         String content = result.content() == null ? "" : result.content();
         if (content.isBlank()) {
             // Un dossier vide est un état normal — c'est même le point de départ d'un projet neuf.
@@ -107,7 +115,7 @@ public class RunnerWorkspaceBrowser {
         RunnerCallResult result = gateway.readFile(target, callId, path);
         auditService.recordCall(workspace.getUserId(), target, callId, SCREEN_READ, path,
                 result);
-        requireOk(result);
+        requireOk(workspace, result);
         return result.truncated()
                 ? result.content() + "\n… (contenu tronqué)"
                 : result.content();
@@ -118,7 +126,7 @@ public class RunnerWorkspaceBrowser {
      * entre « aucune machine connectée » — un état, réparable en lançant le runner — et « le runner
      * a refusé », qui appelle une autre action.
      */
-    private static void requireOk(RunnerCallResult result) {
+    private void requireOk(Workspace workspace, RunnerCallResult result) {
         if (result.ok()) {
             return;
         }
@@ -130,6 +138,10 @@ public class RunnerWorkspaceBrowser {
             // projet est simplement hors de portée.
             throw new RunnerBrowseException(
                     "Projet hors ligne : lancez le runner pour parcourir les fichiers.");
+        }
+        if (subjectFolderFirstUse != null
+                && fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.isMissingFolder(workspace, result)) {
+            throw new RunnerBrowseException(subjectFolderFirstUse.userMessage(workspace.getUserId(), workspace));
         }
         throw new RunnerBrowseException(result.errorMessage() == null
                 ? "Lecture refusée par la machine."

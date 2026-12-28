@@ -535,6 +535,8 @@ export interface AtelierPersistedTranscript {
   nextSteps?: AtelierNextStep[];
   /** L'avancement du chantier guidé ouvert au moment des suites (F-196 / SF-196-01), sinon absent. */
   nextStepsChantier?: AtelierNextStepsChantier | null;
+  /** Le contrôle des faits des messages prêts à partir (F-304), lu par `normalizeFactChecks`. */
+  factCheck?: unknown;
   /** Les questions d'un tour découpé (F-210 / SF-210-01), lues par `normalizeTurnQuestions`. */
   questions?: unknown;
   /** Les réponses par question (F-210 / SF-210-02). */
@@ -726,6 +728,8 @@ export interface AtelierStreamDone {
   nextSteps?: AtelierNextStep[];
   /** L'avancement du chantier guidé ouvert (F-196 / SF-196-01) ; absent/`null` hors chantier ouvert. */
   nextStepsChantier?: AtelierNextStepsChantier | null;
+  /** Le contrôle des faits des messages prêts à partir (F-304 / SF-304-03) ; absent sans bloc contrôlé. */
+  factCheck?: unknown;
 }
 
 /** Nature d'une suite proposée (F-192) : quatre mots, toujours les mêmes, pour lire vite. */

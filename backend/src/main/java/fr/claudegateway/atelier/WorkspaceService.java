@@ -124,6 +124,14 @@ public class WorkspaceService {
         this.attentesPurge = purge;
     }
 
+    /** Consignes figées des conversations du terminal (F-305 / SF-305-02) ; null = formes historiques. */
+    private FrozenSystemStore frozenSystemStore;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setFrozenSystemStore(FrozenSystemStore store) {
+        this.frozenSystemStore = store;
+    }
+
     /** Les vidéos du sujet (F-213 / SF-213-01), effacées avec lui ; null = formes historiques. */
     private fr.claudegateway.videos.VideoService videoService;
 
@@ -910,6 +918,10 @@ public class WorkspaceService {
         // F-180 / SF-180-04 : le registre d'un terminal hébergé n'a plus de portée sans lui.
         if (attentesPurge != null) {
             attentesPurge.purgeHostedWorkspace(userId, id);
+        }
+        // F-305 / SF-305-02 : la consigne figée porte les règles du client, elle s'en va avec le terminal.
+        if (frozenSystemStore != null) {
+            frozenSystemStore.deleteByWorkspace(userId, id);
         }
         workspaceRepository.delete(workspace);
     }

@@ -399,6 +399,13 @@ public class Workspace {
     @Transient
     private String turnWorktreeBranch;
 
+    /**
+     * Le tour en cours peut-il créer le dossier du sujet s'il n'a jamais existé (F-292 / SF-292-06) ? Oui, non, ou
+     * {@code null} : seulement par un outil d'écriture autorisé. Transitoire, posé par la boucle.
+     */
+    @Transient
+    private Boolean turnFolderCreation;
+
     /** Un autre chantier travaille en même temps dans ce dossier sans isolation possible (F-221 / SF-221-06). */
     @Transient
     private boolean turnUnisolated;

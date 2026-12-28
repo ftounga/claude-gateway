@@ -72,6 +72,7 @@ class UsageTurnWriter {
                 .outputTokens(tokens.outputTokens())
                 .cacheReadTokens(tokens.cacheReadTokens())
                 .cacheWriteTokens(tokens.cacheWriteTokens())
+                .cacheWriteShortTokens(tokens.cacheWriteShortTokens())
                 .webSearchRequests(extras == null ? 0L : extras.webSearchRequests())
                 .sandboxSeconds(extras == null ? 0L : extras.sandboxSeconds())
                 .providerCostUsd(cost == null ? null : cost.amountUsd())

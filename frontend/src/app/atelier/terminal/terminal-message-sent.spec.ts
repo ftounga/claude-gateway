@@ -4,6 +4,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 
+import { MessageReviewGate } from '../../shared/message-review/message-review-gate';
 import { AtelierTerminalComponent } from './atelier-terminal.component';
 
 /**
@@ -69,6 +70,21 @@ describe('AtelierTerminalComponent — marquer un message envoyé (F-211 / SF-21
     expect(encarts()[0].querySelector('.copy-block-title')?.textContent).toContain('E-mail');
   });
 
+  it('F-304 : le contrôle des faits se lit sur l’encart de son rang, et sur lui seul', () => {
+    component.projectId = workspaceId;
+    component.messages = [{
+      id: messageId, role: 'ASSISTANT', content: reply, actions: [],
+      factChecks: [
+        { index: 1, unverified: [{ label: 'nombre', text: '7 sites' }], verified: [], alreadySent: null },
+        { index: 9, unverified: [{ label: 'heure', text: '14:00' }], verified: [], alreadySent: null },
+      ],
+    }];
+    fixture.detectChanges();
+    expect(encarts()[0].querySelector('.copy-block-unverified')).toBeNull();
+    expect(encarts()[1].querySelector('.copy-block-unverified')?.textContent).toContain('« 7 sites »');
+    expect(host().textContent).not.toContain('14:00');
+  });
+
   it('le clic envoie le rang du bloc dans la réponse complète, puis montre « Envoyé » et « Annuler »', () => {
     open();
     encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();
@@ -126,5 +142,27 @@ describe('AtelierTerminalComponent — marquer un message envoyé (F-211 / SF-21
     fixture.detectChanges();
     expect(encarts()[1].querySelector('.copy-block-sent')).toBeNull();
     expect(encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.disabled).toBeFalse();
+  });
+
+  it('F-313 : un message signalé n’est ni copié, ni marqué avant la confirmation', () => {
+    const run = spyOn(TestBed.inject(MessageReviewGate), 'run');
+    open();
+    encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();
+    http.expectNone(`/api/workspaces/${workspaceId}/messages/${messageId}/sends/1`);
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 1, 'mark']);
+
+    encarts()[0].querySelector<HTMLButtonElement>('.copy-button')?.click();
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 0, 'copy']);
+
+    component.onDeposit(component.messages[0], 1);
+    expect(run.calls.mostRecent().args.slice(0, 3)).toEqual([messageId, 1, 'deposit']);
+    expect(component.teamsDepositing()).toBeNull();
+  });
+
+  it('F-313 : l’état du relecteur est lu à l’ouverture ; en observation, le geste est immédiat', () => {
+    open();
+    http.expectOne(`/api/workspaces/${workspaceId}/messages/reviews`).flush({ active: false, reviews: [] });
+    encarts()[1].querySelector<HTMLButtonElement>('.copy-block-mark-sent')?.click();
+    http.expectOne(`/api/workspaces/${workspaceId}/messages/${messageId}/sends/1`);
   });
 });

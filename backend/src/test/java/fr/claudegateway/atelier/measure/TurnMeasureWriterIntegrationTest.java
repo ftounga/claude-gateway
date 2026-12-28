@@ -27,6 +27,7 @@ class TurnMeasureWriterIntegrationTest {
 
     @Autowired private TurnMeasureWriter writer;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private fr.claudegateway.atelier.FrozenSystemStore frozenSystems;
 
     private static TurnMeasure measure(UUID userId, Instant at) {
         return new TurnMeasure(userId, UUID.randomUUID(), null, "claude-opus-5-5", at, 42_000L, 3,
@@ -216,6 +217,121 @@ class TurnMeasureWriterIntegrationTest {
         assertThat(writer.previousFingerprint(thread.userId, thread.workspaceId, 1))
                 .isEqualTo(rows.get(2).get("ribbon_fingerprint"));
         assertThat(writer.previousFingerprint(thread.userId, thread.workspaceId, null)).isNull();
+    }
+
+    @Test
+    void theSystemAndToolsSentAreFingerprintedAndAChangeIsTheCause() {
+        Thread thread = new Thread();
+        thread.provider.enqueueFinal("Premier.");
+        thread.chat(null, "premier");
+        thread.provider.enqueueFinal("Second.");
+        thread.chat(null, "second");
+
+        List<Map<String, Object>> rows = thread.rows();
+        // F-305 / SF-305-01 : mêmes consigne et outils d'un tour à l'autre, empreintes égales, aucune cause.
+        assertThat((String) rows.get(0).get("system_hash")).hasSize(16);
+        assertThat((String) rows.get(0).get("tools_hash")).hasSize(16);
+        assertThat(rows.get(1).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows.get(1).get("tools_hash")).isEqualTo(rows.get(0).get("tools_hash"));
+        assertThat(rows.get(1).get("prefix_divergence_cause")).isNull();
+
+        // La consigne du dernier tour diffère (date, CLAUDE.md, déploiement…) : le tour suivant le dit, même si ses
+        // messages prolongent le ruban à l'identique.
+        jdbcTemplate.update("UPDATE atelier_turn_measures SET system_hash = '0000000000000000' WHERE user_id = ? "
+                + "AND occurred_at = (SELECT max(occurred_at) FROM atelier_turn_measures WHERE user_id = ?)",
+                thread.userId, thread.userId);
+        thread.provider.enqueueFinal("Troisième.");
+        thread.chat(null, "troisième");
+        rows = thread.rows();
+        assertThat(rows.get(2).get("prefix_divergence_cause")).isEqualTo("SYSTEM_CHANGED");
+        assertThat(rows.get(2).get("prefix_divergence_index")).isEqualTo(-1);
+
+        // Outils seuls différents.
+        jdbcTemplate.update("UPDATE atelier_turn_measures SET tools_hash = '1111111111111111' WHERE user_id = ? "
+                + "AND occurred_at = (SELECT max(occurred_at) FROM atelier_turn_measures WHERE user_id = ?)",
+                thread.userId, thread.userId);
+        thread.provider.enqueueFinal("Quatrième.");
+        thread.chat(null, "quatrième");
+        assertThat(thread.rows().get(3).get("prefix_divergence_cause")).isEqualTo("TOOLS_CHANGED");
+    }
+
+    @Test
+    void previousPrefixHashesStayInTheirOwnThreadAndAccount() {
+        UUID userId = UUID.randomUUID();
+        UUID workspaceId = UUID.randomUUID();
+        writer.write(new TurnMeasure(userId, workspaceId, null, "m", Instant.now().minusSeconds(10), 1L, 1, "fin",
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+                new TurnMeasure.Ribbon(null, null, 0L, null, null, "aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb")));
+        writer.write(new TurnMeasure(userId, workspaceId, null, "m", Instant.now(), 1L, 1, "fin",
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null,
+                new TurnMeasure.Ribbon(null, null, 0L, null, null, "cccccccccccccccc", null)));
+
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, 2))
+                .containsExactly("aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb");
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, null)).containsExactly("cccccccccccccccc", null);
+        assertThat(writer.previousPrefixHashes(UUID.randomUUID(), workspaceId, 2)).isNull();
+        assertThat(writer.previousPrefixHashes(userId, workspaceId, 3)).isNull();
+    }
+
+    private static java.time.Clock dayAt(String instant) {
+        return java.time.Clock.fixed(Instant.parse(instant), java.time.ZoneOffset.UTC);
+    }
+
+    private static String lastUserText(List<fr.claudegateway.agent.AgentMessage> request) {
+        fr.claudegateway.agent.AgentMessage last = request.get(request.size() - 1);
+        return ((fr.claudegateway.agent.AgentContentBlock.Text) last.content().get(0)).text();
+    }
+
+    @Test
+    void withoutFreezeANewDayChangesTheSystemSent() {
+        // F-305 : la cause, prouvée sur la boucle réelle — la date du jour est dans la consigne système.
+        Thread thread = new Thread();
+        thread.service.setSentRibbonStore(new MemoryRibbons());
+        thread.service.setClock(dayAt("2026-12-17T21:00:00Z"));
+        thread.provider.enqueueFinal("Le soir.");
+        thread.chat(null, "soir");
+        thread.service.setClock(dayAt("2026-12-18T09:00:00Z"));
+        thread.provider.enqueueFinal("Le matin.");
+        thread.chat(null, "matin");
+
+        assertThat(thread.provider.systemSnapshots.get(0)).contains("2026-12-17");
+        assertThat(thread.provider.systemSnapshots.get(1)).contains("2026-12-18");
+        assertThat(thread.rows().get(1).get("prefix_divergence_cause")).isEqualTo("SYSTEM_CHANGED");
+    }
+
+    @Test
+    void aNewDayKeepsTheSystemAndAnnouncesTheDateInTheMessage() {
+        Thread thread = new Thread();
+        thread.service.setSentRibbonStore(new MemoryRibbons());
+        thread.service.setFrozenSystemStore(frozenSystems);
+        thread.service.setClock(dayAt("2026-12-17T21:00:00Z"));
+        thread.provider.enqueueFinal("Le soir.");
+        thread.chat(null, "soir");
+        thread.service.setClock(dayAt("2026-12-18T09:00:00Z"));
+        thread.provider.enqueueFinal("Le matin.");
+        thread.chat(null, "matin");
+        thread.provider.enqueueFinal("Encore.");
+        thread.chat(null, "encore");
+
+        // La même consigne, à l'octet près, aux trois tours : le raisonnement passé reste valide.
+        assertThat(thread.provider.systemSnapshots).hasSize(3);
+        assertThat(thread.provider.systemSnapshots.get(1)).isEqualTo(thread.provider.systemSnapshots.get(0))
+                .contains("Date du jour : 2026-12-17");
+        assertThat(thread.provider.systemSnapshots.get(2)).isEqualTo(thread.provider.systemSnapshots.get(0));
+        // Le changement est dit une fois, dans le message du matin…
+        List<fr.claudegateway.agent.AgentMessage> morning = thread.provider.requestSnapshots.get(1);
+        assertThat(lastUserText(morning)).startsWith(
+                "[Mise à jour de la consigne système")
+                .contains("- Date du jour : 2026-12-17\n+ Date du jour : 2026-12-18\n").endsWith("matin");
+        // … puis rejoué tel quel (ruban) et non répété.
+        List<fr.claudegateway.agent.AgentMessage> later = thread.provider.requestSnapshots.get(2);
+        assertThat(lastUserText(later)).doesNotContain("Mise à jour de la consigne").endsWith("encore");
+        assertThat(later.subList(0, morning.size())).isEqualTo(morning);
+
+        List<Map<String, Object>> rows = thread.rows();
+        assertThat(rows.get(1).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows.get(2).get("system_hash")).isEqualTo(rows.get(0).get("system_hash"));
+        assertThat(rows).extracting(r -> r.get("prefix_divergence_cause")).doesNotContain("SYSTEM_CHANGED");
     }
 
     private static long totalChars(Map<String, Object> row) {
@@ -522,5 +638,19 @@ class TurnMeasureWriterIntegrationTest {
     private int count(UUID userId) {
         return jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM atelier_turn_measures WHERE user_id = ?", Integer.class, userId);
+    }
+
+    // ------------------------------------------------------------------ F-315 / SF-315-01
+
+    @Test
+    void theShortCacheWriteOfTheTurnIsMeasured() {
+        UUID userId = UUID.randomUUID();
+        TurnMeasure b = measure(userId, Instant.now());
+        writer.write(new TurnMeasure(b.userId(), b.workspaceId(), null, b.model(), b.occurredAt(), b.durationMs(),
+                b.iterations(), b.stopCause(), 1L, 1L, 1L, 1L, 1L, 1L, 1L, 15_000L, 0, 0, 0, null, null, null, null,
+                14_000L));
+
+        assertThat(jdbcTemplate.queryForObject("SELECT cache_write_short_tokens FROM atelier_turn_measures "
+                + "WHERE user_id = ?", Long.class, userId)).isEqualTo(14_000L);
     }
 }

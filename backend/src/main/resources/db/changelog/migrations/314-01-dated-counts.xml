@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-314 / SF-314-01 — LES RELEVES DATES (demande PO du 2026-12-25).
+
+      Un releve = ce qui est compte, avec quels criteres, a quelle date, par quelle commande, et les
+      elements comptes. Le total est calcule par la passerelle depuis les elements, jamais donne par le
+      modele. Jamais modifie apres coup : un nouveau comptage est une nouvelle ligne.
+
+      Reprise : aucune. Isolation : user_id sur chaque ligne, toute lecture filtre user_id puis le poste
+      (ou le terminal). Cascade sur le terminal. Rollback : la table se retire.
+    -->
+
+    <changeSet id="314-01-dated-counts" author="claude-gateway">
+        <createTable tableName="dated_counts">
+            <column name="id" type="uuid">
+                <constraints primaryKey="true" nullable="false"/>
+            </column>
+            <column name="user_id" type="uuid"><constraints nullable="false"/></column>
+            <column name="workspace_id" type="uuid">
+                <constraints nullable="false" foreignKeyName="fk_dated_counts_workspace"
+                             references="workspaces(id)" deleteCascade="true"/>
+            </column>
+            <column name="host_id" type="uuid"/>
+            <column name="subject" type="varchar(200)"><constraints nullable="false"/></column>
+            <column name="criteria" type="varchar(1000)"><constraints nullable="false"/></column>
+            <column name="command" type="varchar(1000000)"><constraints nullable="false"/></column>
+            <column name="total" type="integer"><constraints nullable="false"/></column>
+            <column name="elements" type="varchar(1000000)"><constraints nullable="false"/></column>
+            <column name="change_kind" type="varchar(16)"><constraints nullable="false"/></column>
+            <column name="taken_at" type="timestamptz"><constraints nullable="false"/></column>
+        </createTable>
+        <createIndex tableName="dated_counts" indexName="idx_dated_counts_host">
+            <column name="user_id"/>
+            <column name="host_id"/>
+            <column name="taken_at"/>
+        </createIndex>
+        <createIndex tableName="dated_counts" indexName="idx_dated_counts_workspace">
+            <column name="user_id"/>
+            <column name="workspace_id"/>
+            <column name="taken_at"/>
+        </createIndex>
+        <rollback>
+            <dropTable tableName="dated_counts"/>
+        </rollback>
+    </changeSet>
+</databaseChangeLog>

@@ -665,6 +665,8 @@ export class AtelierService {
       nextSteps?: AtelierNextStep[];
       // F-196 / SF-196-02 : l'avancement du chantier guidé ouvert (événement done).
       nextStepsChantier?: AtelierNextStepsChantier | null;
+      // F-304 / SF-304-03 : le contrôle des faits des messages prêts à partir (événement done).
+      factCheck?: unknown;
       /** Compaction du fil (F-162 / SF-162-03) : en cours, et nombre de tours résumés à la fin. */
       running?: boolean;
       summarizedTurns?: number;
@@ -879,6 +881,8 @@ export class AtelierService {
         ...(Array.isArray(payload.nextSteps) ? { nextSteps: payload.nextSteps } : {}),
         // F-196 / SF-196-02 : l'avancement du chantier — recopié lui aussi, sinon jeté en silence.
         ...(payload.nextStepsChantier ? { nextStepsChantier: payload.nextStepsChantier } : {}),
+        // F-304 / SF-304-03 : le contrôle des faits — recopié lui aussi, sinon jeté en silence.
+        ...(payload.factCheck ? { factCheck: payload.factCheck } : {}),
       });
     } else if (event === 'steered') {
       // F-84 / SF-84-06 : l'envoi est devenu une précision du tour qui tournait déjà.

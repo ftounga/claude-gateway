@@ -290,6 +290,92 @@ describe('CopyBlockComponent', () => {
     });
   });
 
+  describe('Contrôle des faits (F-304 / SF-304-03)', () => {
+    const host = () => fixture.nativeElement as HTMLElement;
+    const teams = block({ type: 'message', language: 'message', title: 'Message', content: 'À : Paul\n\nBonjour' });
+    const clean = { index: 0, unverified: [], verified: [], alreadySent: null };
+
+    function show(factCheck: unknown): void {
+      fixture.componentRef.setInput('block', teams);
+      fixture.componentRef.setInput('factCheck', factCheck);
+      fixture.detectChanges();
+    }
+
+    it('faits non relus : le bandeau « Non vérifié » les nomme', () => {
+      show({ ...clean, unverified: [{ label: 'nombre', text: '7 sites' }, { label: 'heure', text: '14:00' }] });
+      expect(host().querySelector('.copy-block-unverified-facts')?.textContent)
+        .toContain('Non vérifié : nombre « 7 sites », heure « 14:00 »');
+      expect(host().querySelector('.copy-block-already-sent')).toBeNull();
+    });
+
+    it('total adossé : son relevé se déplie, avec critères, écart, commande et éléments (F-314)', () => {
+      show({ ...clean, counts: [{ text: '14 sites', backed: true, detail: null, releve: {
+        subject: 'sites ouverts', criteria: 'code 200', command: './l.sh', atLabel: '23/12/2026 à 10:39',
+        change: '+ 4 ajoutés (a.fr)', group: null, elements: ['a.fr', 'b.fr'], moreElements: 12 } }] });
+      const count = host().querySelector('.copy-block-count') as HTMLDetailsElement;
+      expect(count.open).toBeFalse();
+      expect(count.querySelector('summary')?.textContent).toBe('14 sites : relevé du 23/12/2026 à 10:39');
+      for (const part of ['sites ouverts', 'code 200', '+ 4 ajoutés (a.fr)', './l.sh', 'a.fr, b.fr et 12 autres']) {
+        expect(count.textContent).toContain(part);
+      }
+      expect(host().querySelector('.copy-block-unverified')).toBeNull();
+    });
+
+    it('total sans relevé : averti avec sa raison, la copie reste possible (F-314)', () => {
+      show({ ...clean, counts: [{ text: '9 comptes', backed: false, detail: '« 9 comptes » — aucun relevé ne porte ce total', releve: null }] });
+      expect(host().querySelector('.copy-block-unbacked-count')?.textContent)
+        .toBe('Total sans relevé : « 9 comptes » — aucun relevé ne porte ce total');
+      expect(host().querySelector('.copy-block-count')).toBeNull();
+      expect((host().querySelector('.copy-button') as HTMLButtonElement).disabled).toBeFalse();
+    });
+
+    it('doublon : « Déjà envoyé », avec ou sans date', () => {
+      show({ ...clean, alreadySent: { title: 'à Paul', atLabel: '18/12 23:44' } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé le 18/12 23:44 (à Paul)');
+      show({ ...clean, alreadySent: { title: null, atLabel: null } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent).toContain('Déjà envoyé');
+    });
+
+    it('valeurs retrouvées : une présence dans les sources, jamais une garantie', () => {
+      show({ ...clean, verified: [
+        { text: '14:00', source: 'lu par bash', atLabel: '18/12 10:32' },
+        { text: '68', source: 'dit par vous', atLabel: null },
+      ] });
+      expect(host().querySelector('.copy-block-unverified')).toBeNull();
+      const mention = host().querySelector('.copy-block-verified span');
+      expect(mention?.textContent).toContain('2 valeurs retrouvées dans les sources');
+      expect(host().querySelector('.copy-block-verified')?.textContent).not.toContain('relu');
+      expect(mention?.getAttribute('aria-label')).toContain('Présence contrôlée, pas l’exactitude.');
+      expect(mention?.getAttribute('aria-label')).toContain('14:00 — lu par bash, 18/12 10:32');
+    });
+
+    it('SF-312-04 — relance : déjà répondu, ou réponse non vérifiée', () => {
+      show({ ...clean, followUp: { state: 'REPONDU', atLabel: '15/12 13:10', terminal: 'accès' } });
+      expect(host().querySelector('.copy-block-replied')?.textContent)
+        .toContain('A déjà répondu le 15/12 13:10 (terminal « accès »)');
+      expect(host().querySelector('.copy-block-reply-unchecked')).toBeNull();
+      show({ ...clean, followUp: { state: 'NON_LU', atLabel: null, terminal: null } });
+      expect(host().querySelector('.copy-block-reply-unchecked')?.textContent)
+        .toContain('Relance : réponse éventuelle non vérifiée');
+      expect(host().querySelector('.copy-block-replied')).toBeNull();
+    });
+
+    it('SF-312-04 — constat à confirmer et terminal d’un doublon', () => {
+      show({ ...clean, singleFinding: 'Le site est fermé.' });
+      expect(host().querySelector('.copy-block-single-finding')?.textContent)
+        .toContain('Constat à confirmer : « Le site est fermé. »');
+      show({ ...clean, alreadySent: { title: 'à Paul', atLabel: '18/12 23:44', terminal: 'accès' } });
+      expect(host().querySelector('.copy-block-already-sent')?.textContent)
+        .toContain('Déjà envoyé le 18/12 23:44 (à Paul), terminal « accès »');
+      expect(host().querySelector('.copy-block-single-finding')).toBeNull();
+    });
+
+    it('sans verdict : rien', () => {
+      show(null);
+      expect(host().querySelector('.copy-block-unverified, .copy-block-verified')).toBeNull();
+    });
+  });
+
   describe('« Copier » emporte les captures jointes (F-212 / SF-212-05)', () => {
     const message = block({ type: 'message', language: 'message', title: 'Message', content: 'Objet : Fini\n\nC’est **en ligne**.' });
     const png = () => Promise.resolve(new Blob(['png'], { type: 'image/png' }));

@@ -83,4 +83,35 @@ class ProcessToolExecutorTest {
         assertThat(out.error()).isTrue();
         verify(service, never()).list(any(), any(), any());
     }
+
+    // ---------------------------------------------------------------- F-308 / SF-308-02 : note de fin de tour
+
+    @Test
+    void noteDeTourListeLesTachesEnCoursDuSujet() {
+        when(service.list(userId, hostId, workspaceId)).thenReturn(List.of(
+                view("Audit AWS", "RUNNING", null, null, Duration.ofMinutes(12), Duration.ofSeconds(10), workspaceId),
+                view("Build", "FAILED", null, null, Duration.ofMinutes(3), Duration.ZERO, workspaceId)));
+        String note = executor.runningTurnNote(userId, workspace(userId));
+        assertThat(note).contains("1 tâche de fond encore en cours").contains("Audit AWS")
+                .contains("depuis 12 min").doesNotContain("Build");
+    }
+
+    @Test
+    void noteDeTourVideSansTacheEnCours() {
+        when(service.list(userId, hostId, workspaceId)).thenReturn(List.of(
+                view("Build", "DONE", null, null, Duration.ofMinutes(3), Duration.ZERO, workspaceId)));
+        assertThat(executor.runningTurnNote(userId, workspace(userId))).isEmpty();
+    }
+
+    @Test
+    void noteDeTourVideSiAutreCompte_sansLireLaBase() {
+        assertThat(executor.runningTurnNote(userId, workspace(UUID.randomUUID()))).isEmpty();
+        verify(service, never()).list(any(), any(), any());
+    }
+
+    @Test
+    void noteDeTourVideSiLaLectureEchoue() {
+        when(service.list(userId, hostId, workspaceId)).thenThrow(new RuntimeException("base indisponible"));
+        assertThat(executor.runningTurnNote(userId, workspace(userId))).isEmpty();
+    }
 }

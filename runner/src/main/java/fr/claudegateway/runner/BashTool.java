@@ -494,6 +494,15 @@ public final class BashTool {
                         "Aucune commande en arrière-plan sous cet identifiant."));
     }
 
+    /** Arrête TOUTES les commandes de fond en cours (F-308 / SF-308-04) ; ne lève jamais. */
+    ToolOutcome killAllShells() {
+        if (background == null) {
+            return ToolOutcome.error("unsupported_tool",
+                    "L'arrière-plan n'est pas activé sur ce runner.");
+        }
+        return ToolOutcome.ok(background.killAll());
+    }
+
     /** Identifiant de shell de fond, accepté sous {@code bash_id} ou {@code shell_id}, ou {@code null}. */
     private static String requireId(JsonNode input) {
         if (input == null) {

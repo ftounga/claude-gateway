@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -24,13 +25,15 @@ public class BackgroundProcessController {
     }
 
     private final BackgroundProcessService service;
+    private final BackgroundProcessStopService stopService;
     private final CurrentUser currentUser;
     private final AtelierAccessService atelierAccess;
     private final java.time.Clock clock;
 
-    public BackgroundProcessController(BackgroundProcessService service, CurrentUser currentUser,
-            AtelierAccessService atelierAccess, java.time.Clock clock) {
+    public BackgroundProcessController(BackgroundProcessService service, BackgroundProcessStopService stopService,
+            CurrentUser currentUser, AtelierAccessService atelierAccess, java.time.Clock clock) {
         this.service = service;
+        this.stopService = stopService;
         this.currentUser = currentUser;
         this.atelierAccess = atelierAccess;
         this.clock = clock;
@@ -42,5 +45,15 @@ public class BackgroundProcessController {
         atelierAccess.requireRunnerAccess();
         return new ProcessesResponse(OffsetDateTime.now(clock),
                 service.list(currentUser.requireId(), hostId, workspaceId));
+    }
+
+    /**
+     * F-308 / SF-308-05 — « Tout arrêter » : arrête toutes les commandes de fond du terminal du sujet. Le sujet
+     * est chargé sous {@code requireOwned} (isolation) dans le service ; l'issue est neutre, jamais une stacktrace.
+     */
+    @PostMapping("/processes/stop-all")
+    public BackgroundProcessStopService.StopAllResponse stopAll(@RequestParam("workspaceId") UUID workspaceId) {
+        atelierAccess.requireRunnerAccess();
+        return stopService.stopAll(currentUser.requireId(), workspaceId);
     }
 }

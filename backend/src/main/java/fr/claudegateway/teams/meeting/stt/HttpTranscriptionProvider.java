@@ -55,6 +55,38 @@ public class HttpTranscriptionProvider implements TranscriptionProvider {
 
     @Override
     public Transcript transcribe(byte[] audio, String contentType, String languageHint) {
+        WhisperResponse response = call(audio, contentType, languageHint, properties.model());
+        return new Transcript(render(response), response.language());
+    }
+
+    /**
+     * <b>Répliques horodatées</b> (F-309 / SF-309-01). Seuls les modèles Whisper rendent des segments : un autre
+     * modèle configuré (dictée) laisse ici la place à {@value #WORDS_MODEL}.
+     */
+    @Override
+    public SegmentTranscript transcribeSegments(byte[] audio, String contentType, String languageHint) {
+        String model = "verbose_json".equals(responseFormat(properties.model())) ? properties.model() : WORDS_MODEL;
+        WhisperResponse response = call(audio, contentType, languageHint, model);
+        List<TimedSegment> segments = new java.util.ArrayList<>();
+        if (response.segments() != null) {
+            for (WhisperSegment segment : response.segments()) {
+                String text = segment.text() == null ? "" : segment.text().strip();
+                if (!text.isEmpty()) {
+                    double start = segment.start() == null ? 0d : Math.max(0d, segment.start());
+                    double end = segment.end() == null ? start : Math.max(start, segment.end());
+                    segments.add(new TimedSegment(start, end, text));
+                }
+            }
+        }
+        if (segments.isEmpty() && response.text() != null && !response.text().isBlank()) {
+            // Du texte sans instants : rendu au début de l'extrait plutôt que perdu.
+            segments.add(new TimedSegment(0d, 0d, response.text().strip()));
+        }
+        return new SegmentTranscript(segments, response.language());
+    }
+
+    /** L'appel commun à {@link #transcribe} et {@link #transcribeSegments}. */
+    private WhisperResponse call(byte[] audio, String contentType, String languageHint, String model) {
         if (!properties.isConfigured()) {
             throw new TranscriptionProviderUnavailableException(
                     "STT non configuré : aucun service de transcription n'est paramétré.");
@@ -69,8 +101,8 @@ public class HttpTranscriptionProvider implements TranscriptionProvider {
 
         MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
         body.add("file", new NamedAudio(audio, filename(contentType)));
-        body.add("model", properties.model());
-        body.add("response_format", responseFormat(properties.model()));
+        body.add("model", model);
+        body.add("response_format", responseFormat(model));
         String language = languageHint != null && !languageHint.isBlank()
                 ? languageHint : properties.language();
         if (language != null && !language.isBlank()) {
@@ -92,11 +124,11 @@ public class HttpTranscriptionProvider implements TranscriptionProvider {
             if (response == null) {
                 throw new TranscriptionProviderException("Réponse vide du service STT.");
             }
-            return new Transcript(render(response), response.language());
+            return response;
         } catch (TranscriptionProviderException e) {
             throw e;
         } catch (RestClientException e) {
-            log.warn("Appel au service STT en échec (modèle={})", properties.model());
+            log.warn("Appel au service STT en échec (modèle={})", model);
             throw new TranscriptionProviderException("Échec de l'appel au service de transcription.", e);
         }
     }
@@ -219,6 +251,9 @@ public class HttpTranscriptionProvider implements TranscriptionProvider {
         }
         if (type.contains("mpeg") || type.contains("mp3")) {
             return "audio.mp3";
+        }
+        if (type.contains("flac")) {
+            return "audio.flac";
         }
         if (type.contains("wav")) {
             return "audio.wav";
