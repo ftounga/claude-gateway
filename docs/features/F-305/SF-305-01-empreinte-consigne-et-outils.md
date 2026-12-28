@@ -7,7 +7,7 @@
 `F-305` — Garder le raisonnement après une pause
 
 ## Statut
-`in-review`
+`done`
 
 ## Date de création
 2026-12-20
