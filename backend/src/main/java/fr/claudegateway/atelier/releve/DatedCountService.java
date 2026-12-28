@@ -185,6 +185,11 @@ public class DatedCountService {
         }
     }
 
+    /** Les relevés récents du poste, le dernier d'abord (SF-314-02). */
+    List<DatedCount> recent(UUID userId, Workspace workspace) {
+        return recent(userId, workspace, clock.instant());
+    }
+
     private List<DatedCount> recent(UUID userId, Workspace workspace, Instant now) {
         OffsetDateTime since = OffsetDateTime.ofInstant(now, PARIS).minusDays(KEPT_DAYS);
         return workspace.getHostId() == null

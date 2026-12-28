@@ -80,6 +80,14 @@ public class WorkspaceDepositService {
         this.receivedListener = receivedListener;
     }
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
     /** Un fichier reçu (nom brut du client, type de média, octets). */
     public record IncomingFile(String originalName, String contentType, byte[] bytes) {
     }
@@ -161,15 +169,23 @@ public class WorkspaceDepositService {
         }
         RunnerTarget target = RunnerTargets.of(workspace);
         String relPath = RUNNER_DEPOSIT_DIR + name;
-        transferChunked(target, relPath, bytes);
+        if (subjectFolderFirstUse != null) {
+            // F-292 / SF-292-06 : un fichier déposé est une première utilisation, et un geste d'écriture explicite.
+            var folder = subjectFolderFirstUse.prepare(workspace.getUserId(), workspace, true);
+            if (folder.state() == fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.State.NEVER_CREATED) {
+                throw new WorkspaceDepositException(HttpStatus.BAD_GATEWAY, "deposit_failed",
+                        "Le dossier de ce sujet n'a pas pu être créé sur le poste : le fichier n'a pas été déposé.");
+            }
+        }
+        transferChunked(workspace, target, relPath, bytes);
         return relPath;
     }
 
     /** Transfert découpé au poste : tranches bornées, {@code offset} croissant, première tranche tronquante. */
-    private void transferChunked(RunnerTarget target, String relPath, byte[] bytes) {
+    private void transferChunked(Workspace workspace, RunnerTarget target, String relPath, byte[] bytes) {
         if (bytes.length == 0) {
             // Fichier vide : une seule tranche vide qui crée/tronque le fichier.
-            check(runnerToolGateway.writeFileBytes(target, callId(), relPath, "", 0L));
+            check(workspace, runnerToolGateway.writeFileBytes(target, callId(), relPath, "", 0L));
             return;
         }
         for (int pos = 0; pos < bytes.length; pos += chunkBytes) {
@@ -177,12 +193,12 @@ public class WorkspaceDepositService {
             byte[] slice = new byte[end - pos];
             System.arraycopy(bytes, pos, slice, 0, slice.length);
             String base64 = Base64.getEncoder().encodeToString(slice);
-            check(runnerToolGateway.writeFileBytes(target, callId(), relPath, base64, pos));
+            check(workspace, runnerToolGateway.writeFileBytes(target, callId(), relPath, base64, pos));
         }
     }
 
     /** Traduit un échec de tranche en refus nommé, sans jamais laisser croire à un succès. */
-    private void check(RunnerCallResult result) {
+    private void check(Workspace workspace, RunnerCallResult result) {
         if (result.ok()) {
             return;
         }
@@ -190,6 +206,11 @@ public class WorkspaceDepositService {
         if (isOffline(code)) {
             throw new WorkspaceDepositException(HttpStatus.CONFLICT, "runner_offline",
                     "Le poste ne répond plus : le fichier n'a pas été déposé.");
+        }
+        if (subjectFolderFirstUse != null
+                && fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.isMissingFolder(workspace, result)) {
+            throw new WorkspaceDepositException(HttpStatus.BAD_GATEWAY, "deposit_failed",
+                    subjectFolderFirstUse.userMessage(workspace.getUserId(), workspace));
         }
         String message = result.errorMessage() == null || result.errorMessage().isBlank()
                 ? "Le dépôt sur le poste a échoué."

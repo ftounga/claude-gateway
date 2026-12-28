@@ -263,6 +263,8 @@ class AtelierChatServiceHandoffTest {
         fr.claudegateway.atelier.sujets.SubjectFolderOps folders =
                 org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderOps.class);
         service.setSubjectFolderOps(folders);
+        var firstUse = org.mockito.Mockito.mock(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.class);
+        service.setSubjectFolderFirstUse(firstUse);
         Workspace created = subject("pentests", hostId);
         when(folders.ensureFolder(org.mockito.ArgumentMatchers.eq(userId), any(), org.mockito.ArgumentMatchers.eq("pentests")))
                 .thenReturn(fr.claudegateway.atelier.sujets.SubjectFolderOps.Outcome.DONE);
@@ -277,6 +279,7 @@ class AtelierChatServiceHandoffTest {
                 org.mockito.ArgumentMatchers.argThat(t -> hostId.equals(t.hostId()) && "".equals(t.projectPath())),
                 org.mockito.ArgumentMatchers.eq("pentests"));
         order.verify(workspaceService).openOnHost(userId, hostId, "pentests", "Terminal du poste");
+        org.mockito.Mockito.verify(firstUse).noteSeen(userId, created); // SF-292-06 : jamais recréé ensuite
         assertThat(savedTranscripts()).contains("dossier créé sur le poste").contains("id : " + created.getId());
     }
 

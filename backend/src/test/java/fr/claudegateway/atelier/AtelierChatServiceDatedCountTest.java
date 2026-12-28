@@ -202,6 +202,26 @@ class AtelierChatServiceDatedCountTest {
     }
 
     @Test
+    void theSentMessagesSectionEndsTheReplyExceptInAJarvisThread() {
+        Workspace workspace = runnerWorkspace();
+        backgroundSupported(false);
+        fr.claudegateway.atelier.releve.SentTotalsService sent =
+                org.mockito.Mockito.mock(fr.claudegateway.atelier.releve.SentTotalsService.class);
+        when(sent.sectionFor(eq(userId), eq(workspace), any(), eq("Voici."))).thenReturn("\n\nDéjà envoyé.");
+        service.setSentTotals(sent);
+        agentProvider.enqueueFinal("Voici.");
+        assertThat(service.chat(userId, workspaceId, "relève").reply()).isEqualTo("Voici.\n\nDéjà envoyé.");
+
+        org.mockito.Mockito.clearInvocations(sent);
+        Workspace voice = org.mockito.Mockito.spy(workspace);
+        when(voice.isJarvisThread()).thenReturn(true);
+        when(workspaceService.requireOwned(userId, workspaceId)).thenReturn(voice);
+        agentProvider.enqueueFinal("Voici.");
+        assertThat(service.chat(userId, workspaceId, "relève").reply()).doesNotContain("Déjà envoyé");
+        verify(sent, never()).sectionFor(any(), any(), any(), any());
+    }
+
+    @Test
     void theSwitchRestoresTheFormerBehaviour() {
         Workspace workspace = runnerWorkspace();
         backgroundSupported(false);

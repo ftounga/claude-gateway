@@ -1048,10 +1048,13 @@ public class AtelierChatService implements RelayInterruptTarget {
     /** Ce qui remplace la fin coupée d'un fichier d'état : une troncature muette serait pire. */
     private static final String SUBJECT_STATE_TRUNCATION = "\n… (état tronqué)\n";
     /** En-tête du bloc « état courant du sujet » (F-148 / SF-148-05). */
-    private static final String SUBJECT_STATE_HEADER =
+    static final String SUBJECT_STATE_HEADER =
             "--- État courant du sujet (STATE.md / PLAN-ACTION.md) ---\n"
                     + "Reprends le fil à partir de cet état ; inutile de rouvrir ces fichiers pour "
                     + "t'orienter, ne les ouvre que si tu dois les modifier.\n\n";
+    /** Première ligne du catalogue des skills, à la suite de l'état du sujet. */
+    static final String SKILLS_HEADER =
+            "--- Skills du projet (lis le fichier pour le mode d'emploi complet) ---\n";
     /**
      * Nombre de skills annoncés dans la consigne (F-39 / SF-39-02, décision D3 ; abaissé de 50 à 15 par
      * F-148 / SF-148-03). Une borne explicite vaut mieux qu'une coupe au caractère près : le point
@@ -3051,6 +3054,37 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.subjectFolderOps = subjectFolderOps;
     }
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
+    /**
+     * Le fait à joindre au tour sur le dossier du sujet (F-292 / SF-292-06), après l'avoir créé si le sujet n'en a
+     * jamais eu. Pose aussi ce que le tour permet : créer d'office si une écriture passerait sans demander ; jamais en
+     * mode plan ni sous une règle de refus ; sinon, seulement par un outil d'écriture autorisé.
+     */
+    private String subjectFolderFact(UUID userId, Workspace workspace, AgentTurnMode mode) {
+        workspace.setTurnFolderCreation(null);
+        if (subjectFolderFirstUse == null || !workspace.isRunnerTarget() || workspace.isHostTerminal()) {
+            return "";
+        }
+        PermissionEffect effect = mode == AgentTurnMode.ANSWER_PLAN ? PermissionEffect.DENY
+                : resolveEffect(userId, workspace, "write_file", new AgentToolCall("dossier", "write_file",
+                        TASK_MAPPER.createObjectNode().put("path", ".")));
+        workspace.setTurnFolderCreation(effect == PermissionEffect.ASK ? null : effect == PermissionEffect.ALLOW);
+        return subjectFolderFirstUse.prepare(userId, workspace, effect == PermissionEffect.ALLOW).note();
+    }
+
+    /** Ce tour peut-il créer le dossier du sujet pour servir cet outil, déjà passé par la porte ? */
+    private static boolean mayCreateSubjectFolder(Workspace workspace, String tool) {
+        return workspace.getTurnFolderCreation() == null ? isFileWrite(tool) || "bash".equals(tool)
+                : workspace.getTurnFolderCreation();
+    }
+
     private static AgentContextPolicy contextPolicyOf(AtelierContextProperties limits) {
         return new AgentContextPolicy(true, limits.clearTriggerTokens(), limits.clearKeepToolResults(),
                 limits.clearAtLeastTokens());
@@ -3999,6 +4033,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // injecter (racine du poste sans sujet, pas de STATE/PLAN ni de skills). Le prompt est bâti ici
         // (une fois par tour) pour que son contexte volatil précède la consigne ; son préfixe système
         // est réutilisé plus bas.
+        // F-292 / SF-292-06 — LE DOSSIER DU SUJET, avant la consigne (elle le lit) : un sujet préparé poste éteint
+        // l'obtient ici. Le fait rejoint le MESSAGE, au plus près de la parole de l'utilisateur ; vide d'ordinaire.
+        consigne = subjectFolderFact(userId, workspace, turnMode) + consigne;
         PromptBuild prompt = buildPrompt(userId, workspace, turnMode);
         if (!prompt.subjectContext().isEmpty()) {
             consigne = prompt.subjectContext() + consigne;
@@ -4009,7 +4046,9 @@ public class AtelierChatService implements RelayInterruptTarget {
         // patron que F-137/F-148/F-171 : la consigne ENVOYÉE est augmentée, le message PERSISTÉ reste
         // la parole de l'utilisateur. Seulement là où les outils d'attente sont donnés. Vide sans
         // attente ouverte : consigne inchangée à l'octet près. Best-effort.
+        String beforePendingActions = consigne;
         consigne = withPendingActions(userId, workspace, consigne);
+        String pendingActionsNote = consigne.substring(0, consigne.length() - beforePendingActions.length());
         // F-211 / SF-211-01 — LES MESSAGES MARQUÉS ENVOYÉS depuis le dernier tour, joints à la CONSIGNE
         // du tour (jamais au système, même patron). Vide sans envoi : consigne inchangée. Best-effort.
         consigne = withSentMessages(userId, workspace, consigne);
@@ -4019,6 +4058,19 @@ public class AtelierChatService implements RelayInterruptTarget {
         ReplayFacts replayFacts = turnMeasureWriter == null ? null : new ReplayFacts();
         List<AgentMessage> messages = freshContext ? new ArrayList<>()
                 : buildReplayMessages(userId, workspace, replayFacts);
+        // F-315 / SF-315-02 — un bloc d'état inchangé dont la copie COMPLÈTE est dans les messages rejoués cède la
+        // place à un renvoi court. Coupé par défaut : consigne inchangée à l'octet près.
+        UnchangedStateBlocks unchangedBlocks = stateBlocksOnce ? new UnchangedStateBlocks() : null;
+        if (unchangedBlocks != null) {
+            consigne = unchangedBlocks.reference(UnchangedStateBlocks.Kind.SUBJECT_STATE, prompt.subjectContext(),
+                    consigne, messages);
+            consigne = unchangedBlocks.reference(UnchangedStateBlocks.Kind.PENDING_ACTIONS, pendingActionsNote, consigne,
+                    messages);
+            if (unchangedBlocks.referenced() > 0) {
+                log.info("Blocs d'état inchangés non rejoints : {} (workspace={}).", unchangedBlocks.referenced(),
+                        workspaceId);
+            }
+        }
         consigne = withJourney(userId, workspace, consigne);
         // F-231 / SF-231-03 — PARLER COURT : un tour né à la voix reçoit la consigne orale DANS LE MESSAGE (jamais
         // dans la consigne système : le préfixe reste stable et le cache F-134 intact). Texte fixe, ajouté APRÈS la
@@ -4504,6 +4556,11 @@ public class AtelierChatService implements RelayInterruptTarget {
                 if (perMessageEffort) {
                     // À la racine, l'effort reste CONSTANT : c'est ce qui fait tenir le cache.
                     sent = reasoning;
+                }
+                // F-315 / SF-315-02 : la copie est-elle encore dans CE qui part ? Sinon le bloc entier revient.
+                if (unchangedBlocks != null && unchangedBlocks.restoreMissing(messages) > 0) {
+                    log.info("Copie d'un bloc d'état absente du contexte : bloc entier rétabli (workspace={}).",
+                            workspaceId);
                 }
                 AgentTurnRequest turnRequest =
                         new AgentTurnRequest(model, system, messages, tools, apiKey, sent,
@@ -5613,6 +5670,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         reply = reply + fr.claudegateway.atelier.factcheck.MessageFacts.banner(messageFactVerdict);
         // F-314 / SF-314-01 : les totaux restés sans relevé après la relance se voient aussi.
         reply = reply + fr.claudegateway.atelier.releve.CountCheck.banner(countVerdict);
+        // F-314 / SF-314-02 : un total corrigé pendant ce tour retrouve les messages DÉJÀ ENVOYÉS avec l'ancien.
+        if (sentTotals != null && !jarvisOrigin) { // jamais à la voix : Jarvis lirait la section
+            reply = reply + sentTotals.sectionFor(userId, workspace, java.time.Instant.ofEpochMilli(startedAt), reply);
+        }
         // F-308 / SF-308-02 : le tour ne finit pas en silence en laissant filer une tâche de fond encore en cours.
         // Hors terminal Teams (pas d'encart) et hors voix (Jarvis la lirait). Best-effort : jamais bloquant.
         if (processToolExecutor != null && !viaJarvis && !jarvisOrigin
@@ -9750,6 +9811,9 @@ public class AtelierChatService implements RelayInterruptTarget {
             Workspace created = workspaceService.openOnHost(userId, hostId, name.strip(),
                     workspace.getName());
             String path = created.getProjectPath() == null ? name.strip() : created.getProjectPath();
+            if (subjectFolderFirstUse != null && folder != null && folder.inPlace()) {
+                subjectFolderFirstUse.noteSeen(userId, created); // SF-292-06 : ce dossier a existé
+            }
             // Le dépôt de gouvernance est un effet de bord silencieux du chemin de création (F-75) :
             // il s'est déclenché sur la validation de la transaction, sans rien à narrer ici.
             return ToolOutcome.info("Sujet « " + created.getName() + " » créé sous la racine du poste ("
@@ -10170,6 +10234,16 @@ public class AtelierChatService implements RelayInterruptTarget {
         if (result == null) {
             return ToolOutcome.error("Outil inconnu : " + tool);
         }
+        // F-292 / SF-292-06 : dossier du sujet absent — jamais vu, il est créé et l'appel rejoué ; déjà vu, l'agent
+        // reçoit le fait exact. Tout autre résultat passe tel quel.
+        String folderNote = "";
+        if (subjectFolderFirstUse != null && projectOverride == null) {
+            fr.claudegateway.atelier.sujets.SubjectFolderFirstUse.Rescue rescue = subjectFolderFirstUse.rescue(
+                    userId, workspace, runnerTarget, result, mayCreateSubjectFolder(workspace, tool),
+                    () -> callRunnerWithRetry(userId, workspace, runnerTarget, callId, call, listener, deadline));
+            result = rescue.result();
+            folderNote = rescue.note();
+        }
         if (!result.ok() && "denied".equals(result.errorCode())) {
             countRunner(userId, workspace, 0); // F-188 / SF-188-03 : refus rendu au modèle
         }
@@ -10184,7 +10258,8 @@ public class AtelierChatService implements RelayInterruptTarget {
             // F-97 / SF-97-02 : le refus est aussi dit à l'écran, pas seulement au modèle.
             listener.onRunnerOffline(runnerTarget.hostId());
         }
-        return withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
+        ToolOutcome served = withDatedCount(userId, workspace, call, result, runnerOutcome(call, result));
+        return folderNote.isEmpty() ? served : served.withContent(folderNote + served.content());
     }
 
     /**
@@ -10502,6 +10577,17 @@ public class AtelierChatService implements RelayInterruptTarget {
         this.sharedSystemPrefix = sharedSystemPrefix;
     }
 
+    /**
+     * F-315 / SF-315-02 : un bloc d'état inchangé, dont la copie complète est dans les messages envoyés, n'est pas
+     * rejoint. <b>Coupé par défaut</b> — la présence est prouvée, pas l'absence d'effet sur le raisonnement.
+     */
+    private boolean stateBlocksOnce;
+
+    @org.springframework.beans.factory.annotation.Value("${app.atelier.state-blocks-once:false}")
+    public void setStateBlocksOnce(boolean stateBlocksOnce) {
+        this.stateBlocksOnce = stateBlocksOnce;
+    }
+
     @org.springframework.beans.factory.annotation.Value("${app.routine.fresh-context:true}")
     public void setRoutineFreshContext(boolean routineFreshContext) {
         this.routineFreshContext = routineFreshContext;
@@ -10530,6 +10616,14 @@ public class AtelierChatService implements RelayInterruptTarget {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setDatedCounts(fr.claudegateway.atelier.releve.DatedCountService service) {
         this.datedCounts = service;
+    }
+
+    /** Les messages déjà envoyés avec un ancien total (F-314 / SF-314-02) ; {@code null} = aucune recherche. */
+    private fr.claudegateway.atelier.releve.SentTotalsService sentTotals;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSentTotals(fr.claudegateway.atelier.releve.SentTotalsService service) {
+        this.sentTotals = service;
     }
 
     /** F-314 : le relevé demandé sur ce {@code bash} est compté et rangé ; sa note passe en tête du résultat. */
@@ -13094,7 +13188,7 @@ public class AtelierChatService implements RelayInterruptTarget {
             catalog.append('\n');
         }
         if (catalog.length() > 0) {
-            subjectCtx.append("--- Skills du projet (lis le fichier pour le mode d'emploi complet) ---\n")
+            subjectCtx.append(SKILLS_HEADER)
                     .append(catalog);
             if (skillPaths.size() > MAX_SKILLS_ANNOUNCED) {
                 subjectCtx.append("… et ").append(skillPaths.size() - MAX_SKILLS_ANNOUNCED)

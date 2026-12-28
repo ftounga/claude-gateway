@@ -94,6 +94,14 @@ public class HostCommandService {
     private final long approvalTtlMs;
     private final ExecutorService executor;
 
+    /** Le dossier d'un sujet à sa première utilisation (F-292 / SF-292-06) ; {@code null} = formes historiques. */
+    private fr.claudegateway.atelier.sujets.SubjectFolderFirstUse subjectFolderFirstUse;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setSubjectFolderFirstUse(fr.claudegateway.atelier.sujets.SubjectFolderFirstUse firstUse) {
+        this.subjectFolderFirstUse = firstUse;
+    }
+
     public HostCommandService(HostCommandRepository repository, WorkspaceRepository workspaceRepository,
             WorkspaceService workspaceService, AtelierPermissionService permissionService,
             RunnerHostService hostService, RunnerStatusService statusService, RunnerToolGateway gateway,
@@ -397,8 +405,15 @@ public class HostCommandService {
                 result = RunnerCallResult.backendError("invalid_input", "Le projet n'existe plus.");
             } else {
                 target = RunnerTargets.of(workspace.get());
-                result = gateway.bashInShell(target, callId(command), command.getCommand(), command.getShell(),
-                        command.getTimeoutMs());
+                RunnerTarget project = target;
+                java.util.function.Supplier<RunnerCallResult> send = () -> gateway.bashInShell(project,
+                        callId(command), command.getCommand(), command.getShell(), command.getTimeoutMs());
+                result = send.get();
+                if (subjectFolderFirstUse != null) {
+                    // F-292 / SF-292-06 : première commande d'un sujet préparé poste éteint.
+                    result = subjectFolderFirstUse.rescue(userId, workspace.get(), project, result, true, send)
+                            .result();
+                }
             }
         } catch (RuntimeException ex) {
             log.warn("Commande du poste non aboutie (commande={}) : {}", id, ex.getMessage());
