@@ -211,4 +211,24 @@ class AtelierChatServiceAttenteTest {
         when(sends.noteFor(eq(userId), any())).thenThrow(new IllegalStateException("base"));
         assertThat(service.withSentMessages(userId, project, "consigne")).isEqualTo("consigne");
     }
+
+    @Test
+    @DisplayName("SF-175-08 : read_blockers est servi à l'agent, y compris en mode plan")
+    void readBlockersIsServed() {
+        when(actionExecutor.read(eq(userId), any(), any())).thenReturn(
+                new TerminalActionToolExecutor.Outcome("Attentes ouvertes : 14", false, null));
+        for (fr.claudegateway.agent.AgentTurnMode mode : fr.claudegateway.agent.AgentTurnMode.values()) {
+            agentProvider.enqueueToolCallWithObject(TerminalActionToolCatalog.READ, "{}");
+            agentProvider.enqueueFinal("ok");
+
+            service.chatStreaming(userId, workspaceId, "où en est-on ?", mode, listener);
+
+            assertThat(agentProvider.messageSnapshots.get(agentProvider.messageSnapshots.size() - 1))
+                    .contains("Attentes ouvertes : 14");
+            assertThat(agentProvider.lastRequest.tools()).extracting(fr.claudegateway.agent.AgentTool::name)
+                    .contains(TerminalActionToolCatalog.READ);
+        }
+        verify(actionExecutor, org.mockito.Mockito.never()).execute(any(), any(), any());
+        assertThat(cards).isEmpty();
+    }
 }

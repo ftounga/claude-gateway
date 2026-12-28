@@ -34,6 +34,7 @@
     "record_blocker": { "scene": "S11", "cible": "S11", "libelle": "Attente posée" },
     "update_blocker": { "scene": "S11", "cible": "S11", "libelle": "Attente mise à jour" },
     "close_blocker": { "scene": "S11", "cible": "S11", "libelle": "Attente levée" },
+    "read_blockers": { "scene": "GENERIQUE", "cible": "GENERIQUE", "libelle": "Relecture des attentes" },
     "email_me": { "scene": "S1", "cible": "S1", "libelle": "Courriel pour vous" },
     "capturer_preuves": { "scene": "S1", "cible": "S1", "libelle": "Preuves capturées" },
     "galerie_images": { "scene": "S1", "cible": "S1", "libelle": "Galerie d'images", "pluriel": "{n} galeries d'images" },

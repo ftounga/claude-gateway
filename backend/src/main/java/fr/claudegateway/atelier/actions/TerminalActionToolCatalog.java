@@ -33,6 +33,9 @@ public class TerminalActionToolCatalog {
     /** Le nom de l'outil de changement d'état (F-175 / SF-175-02). */
     public static final String UPDATE = "update_blocker";
 
+    /** Le nom de l'outil de lecture (F-175 / SF-175-08) : la liste entière, ou une attente en toutes lettres. */
+    public static final String READ = "read_blockers";
+
     /** Le guide ajouté à la consigne quand les outils sont donnés (stable : aucun contenu volatil). */
     public static final String GUIDE = "--- Attentes de l'utilisateur ---\n"
             + "Quand tu butes sur quelque chose que TOI tu ne peux pas faire — il faut contacter "
@@ -57,7 +60,8 @@ public class TerminalActionToolCatalog {
             + "bloc « Attentes ouvertes ». REGARDE-LA AVANT D'INSCRIRE : si l'attente y est déjà, "
             + "n'en crée pas une autre ; si elle est « DEMANDÉ », la demande est partie — NE REDEMANDE "
             + "PAS, propose plutôt une relance si elle tarde. Désigne une attente par sa key, ou par son "
-            + "id quand la liste n'affiche pas de key.\n"
+            + "id quand la liste n'affiche pas de key. Si la liste est coupée ou une ligne abrégée, lis la suite "
+            + "avec read_blockers : ne fais jamais recopier à l'utilisateur ses étapes ou ses attentes.\n"
             + "CE QUE LE RÉSULTAT TE DIT : « inscrite » (c'est neuf), « déjà inscrite » (elle attend "
             + "déjà — n'en reparle pas), « déjà demandé » (on attend la réponse), « annulée par "
             + "l'utilisateur » (il a dit non : NE REDEMANDE PAS, contourne ou explique ce qui restera "
@@ -97,7 +101,7 @@ public class TerminalActionToolCatalog {
 
     /** Vrai si ce nom d'outil est l'un de ceux des actions du terminal. */
     public static boolean isTerminalActionTool(String tool) {
-        return RECORD.equals(tool) || CLOSE.equals(tool) || UPDATE.equals(tool);
+        return RECORD.equals(tool) || CLOSE.equals(tool) || UPDATE.equals(tool) || READ.equals(tool);
     }
 
     /**
@@ -123,12 +127,12 @@ public class TerminalActionToolCatalog {
     /**
      * Les outils à donner à l'agent pour ce tour, ou <b>la liste vide</b>.
      *
-     * <p>Les deux vont <b>ensemble</b> : donner de quoi inscrire sans donner de quoi fermer
+     * <p>Ils vont <b>ensemble</b> : donner de quoi inscrire sans donner de quoi fermer
      * remplirait une liste que rien ne viderait.</p>
      */
     public List<AgentTool> toolsFor(UUID userId, Workspace workspace) {
         return isOpenFor(userId, workspace)
-                ? List.of(definition(), updateDefinition(), closeDefinition())
+                ? List.of(definition(), updateDefinition(), closeDefinition(), readDefinition())
                 : List.of();
     }
 
@@ -231,5 +235,25 @@ public class TerminalActionToolCatalog {
                                 "due_date", DUE_PROPERTY),
                         "required", List.of("status")));
     }
-}
 
+    /** La définition de l'outil de lecture (F-175 / SF-175-08) — lecture seule. */
+    static AgentTool readDefinition() {
+        return new AgentTool(READ,
+                "Lit les attentes et étapes OUVERTES en toutes lettres : une seule (key ou id), ou toutes celles de "
+                        + "ce terminal, ou de tout le poste. À utiliser quand la liste jointe au message est coupée ou "
+                        + "abrégée, plutôt que de demander à l'utilisateur. Lecture seule.",
+                Map.of("type", "object",
+                        "properties", Map.of(
+                                "key", Map.of("type", "string",
+                                        "description", "La clé d'une attente, pour la lire seule."),
+                                "id", Map.of("type", "string",
+                                        "description", "Son identifiant, quand la liste n'affiche pas de key."),
+                                "scope", Map.of("type", "string",
+                                        "description", "TERMINAL (défaut) : ce terminal ; POSTE : tout le poste.",
+                                        "enum", List.of("TERMINAL", "POSTE")),
+                                "from", Map.of("type", "integer",
+                                        "description", "Rang de la première attente à rendre (1 par défaut), pour "
+                                                + "lire la page suivante.")),
+                        "required", List.of()));
+    }
+}

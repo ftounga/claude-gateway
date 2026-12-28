@@ -1109,6 +1109,8 @@ public class AtelierChatService implements RelayInterruptTarget {
     private static final java.util.Set<String> ANSWER_PLAN_TOOLS =
             java.util.Set.of("read_file", "list_files", "search_files", "grep", "glob", "explore",
                     "set_plan", "recall", "demander", "carte_chercher",
+                    // F-175 / SF-175-08 : relire les attentes ouvertes ne change rien.
+                    fr.claudegateway.atelier.actions.TerminalActionToolCatalog.READ,
                     fr.claudegateway.atelier.video.VideoToolCatalog.IMAGES,
                     fr.claudegateway.atelier.video.VideoToolCatalog.STATUS,
                     // F-214 / SF-214-01 : lire les retours à la seconde d'une vidéo, en lecture seule.
@@ -8058,6 +8060,8 @@ public class AtelierChatService implements RelayInterruptTarget {
                             turnContext(userId, workspace, userWordsOfTurn)); // F-261 : user_words cités
             case fr.claudegateway.atelier.actions.TerminalActionToolCatalog.UPDATE ->
                     terminalActionToolExecutor.update(userId, workspace, call.input());
+            case fr.claudegateway.atelier.actions.TerminalActionToolCatalog.READ -> // SF-175-08 : lecture seule
+                    terminalActionToolExecutor.read(userId, workspace, call.input());
             default -> terminalActionToolExecutor.execute(userId, workspace, call.input());
         };
         if (!outcome.error() && outcome.card() != null) {
