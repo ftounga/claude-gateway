@@ -1242,6 +1242,12 @@
             }
           </div>
         }
+        <!-- CE QUI A ÉTÉ NOTÉ, ET OÙ (F-311 / SF-311-04) : une ligne d'information, aucun geste. -->
+        @if (decisionNotes.of(message.id); as noted) {
+          @if (noted.length > 0) {
+            <app-terminal-decision-notes [notes]="noted"></app-terminal-decision-notes>
+          }
+        }
         @if (message.cost) {
           <p class="terminal-cost">{{ costLabel(message.cost) }}</p>
         }

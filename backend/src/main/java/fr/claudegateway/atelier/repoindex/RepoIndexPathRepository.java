@@ -19,6 +19,9 @@ public interface RepoIndexPathRepository extends JpaRepository<RepoIndexEntry, U
 
     boolean existsByUserIdAndWorkspaceId(UUID userId, UUID workspaceId);
 
+    /** L'index a-t-il été lu sur CE poste (F-292 / SF-292-06) ? */
+    boolean existsByUserIdAndWorkspaceIdAndHostId(UUID userId, UUID workspaceId, UUID hostId);
+
     /** Purge à la suppression du compte : l'index ne survit pas à son propriétaire. */
     void deleteByUserId(UUID userId);
 
