@@ -49,4 +49,24 @@ public final class ReunionDtos {
     public record PrepareResult(UUID workspaceId, String subjectName, boolean started, String code,
             String message) {
     }
+
+    /** Une question posée en réunion ; sans sujet, tous ceux qui ont une fiche (les 12 plus récentes). */
+    public record AskRequest(String question, List<UUID> workspaceIds) {
+    }
+
+    /** D'où vient une réponse : {@code FICHE}, {@code STATE} (repli) ou {@code AUCUNE} (rien à lire). */
+    public record SourceView(UUID workspaceId, String subjectName, String kind, OffsetDateTime at, boolean ofToday) {
+    }
+
+    /**
+     * Une réponse en réunion.
+     *
+     * @param found   faux quand la réponse dit « Pas dans la fiche »
+     * @param sources ce qui a été lu, sujet par sujet
+     * @param notices ce qui affaiblit la réponse (fiche ancienne, repli, nombre introuvable…), à lire avant d'affirmer
+     * @param costEur son coût en euros, ou {@code null} (clé personnelle, coût non établi)
+     */
+    public record AnswerView(String answer, boolean found, OffsetDateTime askedAt, List<SourceView> sources,
+            List<String> notices, BigDecimal costEur, long durationMs) {
+    }
 }

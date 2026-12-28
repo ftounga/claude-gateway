@@ -3,11 +3,13 @@ package fr.claudegateway.reunion;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -110,7 +112,7 @@ public class MeetingBriefService {
         if (RoutineSlots.parseTime(time).isEmpty()) {
             throw new InvalidReunionRequestException("L'heure s'écrit HH:mm (ex. 07:30).");
         }
-        Set<UUID> checked = requireSubjects(userId, workspaceIds);
+        Set<UUID> checked = requireIds(userId, workspaceIds);
         for (Workspace workspace : capableSubjects(userId)) {
             UUID id = workspace.getId();
             Optional<RoutineView> routine = briefRoutine(userId, id);
@@ -136,7 +138,7 @@ public class MeetingBriefService {
      * partent quand même.
      */
     public List<PrepareResult> prepare(UUID userId, List<UUID> workspaceIds) {
-        Set<UUID> ids = requireSubjects(userId, workspaceIds);
+        Set<UUID> ids = requireIds(userId, workspaceIds);
         if (ids.isEmpty()) {
             throw new InvalidReunionRequestException("Cochez au moins un sujet.");
         }
@@ -189,7 +191,7 @@ public class MeetingBriefService {
     }
 
     /** Les sujets demandés, dédoublonnés : possédés (sinon 404) et capables de porter une routine (sinon 400). */
-    private Set<UUID> requireSubjects(UUID userId, List<UUID> workspaceIds) {
+    private Set<UUID> requireIds(UUID userId, Collection<UUID> workspaceIds) {
         if (workspaceIds == null) {
             throw new InvalidReunionRequestException("La liste des sujets est obligatoire.");
         }
@@ -206,6 +208,15 @@ public class MeetingBriefService {
             }
         }
         return ids;
+    }
+
+    /** Les sujets demandés, dans l'ordre : possédés (sinon 404) et sur poste (sinon 400). */
+    @Transactional(readOnly = true)
+    public List<SubjectView> requireSubjects(UUID userId, Collection<UUID> workspaceIds) {
+        Set<UUID> ids = requireIds(userId, workspaceIds);
+        Map<UUID, SubjectView> known = new HashMap<>();
+        subjects(userId).forEach(subject -> known.put(subject.workspaceId(), subject));
+        return ids.stream().map(known::get).filter(Objects::nonNull).toList();
     }
 
     private List<Workspace> capableSubjects(UUID userId) {

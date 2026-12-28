@@ -41,6 +41,7 @@ import fr.claudegateway.user.UserRole;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@org.springframework.context.annotation.Import(fr.claudegateway.agent.StubAiAgentProviderTestConfig.class)
 class ReunionApiIntegrationTest {
 
     @Autowired private MockMvc mockMvc;
@@ -51,6 +52,8 @@ class ReunionApiIntegrationTest {
     @Autowired private SubjectRoutineRepository routineRepository;
     @Autowired private MeetingBriefRepository briefRepository;
     @Autowired private MeetingBriefCapture capture;
+    @Autowired private fr.claudegateway.agent.StubAiAgentProvider aiProvider;
+    @Autowired private fr.claudegateway.atelier.promptsource.PromptSourceFileRepository promptSources;
     @Autowired private fr.claudegateway.account.AccountService accountService;
 
     private User alice;
@@ -214,5 +217,50 @@ class ReunionApiIntegrationTest {
         mockMvc.perform(as(get("/api/reunion/briefs"), carol)).andExpect(status().isForbidden());
         mockMvc.perform(as(put("/api/reunion/schedule"), carol).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"workspaceIds\":[]}")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void askAnswersFromTheCallersBriefsOnly() throws Exception {
+        aiProvider.reset();
+        capture.capture(alice.getId(), paiement, null, "```fiche-reunion\n# paiement\n- 42 tickets (18/12, Jira)\n```");
+        capture.capture(bob.getId(), bobSubject, null, "```fiche-reunion\n# secret de bob\n```");
+        aiProvider.enqueueFinal("42 tickets (fait du 18/12).");
+
+        mockMvc.perform(as(post("/api/reunion/ask"), aliceToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Combien de tickets ?\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("42 tickets (fait du 18/12)."))
+                .andExpect(jsonPath("$.found").value(true))
+                .andExpect(jsonPath("$.sources.length()").value(1))
+                .andExpect(jsonPath("$.sources[0].kind").value("FICHE"))
+                .andExpect(jsonPath("$.sources[0].ofToday").value(true));
+        assertThat(String.valueOf(aiProvider.lastRequest.messages())).contains("42 tickets").doesNotContain("secret de bob");
+
+        aiProvider.reset();
+        mockMvc.perform(as(post("/api/reunion/ask"), aliceToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Et chez Bob ?\",\"workspaceIds\":[\"" + bobSubject.getId() + "\"]}"))
+                .andExpect(status().isNotFound());
+        assertThat(aiProvider.lastRequest).isNull();
+    }
+
+    @Test
+    void askFallsBackToTheStateFileAndRefusesAnEmptyQuestionOrAUserWithoutRight() throws Exception {
+        aiProvider.reset();
+        promptSources.save(fr.claudegateway.atelier.promptsource.PromptSourceFile.builder().userId(alice.getId())
+                .hostId(securite.getHostId()).workspaceId(securite.getId()).path("STATE.md")
+                .content("- audit prévu (17/12)").digest("d").observedAt(OffsetDateTime.now()).build());
+        aiProvider.enqueueFinal("D'après STATE.md : audit prévu (fait du 17/12).");
+
+        mockMvc.perform(as(post("/api/reunion/ask"), aliceToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\"Et l'audit ?\",\"workspaceIds\":[\"" + securite.getId() + "\"]}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sources[0].kind").value("STATE"))
+                .andExpect(jsonPath("$.notices[0]").value(org.hamcrest.Matchers.containsString("STATE.md lu le")));
+        mockMvc.perform(as(post("/api/reunion/ask"), aliceToken).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"question\":\" \"}"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.error").value("reunion_invalid"));
+        String carol = jwtService.generateToken(user("carole", UserRole.USER));
+        mockMvc.perform(as(post("/api/reunion/ask"), carol).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"question\":\"ok ?\"}")).andExpect(status().isForbidden());
     }
 }

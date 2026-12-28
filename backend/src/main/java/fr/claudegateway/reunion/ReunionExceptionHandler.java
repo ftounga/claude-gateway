@@ -13,6 +13,7 @@ import fr.claudegateway.atelier.routine.RoutineExceptions.RoutineException;
 import fr.claudegateway.atelier.routine.RoutineExceptions.RoutineNotFoundException;
 import fr.claudegateway.atelier.routine.RoutineExceptions.RoutineUnsupportedException;
 import fr.claudegateway.reunion.ReunionExceptions.InvalidReunionRequestException;
+import fr.claudegateway.reunion.ReunionExceptions.ReunionAnswerException;
 import fr.claudegateway.shared.error.ErrorResponse;
 
 /**
@@ -26,6 +27,11 @@ public class ReunionExceptionHandler {
     @ExceptionHandler(InvalidReunionRequestException.class)
     ResponseEntity<ErrorResponse> invalid(InvalidReunionRequestException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(new ErrorResponse("reunion_invalid", ex.getMessage()));
+    }
+
+    @ExceptionHandler(ReunionAnswerException.class)
+    ResponseEntity<ErrorResponse> noAnswer(ReunionAnswerException ex) {
+        return ResponseEntity.status(ex.status()).body(new ErrorResponse(ex.code(), ex.getMessage()));
     }
 
     @ExceptionHandler({InvalidRoutineException.class, RoutineUnsupportedException.class})
