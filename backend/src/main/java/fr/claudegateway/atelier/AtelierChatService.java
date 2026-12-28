@@ -2073,6 +2073,14 @@ public class AtelierChatService implements RelayInterruptTarget {
         }
     }
 
+    /** La fiche réunion captée à la fin du tour (F-306 / SF-306-01) ; {@code null} pour les formes historiques. */
+    private fr.claudegateway.reunion.MeetingBriefCapture meetingBriefCapture;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setMeetingBriefCapture(fr.claudegateway.reunion.MeetingBriefCapture capture) {
+        this.meetingBriefCapture = capture;
+    }
+
     /** Les messages marqués envoyés (F-211 / SF-211-01) ; {@code null} pour les formes historiques. */
     private fr.claudegateway.atelier.sends.MessageBlockSendService messageBlockSends;
 
@@ -5527,6 +5535,10 @@ public class AtelierChatService implements RelayInterruptTarget {
         // F-162 / SF-162-06 : embed la réponse de l'assistant pour le rappel sémantique — asynchrone,
         // best-effort (NONE par défaut ⇒ ne fait rien).
         embedForRecall(assistant);
+        // F-306 / SF-306-01 : une fiche réunion (bloc ```fiche-reunion) est rangée pour l'écran /reunion. Best-effort.
+        if (meetingBriefCapture != null && assistant != null) {
+            meetingBriefCapture.capture(userId, workspace, assistant.getId(), reply);
+        }
         // F-247 / SF-247-04 (Z1) — les sorties d'outils du tour partent à l'extraction d'état : une soumission en
         // mémoire, le travail s'insère dans la file durable sur un fil de remise. Jamais bloquant.
         if (jarvis != null) {
