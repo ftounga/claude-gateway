@@ -29,7 +29,7 @@ nouvel appareil — y compris le Chrome d'un poste client —, lui donne son bad
   échéance = maintenant + 10 min, QR code SVG de l'URL (ZXing, correction M, un seul `<path>`).
 - **`GET /api/devices/enroll/<jeton>`** (sans session) : jeton connu, jamais utilisé, non expiré → page minimale
   « Approuver cet appareil » (aucun nom, aucune marque, aucune méta d'aperçu, aucun script ; `Cache-Control:
-  no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`) avec l'heure d'échéance. **Ne consomme rien.**
+  no-store`, `Referrer-Policy: strict-origin` depuis SF-289-06, `X-Robots-Tag: noindex`) avec l'heure d'échéance. **Ne consomme rien.**
 - **`POST /api/devices/enroll/<jeton>`** (le bouton de la page) : consommation **atomique** (une seule requête
   gagne) → badge posé pour le **compte émetteur** (origine `LINK`) → `303 Location: /`.
 - **`GET|POST /api/devices/recover/<code>`** : idem avec le code de secours en vigueur (mode actif) ; le badge est

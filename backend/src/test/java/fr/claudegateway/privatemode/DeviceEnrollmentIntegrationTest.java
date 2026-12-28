@@ -16,6 +16,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -54,6 +55,8 @@ class DeviceEnrollmentIntegrationTest {
     @Autowired private PrivateModeSettingsRepository settingsRepository;
     @Autowired private PrivateModeService modeService;
     @Autowired private JwtService jwtService;
+
+    @Value("${app.frontend-url:http://localhost:4200}") private String frontendUrl;
 
     private User admin;
     private String adminToken;
@@ -225,5 +228,33 @@ class DeviceEnrollmentIntegrationTest {
                 .andReturn().getResponse();
         assertThat(response.getStatus()).isEqualTo(404);
         assertThat(response.getContentAsString()).isEqualTo(NeutralNotFound.BODY);
+    }
+
+    @Test
+    @DisplayName("SF-289-06 — le bouton passe comme dans un navigateur : page sans no-referrer, POST avec Origin")
+    void approvalWorksWithBrowserOrigin() throws Exception {
+        for (String path : List.of(issueLink(adminToken, adminBadge), "/api/devices/recover/" + recoveryCode)) {
+            MockHttpServletResponse page = mockMvc.perform(internet(get(path))).andExpect(status().isOk())
+                    .andReturn().getResponse();
+            // no-referrer ferait envoyer « Origin: null » : 403 CORS, rendu en 404 neutre (constaté le 2026-12-28).
+            assertThat(page.getHeader("Referrer-Policy")).isEqualTo("strict-origin");
+            assertThat(page.getContentAsString()).contains("name=\"referrer\" content=\"strict-origin\"")
+                    .doesNotContain("no-referrer");
+
+            MvcResult approved = mockMvc.perform(internet(post(path)).header(HttpHeaders.ORIGIN, frontendUrl))
+                    .andExpect(status().isSeeOther()).andReturn();
+            assertThat(cookieOf(approved).getValue()).isNotBlank();
+        }
+    }
+
+    @Test
+    @DisplayName("SF-289-06 — une origine étrangère ou opaque reste refusée et ne consomme pas le lien")
+    void foreignOriginIsStillRefused() throws Exception {
+        String path = issueLink(adminToken, adminBadge);
+        for (String origin : List.of("null", "https://exemple.invalid")) {
+            assertNeutral(mockMvc.perform(internet(post(path)).header(HttpHeaders.ORIGIN, origin)).andReturn());
+        }
+        mockMvc.perform(internet(post(path)).header(HttpHeaders.ORIGIN, frontendUrl))
+                .andExpect(status().isSeeOther());
     }
 }
