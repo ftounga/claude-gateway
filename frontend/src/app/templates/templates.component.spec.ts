@@ -11,6 +11,11 @@ import { TemplatesService } from '../core/services/templates.service';
 import { TemplateResponse } from '../core/models/template.models';
 
 describe('TemplatesComponent', () => {
+  // Rend le vrai presse-papiers (porté par le prototype) : un faux laissé en place casse les suites suivantes.
+  afterEach(() => {
+    delete (navigator as unknown as { clipboard?: unknown }).clipboard;
+  });
+
   let fixture: ComponentFixture<TemplatesComponent>;
   let component: TemplatesComponent;
   let service: jasmine.SpyObj<TemplatesService>;
