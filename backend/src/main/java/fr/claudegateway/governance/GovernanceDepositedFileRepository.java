@@ -23,6 +23,9 @@ public interface GovernanceDepositedFileRepository
     List<GovernanceDepositedFile> findByUserIdAndHostIdAndPackageId(UUID userId, UUID hostId,
             UUID packageId);
 
+    /** Un fichier a-t-il été écrit dans le dossier de ce sujet, sur ce poste (F-292 / SF-292-06) ? */
+    boolean existsByUserIdAndHostIdAndWorkspaceId(UUID userId, UUID hostId, UUID workspaceId);
+
     /** Nettoyage à la suppression d'un poste : une empreinte sans machine ne dit plus rien. */
     void deleteByUserIdAndHostId(UUID userId, UUID hostId);
 }
