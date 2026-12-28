@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+        xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+        xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+            http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.27.xsd">
+
+    <!--
+      F-315 / SF-315-01 - LA PART D'ECRITURE DE CACHE FACTUREE A 5 MINUTES.
+
+      cache_write_short_tokens : part de cache_write_tokens ecrite pour 5 minutes (1,25x l'entree, contre 2x en 1 h),
+                                 telle que le fournisseur la rapporte. Deja comprise dans cache_write_tokens.
+
+      Colonnes NULLABLES, sans valeur par defaut (NULL = ligne d'avant F-315, tout en 1 h) : compatibles avec un
+      rollout a deux versions. Des nombres seulement. Rollback : les colonnes se retirent.
+    -->
+
+    <changeSet id="315-01-cache-write-short-tokens" author="claude-gateway">
+        <addColumn tableName="usage_turns">
+            <column name="cache_write_short_tokens" type="bigint"/>
+        </addColumn>
+        <addColumn tableName="atelier_turn_measures">
+            <column name="cache_write_short_tokens" type="bigint"/>
+        </addColumn>
+        <rollback>
+            <dropColumn tableName="usage_turns" columnName="cache_write_short_tokens"/>
+            <dropColumn tableName="atelier_turn_measures" columnName="cache_write_short_tokens"/>
+        </rollback>
+    </changeSet>
+
+</databaseChangeLog>

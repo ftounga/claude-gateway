@@ -508,6 +508,14 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   rappel quotidien des chantiers dormants (récapitulatif F-185, événement `CHANTIERS_DORMANT`), toujours sous
   `user_id`. Purge : cascade au terminal.
 
+- **dated_counts** — **les relevés datés** (F-314 / SF-314-01, migration `314-01`) : `id (uuid)`, `user_id (NOT NULL)`,
+  `workspace_id (FK workspaces ON DELETE CASCADE)`, `host_id` (sans FK), `subject (≤ 200)` — ce qui est compté —,
+  `criteria (≤ 1 000)`, `command`, `total` — **calculé par la passerelle** depuis les lignes de la commande —,
+  `elements` (JSON `[{e, g}]`, 5 000 au plus, secrets masqués), `change_kind (FIRST|SAME|EVOLUTION|METHOD)`, `taken_at`.
+  Jamais modifiée après coup. Index `(user_id, host_id, taken_at)` et `(user_id, workspace_id, taken_at)`. Écrite par
+  `bash` avec le paramètre `releve` ; lue au relevé suivant et par le contrôle des totaux d'un message, toujours sous
+  `user_id`, puis le poste. Purge : cascade au terminal.
+
 - **message_block_sends** — **les encarts mail/message marqués envoyés** (F-211 / SF-211-01, migration
   `167`) : `id (uuid)`, `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`,
   `message_id (FK atelier_messages ON DELETE CASCADE)`, `block_index (int)` — rang du bloc mail/message
@@ -519,6 +527,14 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   /workspaces/{id}/messages/{messageId}/sends/{index}` après `requireOwned`, sous `(user_id,
   workspace_id)`. Alimente la note de tour « Messages marqués envoyés » (consigne du tour, jamais le
   système). Purge : cascade au terminal et au message.
+
+- **message_reviews** — **la relecture indépendante des encarts mail/message** (F-313 / SF-313-01, migration `313-01`) :
+  `id (uuid)`, `user_id (NOT NULL)`, `workspace_id (FK workspaces ON DELETE CASCADE)`, `message_id (FK atelier_messages
+  ON DELETE CASCADE)`, `block_index (int)`, `status (EN_COURS|RELU|NON_RELU)`, `reason` (cause d'une non-relecture),
+  `verdict (CONTREDIT|NON_SOUTENU|RESERVE_ABSENTE|RIEN)`, `findings` (constats cités, JSON), `findings_count`,
+  `discarded_count`, `mode (OBSERVATION|ACTIF)`, `model`, `prompt_version`, `evidence_*`, jetons, `provider_cost_usd`,
+  `duration_ms`, `created_at`, `finished_at`. Unique `(message_id, block_index)`. Le message n'est jamais modifié.
+  Isolation : toute lecture filtre `(user_id, workspace_id)`.
 
 - **generated_documents** / **generated_document_versions** — **l'espace Documents du sujet** (F-281 / SF-281-01,
   migration `281-01`) : `generated_documents` = `id`, `user_id (FK users ON DELETE CASCADE)`, `workspace_id (FK
@@ -620,7 +636,7 @@ cert-manager). RDS PostgreSQL partagé avec legalcase, base dédiée `claudegate
   **Append-only** : une ligne par tour facturé, jamais modifiée, effacée seulement avec le compte.
   - `usage_turns` : `id (uuid)`, `user_id (uuid, NOT NULL)`, `workspace_id (uuid, nullable)`,
     `host_id (uuid, nullable)`, `input_tokens (bigint, défaut 0)`, `output_tokens (bigint, défaut 0)`,
-    `cache_read_tokens (bigint, défaut 0)`, `cache_write_tokens (bigint, défaut 0)`,
+    `cache_read_tokens (bigint, défaut 0)`, `cache_write_tokens (bigint, défaut 0)`, `cache_write_short_tokens (bigint, null : part écrite pour 5 min, F-315)`,
     `provider_cost_usd (numeric(12,6), nullable)`, `cost_source (varchar(16), nullable)`,
     `model (varchar(64), nullable)`, `pricing_version (varchar(32), nullable)`,
     `pricing_fallback (boolean, défaut false)`, `web_search_requests (bigint, défaut 0)`,

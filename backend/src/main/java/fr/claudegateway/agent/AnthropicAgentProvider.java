@@ -94,10 +94,21 @@ public class AnthropicAgentProvider implements AiAgentProvider {
      * <p><b>Impact qualité strictement nul</b> : mêmes octets, même préfixe, même contexte vu par le
      * modèle — seule la facturation change (cache-read au lieu de cache-creation). Le champ
      * {@code ttl} est <b>GA</b> : aucun en-tête beta n'est requis (l'ancien
-     * {@code extended-cache-ttl-2025-04-11} n'a plus cours). Les deux marqueurs portant le même TTL,
-     * la règle « TTL long avant TTL court » est trivialement respectée.</p>
+     * {@code extended-cache-ttl-2025-04-11} n'a plus cours). Il reste celui des outils, de la consigne et
+     * des conversations aux appels espacés.</p>
      */
     private static final Map<String, Object> CACHE_CONTROL = Map.of("type", "ephemeral", "ttl", "1h");
+    /**
+     * Marqueur <b>court</b> (5 minutes, la durée par défaut du fournisseur : aucun {@code ttl} écrit, forme acceptée
+     * par tous les modèles et par Bedrock) — F-315 / SF-315-01. Réservé aux <b>messages</b> d'une conversation aux
+     * appels rapprochés ({@link AgentCallShape#closeCalls()}) : l'écriture y coûte 1,25× l'entrée au lieu de 2×, et
+     * chaque lecture relance les 5 minutes. Le fournisseur exige que les durées longues <b>précèdent</b> les courtes :
+     * outils puis consigne (1 h) sont rendus avant les messages, l'ordre est donc tenu par construction.
+     */
+    private static final Map<String, Object> SHORT_CACHE_CONTROL = Map.of("type", "ephemeral");
+    /** L'absence de ventilation des écritures courtes n'est signalée qu'une fois par processus (SF-315-01). */
+    private static final java.util.concurrent.atomic.AtomicBoolean MISSING_BREAKDOWN_LOGGED =
+            new java.util.concurrent.atomic.AtomicBoolean();
     /**
      * Modèles qui <b>refusent</b> {@code thinking: {type: "disabled"}} et n'acceptent l'extinction que sous la forme
      * {@code between_tools} (F-235 / SF-235-01, D2 — relevé de la référence fournisseur, novembre 2026). Les autres
@@ -315,7 +326,8 @@ public class AnthropicAgentProvider implements AiAgentProvider {
                         a.fullPriceInputTokens() + a.cacheReadTokens() + a.cacheWriteTokens()
                                 + b.fullPriceInputTokens() + b.cacheReadTokens() + b.cacheWriteTokens(),
                         a.outputTokens() + b.outputTokens(), a.cacheReadTokens() + b.cacheReadTokens(),
-                        a.cacheWriteTokens() + b.cacheWriteTokens());
+                        a.cacheWriteTokens() + b.cacheWriteTokens(),
+                        a.cacheWriteShortTokens() + b.cacheWriteShortTokens());
             }
         }
     }
@@ -464,6 +476,15 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             this(apiKey, body, contextEditing, perMessageEffort, extraBetas, model, progressUpdates,
                     streamedMaxTokens, reasoningActive, new java.util.concurrent.atomic.AtomicReference<>());
         }
+
+        /** Vrai si un marqueur court a été posé sur les messages (F-315 / SF-315-01). */
+        boolean shortMessageCache() {
+            return body.get("messages") instanceof List<?> messages && messages.stream()
+                    .filter(Map.class::isInstance).map(m -> ((Map<?, ?>) m).get("content"))
+                    .filter(List.class::isInstance).flatMap(c -> ((List<?>) c).stream())
+                    .anyMatch(b -> b instanceof Map<?, ?> block
+                            && SHORT_CACHE_CONTROL.equals(block.get("cache_control")));
+        }
     }
 
     /**
@@ -480,7 +501,9 @@ public class AnthropicAgentProvider implements AiAgentProvider {
         body.put("model", request.model());
         AgentCallShape shape = request.shape();
         body.put("max_tokens", shape.maxTokens() != null ? shape.maxTokens() : properties.agentMaxTokens());
-        body.put("messages", toApiMessages(request.messages(), shape.cacheLastMessage()));
+        // F-315 / SF-315-01 : outils et consigne en 1 h ; messages en 5 min quand les appels se suivent de près.
+        body.put("messages", toApiMessages(request.messages(), shape.cacheLastMessage(),
+                shape.closeCalls() && features.shortMessageCache() ? SHORT_CACHE_CONTROL : CACHE_CONTROL));
         if (StringUtils.hasText(request.system())) {
             // Forme « liste de blocs » : seule forme qui accepte un `cache_control`. Le contenu est
             // inchangé. L'ordre de rendu du fournisseur étant tools -> system -> messages, ce
@@ -915,7 +938,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
         int cacheRead = state.usage.path("cache_read_input_tokens").asInt(0);
         int cacheWrite = state.usage.path("cache_creation_input_tokens").asInt(0);
         AgentTurn.ModelUsage usage = new AgentTurn.ModelUsage(prepared.model(), input,
-                detector.producedTokens(now), cacheRead, cacheWrite);
+                detector.producedTokens(now), cacheRead, cacheWrite, shortCacheWrite(state.usage));
         throw new RunawayCut(usage, input + cacheRead + cacheWrite, detector.diagnostic(now));
     }
 
@@ -1272,6 +1295,11 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             copyIntField(source, target, "input_tokens");
             copyIntField(source, target, "cache_creation_input_tokens");
             copyIntField(source, target, "cache_read_input_tokens");
+            // F-315 / SF-315-01 : la ventilation par durée, sans laquelle le coût serait compté au tarif long.
+            JsonNode creation = source.path("cache_creation");
+            if (creation.isObject()) {
+                target.set("cache_creation", creation.deepCopy());
+            }
         }
         // La sortie est portée par les deux événements ; celle de `message_delta` (cumulée) prime.
         copyIntField(source, target, "output_tokens");
@@ -1504,7 +1532,8 @@ public class AnthropicAgentProvider implements AiAgentProvider {
      * toutes les suivantes relisent le segment à une fraction du prix (D2). Sur un tour de 30
      * itérations, chaque segment est écrit une fois et relu jusqu'à 29 fois.</p>
      */
-    private List<Map<String, Object>> toApiMessages(List<AgentMessage> rawMessages, boolean cacheLast) {
+    private List<Map<String, Object>> toApiMessages(List<AgentMessage> rawMessages, boolean cacheLast,
+            Map<String, Object> marker) {
         // Point de passage UNIQUE vers le fournisseur (F-117 / SF-117-08) : la séquence est assainie
         // ICI, avant tout envoi (streamé, non streamé, synthèse, exploration, compaction), pour être
         // toujours structurellement valide — alternance stricte, démarrage sur `user`, pas de bloc
@@ -1543,7 +1572,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             for (int j = 0; j < message.content().size(); j++) {
                 Map<String, Object> block = toApiBlock(message.content().get(j));
                 if (marked && j == message.content().size() - 1) {
-                    block = cached(block);
+                    block = cached(block, marker);
                 }
                 blocks.add(block);
             }
@@ -1564,8 +1593,12 @@ public class AnthropicAgentProvider implements AiAgentProvider {
 
         /** Copie d'un bloc portant le marqueur de cache. Le bloc d'origine reste immuable. */
     private static Map<String, Object> cached(Map<String, Object> block) {
+        return cached(block, CACHE_CONTROL);
+    }
+
+    private static Map<String, Object> cached(Map<String, Object> block, Map<String, Object> marker) {
         Map<String, Object> marked = new HashMap<>(block);
-        marked.put("cache_control", CACHE_CONTROL);
+        marked.put("cache_control", marker);
         return marked;
     }
 
@@ -1631,6 +1664,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
     }
 
     private AgentTurn toTurn(JsonNode response, Prepared prepared) {
+        warnMissingBreakdown(response, prepared);
         return toTurn(response, prepared.model(), prepared.progressUpdates(), prepared.refusal())
                 .withDiagnostics(callDiagnostics(response, prepared.body()));
     }
@@ -1871,7 +1905,7 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             int read = usage.path("cache_read_input_tokens").asInt(0);
             int write = usage.path("cache_creation_input_tokens").asInt(0);
             return new UsageReading(input, output, read, write,
-                    List.of(new AgentTurn.ModelUsage(single, input, output, read, write)));
+                    List.of(new AgentTurn.ModelUsage(single, input, output, read, write, shortCacheWrite(usage))));
         }
         int input = 0;
         int output = 0;
@@ -1888,7 +1922,10 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             AgentTurn.ModelUsage part = new AgentTurn.ModelUsage(model,
                     entry.path("input_tokens").asInt(0), entry.path("output_tokens").asInt(0),
                     entry.path("cache_read_input_tokens").asInt(0),
-                    entry.path("cache_creation_input_tokens").asInt(0));
+                    entry.path("cache_creation_input_tokens").asInt(0),
+                    // Tentative unique sans sa propre ventilation : celle du premier niveau est la sienne.
+                    shortCacheWrite(iterations.size() == 1 && !entry.path("cache_creation").isObject()
+                            ? usage : entry));
             parts.add(part);
             input += part.fullPriceInputTokens();
             output += part.outputTokens();
@@ -1896,6 +1933,24 @@ public class AnthropicAgentProvider implements AiAgentProvider {
             write += part.cacheWriteTokens();
         }
         return new UsageReading(input, output, read, write, parts);
+    }
+
+    /** Écriture de cache <b>réellement facturée</b> à la durée de 5 minutes (F-315 / SF-315-01), 0 si non ventilée. */
+    private static int shortCacheWrite(JsonNode usage) {
+        return usage.path("cache_creation").path("ephemeral_5m_input_tokens").asInt(0);
+    }
+
+    /**
+     * Un cache court a été demandé, une écriture est rapportée, mais pas sa durée : le coût est alors compté au tarif
+     * long (surévalué, jamais sous-évalué). Dit une fois : la mesure de F-315 ne vaudrait rien sans ce champ.
+     */
+    private static void warnMissingBreakdown(JsonNode response, Prepared prepared) {
+        JsonNode usage = response == null ? null : response.path("usage");
+        if (prepared.shortMessageCache() && usage != null && usage.path("cache_creation_input_tokens").asInt(0) > 0
+                && !usage.path("cache_creation").isObject() && !usage.path("iterations").isArray()
+                && MISSING_BREAKDOWN_LOGGED.compareAndSet(false, true)) {
+            log.warn("Écriture de cache rapportée sans sa durée (modèle={}) : comptée au tarif 1 h.", prepared.model());
+        }
     }
 
     /** Position du dernier bloc {@code fallback}, ou {@code -1} (F-172 / SF-172-02). */

@@ -49,6 +49,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  *                       {@code APP_AGENT_REFUSAL_RETRY}, défaut {@code true}
  * @param refusalRetryModel modèle de la relance quand le fournisseur n'en recommande aucun
  *                       ({@code stop_details.recommended_model} absent), défaut {@code claude-opus-4-8}
+ * @param messageCacheTtl durée de cache des MESSAGES de la boucle du terminal (F-315 / SF-315-01) —
+ *                       {@code APP_AGENT_MESSAGE_CACHE_TTL} : {@code 5m} (défaut, écriture à 1,25× l'entrée) ou
+ *                       {@code 1h} (retour arrière, 2×). Toute autre valeur vaut {@code 1h}. Les outils et la
+ *                       consigne restent en 1 h dans les deux cas
  */
 @ConfigurationProperties(prefix = "app.agent.api-features")
 public record AgentApiFeaturesProperties(
@@ -65,8 +69,11 @@ public record AgentApiFeaturesProperties(
         Integer runawayTokensPerSecond,
         Boolean refusalRetry,
         String refusalRetryModel,
-        Boolean cacheDiagnostics) {
+        Boolean cacheDiagnostics,
+        String messageCacheTtl) {
 
+    static final String SHORT_CACHE_TTL = "5m";
+    static final String LONG_CACHE_TTL = "1h";
     static final int DEFAULT_STREAMED_MAX_TOKENS = 32_768;
     static final int DEFAULT_ESCALATED_MAX_TOKENS = 65_536;
     static final String DEFAULT_EFFORT = "high";
@@ -107,12 +114,14 @@ public record AgentApiFeaturesProperties(
         refusalRetryModel = refusalRetryModel == null || refusalRetryModel.isBlank()
                 ? DEFAULT_REFUSAL_RETRY_MODEL : refusalRetryModel.trim();
         cacheDiagnostics = cacheDiagnostics == null ? Boolean.TRUE : cacheDiagnostics;
+        messageCacheTtl = messageCacheTtl == null || messageCacheTtl.isBlank()
+                || SHORT_CACHE_TTL.equalsIgnoreCase(messageCacheTtl.trim()) ? SHORT_CACHE_TTL : LONG_CACHE_TTL;
     }
 
     /** Réglages par défaut — ceux d'un environnement qui ne configure rien. */
     public static AgentApiFeaturesProperties defaults() {
         return new AgentApiFeaturesProperties(null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null);
+                null, null, null, null);
     }
 
     /** Vrai si la requête vers ce modèle doit porter le repli côté serveur. */
@@ -158,6 +167,11 @@ public record AgentApiFeaturesProperties(
      */
     public boolean cacheDiagnosticsEnabled() {
         return Boolean.TRUE.equals(cacheDiagnostics);
+    }
+
+    /** Vrai si les messages d'une conversation aux appels rapprochés vont en cache court (F-315 / SF-315-01). */
+    public boolean shortMessageCache() {
+        return SHORT_CACHE_TTL.equals(messageCacheTtl);
     }
 
     static boolean listed(List<String> models, String model) {
