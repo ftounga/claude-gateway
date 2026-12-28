@@ -71,7 +71,7 @@ Si une annonce fausse reste dans les messages gardés, une ligne dit que la cons
 - [x] La directive « Réponse/Plan » est présente si et seulement si le tour est dans ce mode, jamais dans un message.
 - [x] Le renvoi de SF-315-02 et l'annonce cohabitent, et reviennent tous deux après une reconstruction.
 - [x] Lecture et purge filtrées par `user_id` ; purge avec le terminal et avec le compte.
-- [ ] Essai avec un vrai modèle : dix scénarios sur treize joués, sans échec ; trois à jouer avant la mise en service
+- [x] Essai avec un vrai modèle : bon pour le service, treize scénarios sans échec
   (`docs/ops/F-305-essai-consigne-figee.md`).
 - [ ] En prod (J+7) : `SYSTEM_CHANGED` et `tout_perdu` après une pause proches de 0 (`docs/ops/mesure-par-tour.md`).
 
