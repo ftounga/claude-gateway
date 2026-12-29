@@ -179,9 +179,14 @@ describe('ReunionComponent', () => {
   });
 
   it('relit l’état pendant une préparation, sans défaire les cases en cours, puis s’arrête', fakeAsync(() => {
+    // La page du lanceur de tests peut être réellement masquée : la visibilité est fixée ici.
+    const visibility = spyOnProperty(document, 'visibilityState', 'get').and.returnValue('hidden');
     const running = { status: 'RUNNING' as const, startedAt: '2026-12-21T09:00:00Z', finishedAt: null, costEur: null };
     const c = open([subject('a', { lastRun: running })]);
     c.toggle(c.subjects()[0], true);
+    tick(POLL_MS);
+    http.expectNone('/api/reunion/subjects'); // page masquée : rien n'est demandé
+    visibility.and.returnValue('visible');
     tick(POLL_MS);
     flushLists([subject('a', { lastBrief: stamp(true) })], [brief('a')]);
     expect(c.checked().has('a')).toBeTrue();
