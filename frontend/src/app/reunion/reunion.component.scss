@@ -1,0 +1,217 @@
+// Le mode réunion (F-306 / SF-306-03) : hors coquille, conçu à 390 px, colonne lisible au-delà.
+:host {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 0 max(var(--cg-space-3), env(safe-area-inset-right)) max(var(--cg-space-4), env(safe-area-inset-bottom))
+    max(var(--cg-space-3), env(safe-area-inset-left));
+  background: var(--cg-bg);
+  overflow-wrap: anywhere;
+}
+
+// 16 px au moins dans les saisies : en dessous, le téléphone zoome à la prise de focus.
+textarea,
+input {
+  font-size: 16px;
+}
+
+p {
+  margin: 0;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--cg-space-2);
+  margin: 0 calc(-1 * var(--cg-space-3));
+  padding: calc(var(--cg-space-2) + env(safe-area-inset-top)) var(--cg-space-3) var(--cg-space-2) var(--cg-space-1);
+  background: var(--cg-surface);
+  border-bottom: 1px solid var(--cg-divider);
+}
+
+.bar__title {
+  margin: 0;
+  font-size: 20px;
+}
+
+.bar__subject {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.tabs {
+  display: flex;
+  margin: var(--cg-space-3) 0;
+
+  mat-button-toggle {
+    flex: 1 1 0;
+    text-align: center;
+  }
+}
+
+.body,
+.body > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cg-space-3);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cg-space-2);
+  padding: var(--cg-space-3);
+}
+
+.card__text,
+.hint {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--cg-text-primary);
+}
+
+.ask {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cg-space-2);
+}
+
+.ask__send,
+.schedule__prepare,
+.notes__actions button {
+  min-height: 48px;
+}
+
+// La réponse se lit d'un coup d'œil : c'est le plus gros texte de l'écran.
+.answer__text {
+  font-size: 20px;
+  line-height: 1.4;
+  white-space: pre-line;
+}
+
+.answer__question {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--cg-text-secondary);
+}
+
+.answer__meta,
+.brief__cost {
+  font-size: 12px;
+  color: var(--cg-text-secondary);
+}
+
+.answer--missing .answer__text {
+  font-size: 16px;
+}
+
+.notice {
+  display: flex;
+  gap: var(--cg-space-2);
+  padding: var(--cg-space-2);
+  border-radius: 8px;
+  background: #fff8e1; // fond « En attente », DESIGN_SYSTEM §5
+  color: var(--cg-gold-ink);
+  font-size: 14px;
+  line-height: 1.4;
+
+  mat-icon {
+    flex: none;
+  }
+}
+
+.schedule__row {
+  display: flex;
+  align-items: center;
+  gap: var(--cg-space-2);
+}
+
+.schedule__time {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.schedule__save {
+  flex: 1 1 0;
+  min-height: 56px;
+}
+
+.subject__head,
+.brief__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+}
+
+.subject__name {
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.subject__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--cg-space-2);
+  font-size: 14px;
+  color: var(--cg-text-secondary);
+}
+
+// Une fiche ancienne doit se lire : l'ambre de la pastille n'a pas le contraste, l'encre dorée si.
+.badge--warning {
+  color: var(--cg-gold-ink);
+}
+
+.subject__run {
+  font-size: 14px;
+  color: var(--cg-text-primary);
+}
+
+.brief {
+  padding-top: var(--cg-space-2);
+  border-top: 1px solid var(--cg-divider);
+  font-size: 16px;
+  line-height: 1.5;
+
+  // Le contenu vient d'un [innerHTML] : hors de l'encapsulation du composant.
+  ::ng-deep {
+    h1 {
+      margin: 0 0 var(--cg-space-2);
+      font-size: 18px;
+    }
+
+    h2 {
+      margin: var(--cg-space-3) 0 var(--cg-space-1);
+      font-size: 16px;
+    }
+
+    ul {
+      margin: 0;
+      padding-left: var(--cg-space-3);
+    }
+
+    li {
+      margin-bottom: var(--cg-space-1);
+      white-space: pre-line;
+    }
+
+    pre,
+    table {
+      display: block;
+      max-width: 100%;
+      overflow-x: auto;
+    }
+  }
+}
+
+.notes__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cg-space-2);
+}

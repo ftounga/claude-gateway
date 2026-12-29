@@ -140,6 +140,11 @@
     <mat-icon>account_circle</mat-icon>
   </button>
   <mat-menu #accountMenu="matMenu">
+    <!-- F-306 / SF-306-03 — le mode réunion, à portée de pouce sur le téléphone. -->
+    <a mat-menu-item routerLink="/reunion">
+      <mat-icon>groups</mat-icon>
+      <span>Réunion</span>
+    </a>
     <a mat-menu-item routerLink="/reports">
       <mat-icon>insights</mat-icon>
       <span>Rapports d'usage</span>
