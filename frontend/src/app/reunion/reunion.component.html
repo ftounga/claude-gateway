@@ -1,0 +1,234 @@
+<header class="bar">
+  <a mat-icon-button routerLink="/forge" aria-label="Quitter le mode réunion">
+    <mat-icon>arrow_back</mat-icon>
+  </a>
+  <h1 class="bar__title">Réunion</h1>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="bar__subject">
+    <mat-select
+      aria-label="Sujet de la réunion"
+      [value]="subject()?.workspaceId ?? ''"
+      (selectionChange)="chooseSubject($event.value || null)"
+    >
+      <mat-option value="">Toutes les fiches</mat-option>
+      @for (s of subjects(); track s.workspaceId) {
+        <mat-option [value]="s.workspaceId">{{ s.name }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+</header>
+
+<mat-button-toggle-group
+  class="tabs"
+  aria-label="Partie du mode réunion"
+  hideSingleSelectionIndicator
+  [value]="tab()"
+  (change)="tab.set($event.value)"
+>
+  <mat-button-toggle value="repondre">Répondre</mat-button-toggle>
+  <mat-button-toggle value="fiches">Fiches</mat-button-toggle>
+  <mat-button-toggle value="notes">Notes</mat-button-toggle>
+</mat-button-toggle-group>
+
+@if (loading()) {
+  <mat-progress-bar mode="indeterminate" aria-label="Lecture des fiches" />
+}
+@if (storageFailed()) {
+  <p class="notice" role="alert">
+    <mat-icon aria-hidden="true">warning</mat-icon>
+    <span>Cet appareil ne garde plus vos notes. Copiez-les avant de quitter l’écran.</span>
+  </p>
+}
+
+<main class="body">
+  @if (loadError(); as message) {
+    <mat-card class="card">
+      <p class="card__text" role="alert">{{ message }}</p>
+      <button mat-stroked-button type="button" (click)="load()">Réessayer</button>
+    </mat-card>
+  }
+
+  @switch (tab()) {
+    @case ('repondre') {
+      <form class="ask" (submit)="$event.preventDefault(); ask()">
+        <mat-form-field appearance="outline" subscriptSizing="dynamic">
+          <mat-label>Votre question</mat-label>
+          <textarea
+            matInput
+            name="question"
+            rows="2"
+            maxlength="1000"
+            enterkeyhint="send"
+            [value]="question()"
+            (input)="question.set($any($event.target).value)"
+            (keydown)="onKey($event)"
+          ></textarea>
+        </mat-form-field>
+        <button mat-flat-button color="primary" type="submit" class="ask__send" [disabled]="!question().trim() || asking() !== null">
+          Demander
+        </button>
+      </form>
+
+      <div aria-live="polite">
+        @if (asking(); as pending) {
+          <mat-card class="card">
+            <p class="answer__question">{{ pending }}</p>
+            <mat-progress-bar mode="indeterminate" aria-label="Lecture des fiches" />
+          </mat-card>
+        }
+        @if (askError(); as message) {
+          <p class="notice" role="alert">
+            <mat-icon aria-hidden="true">error_outline</mat-icon>
+            <span>{{ message }}</span>
+          </p>
+        }
+        @for (e of answers(); track e.askedAt + e.question) {
+          <mat-card class="card answer" [class.answer--missing]="!e.found">
+            <p class="answer__question">{{ e.question }}</p>
+            <p class="answer__text">{{ e.answer }}</p>
+            @for (n of e.notices; track n) {
+              <p class="notice">
+                <mat-icon aria-hidden="true">warning</mat-icon>
+                <span>{{ n }}</span>
+              </p>
+            }
+            <p class="answer__meta">
+              {{ e.origin }}@if (cost(e.costEur); as amount) { · {{ amount }} }
+            </p>
+          </mat-card>
+        } @empty {
+          @if (!loading() && !loadError() && asking() === null) {
+            <p class="hint">
+              @if (briefs().length) {
+                La réponse vient de vos fiches, avec la date de chaque fait. Si l’information n’y est pas, elle le dit.
+              } @else {
+                Aucune fiche prête. Ouvrez l’onglet Fiches pour en préparer une.
+              }
+            </p>
+          }
+        }
+      </div>
+    }
+
+    @case ('fiches') {
+      @if (!loading() && !loadError() && !subjects().length) {
+        <p class="hint">Aucun sujet sur un poste. Créez un sujet dans la Forge pour lui préparer une fiche.</p>
+      }
+      @if (subjects().length) {
+        <mat-card class="card schedule">
+          <p class="card__text">
+            Cochez les sujets à préparer chaque matin de semaine. Environ 1,20 € par fiche, arrêtée vers 2,80 €.
+          </p>
+          <div class="schedule__row">
+            <mat-form-field appearance="outline" subscriptSizing="dynamic" class="schedule__time">
+              <mat-label>Heure (Paris)</mat-label>
+              <input matInput type="time" [value]="runTime()" (input)="runTime.set($any($event.target).value)" />
+            </mat-form-field>
+            <button
+              mat-flat-button
+              color="primary"
+              type="button"
+              class="schedule__save"
+              [disabled]="saving() || !scheduleDirty()"
+              (click)="saveSchedule()"
+            >
+              {{ checked().size || !scheduledCount() ? 'Programmer' : 'Tout arrêter' }}
+            </button>
+          </div>
+          <button
+            mat-stroked-button
+            type="button"
+            class="schedule__prepare"
+            [disabled]="saving() || !checked().size"
+            (click)="prepareChecked()"
+          >
+            Préparer maintenant les sujets cochés
+          </button>
+        </mat-card>
+      }
+      @for (s of subjects(); track s.workspaceId) {
+        <mat-card class="card subject">
+          <div class="subject__head">
+            <mat-checkbox [checked]="checked().has(s.workspaceId)" (change)="toggle(s, $event.checked)">
+              <span class="subject__name">{{ s.name }}</span>
+            </mat-checkbox>
+            @if (s.lastBrief) {
+              <button
+                mat-icon-button
+                type="button"
+                [attr.aria-expanded]="opened() === s.workspaceId"
+                [attr.aria-label]="(opened() === s.workspaceId ? 'Fermer la fiche ' : 'Lire la fiche ') + s.name"
+                (click)="toggleBrief(s)"
+              >
+                <mat-icon>{{ opened() === s.workspaceId ? 'expand_less' : 'expand_more' }}</mat-icon>
+              </button>
+            }
+          </div>
+          <p class="subject__status">
+            @if (s.lastBrief; as b) {
+              @if (b.ofToday) {
+                <span class="badge badge--success">Fiche du jour, {{ b.producedAt | date: 'HH:mm' }}</span>
+              } @else {
+                <span class="badge badge--warning">Fiche du {{ b.producedAt | date: 'dd/MM à HH:mm' }}, pas d’aujourd’hui</span>
+              }
+            } @else {
+              <span class="badge badge--neutral">Pas encore de fiche</span>
+            }
+            @if (s.scheduled) { <span>Chaque matin à {{ s.runTime }}</span> }
+          </p>
+          @if (runLabel(s); as label) { <p class="subject__run">{{ label }}</p> }
+          @if (s.lastRun?.status === 'RUNNING') {
+            <mat-progress-bar mode="indeterminate" [attr.aria-label]="'Préparation de la fiche ' + s.name" />
+          }
+          @if (opened() === s.workspaceId && briefOf(s); as brief) {
+            <div class="brief" [innerHTML]="brief.content | markdown"></div>
+            <div class="brief__actions">
+              <button mat-button type="button" [disabled]="saving() || s.lastRun?.status === 'RUNNING'" (click)="prepare([s.workspaceId])">
+                Refaire cette fiche
+              </button>
+              @if (s.lastRun?.costEur; as amount) { <span class="brief__cost">Dernière : {{ cost(amount) }}</span> }
+            </div>
+          }
+        </mat-card>
+      }
+    }
+
+    @case ('notes') {
+      <mat-form-field appearance="outline" subscriptSizing="dynamic" class="notes">
+        <mat-label>Notes de la réunion</mat-label>
+        <textarea
+          matInput
+          name="notes"
+          rows="12"
+          [attr.maxlength]="maxNotes"
+          [value]="notebook().notes"
+          (input)="setNotes($any($event.target).value)"
+        ></textarea>
+      </mat-form-field>
+      <p class="hint">
+        Gardées sur cet appareil. {{ notebook().exchanges.length }} question(s) posée(s) seront jointes au compte rendu.
+      </p>
+      @if (!subject() && !notebookEmpty()) {
+        <p class="notice">
+          <mat-icon aria-hidden="true">arrow_upward</mat-icon>
+          <span>Choisissez le sujet en haut de l’écran : le compte rendu s’écrit dans son terminal.</span>
+        </p>
+      }
+      <div class="notes__actions">
+        <button
+          mat-flat-button
+          color="primary"
+          type="button"
+          class="notes__report"
+          [disabled]="!subject() || notebookEmpty()"
+          (click)="prepareReport()"
+        >
+          Préparer le compte rendu
+        </button>
+        <button mat-stroked-button type="button" class="notes__new" [disabled]="notebookEmpty()" (click)="newMeeting()">
+          Nouvelle réunion
+        </button>
+      </div>
+      <p class="hint">Le texte est déposé dans le terminal du sujet. Rien n’est envoyé avant votre relecture.</p>
+    }
+  }
+</main>

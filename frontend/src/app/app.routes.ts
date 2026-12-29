@@ -147,6 +147,13 @@ export const routes: Routes = [
     loadComponent: () => import('./jarvis/jarvis.component').then((m) => m.JarvisComponent),
   },
 
+  // F-306 / SF-306-03 — LE MODE RÉUNION : plein écran sur le téléphone, donc hors coquille, sous la même garde.
+  {
+    path: 'reunion',
+    canActivate: [authGuard],
+    loadComponent: () => import('./reunion/reunion.component').then((m) => m.ReunionComponent),
+  },
+
   // ---- Zone authentifiée : enveloppée par la coquille de navigation (F-19) ----
   // Route parente pathless : les URLs des enfants restent inchangées (/chat, /billing, …)
   // et l'authGuard est centralisé sur le parent.

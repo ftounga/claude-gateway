@@ -7,8 +7,11 @@
  */
 export const RADAR_DRAFT_STATE = 'radarDraft';
 
-/** Longueur maximale d'un brouillon repris : au-delà, il n'est pas repris. */
-export const RADAR_DRAFT_MAX_CHARS = 4000;
+/**
+ * Longueur maximale d'un brouillon repris : au-delà, il n'est pas repris. Sous la limite d'une demande de terminal
+ * (32 000) ; 4 000 jusqu'à F-306, trop court pour les notes et les questions d'une réunion.
+ */
+export const RADAR_DRAFT_MAX_CHARS = 30_000;
 
 /** Le brouillon porté par un état de navigation, ou `null`. */
 export function radarDraftFrom(state: unknown): string | null {

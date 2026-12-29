@@ -48,6 +48,12 @@ describe('app.routes', () => {
     }
   });
 
+  it('ouvre le mode réunion hors coquille, sous la garde d’authentification (F-306)', () => {
+    const route = routes.find((r: Route) => r.path === 'reunion');
+    expect(route?.canActivate).toContain(authGuard);
+    expect(routes.indexOf(route!)).toBeLessThan(guardedParentIndex());
+  });
+
   it('maintient la protection des espaces authentifiés', () => {
     const parent = routes[guardedParentIndex()];
     expect(parent.canActivate).toContain(authGuard);
